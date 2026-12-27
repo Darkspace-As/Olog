@@ -356,7 +356,7 @@ enum SteamStore {
     }
 
     static func recommendationPages(region:String, refresh:Bool=false) async throws -> [String:[StoreItem]] {
-        func section(_ name:String) async -> [StoreItem] {
+        @Sendable func section(_ name:String) async -> [StoreItem] {
             guard let page=try? await StoreSearch.page(board:name,query:"",region:region,start:0,refresh:refresh) else {return []}
             return page.hits.map(searchItem)
         }

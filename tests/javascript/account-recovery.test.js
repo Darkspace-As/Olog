@@ -35,6 +35,12 @@ async function main(){
   await assert.rejects(read('GOG',gog,replies(pages)),/incomplete|overlap/)
  }
  await assert.rejects(read('GOG',gog,replies([page([1])])),/./)
+ const detailed=JSON.parse(await read('GOG',gog,replies([{totalPages:1,totalProducts:2,page:1,products:[
+  {...game(4),playtimeMinutes:65},{...game(5),productType:'DLC',playtime:100}]}])))
+ assert.equal(detailed[0].minutes,65)
+ assert.equal(detailed[1].productKind,'dlc')
+ assert.equal(detailed[1].minutes,undefined)
+ await assert.rejects(read('GOG',gog,replies([{...page([1]),page:2}])),/unexpected page/)
  const loaded=await read('GOG',gog,replies([page([1]),page([2])]))
  assert.equal(JSON.parse(loaded).length,2)
  await assert.rejects(read('Epic',epic,replies([{orders:[],hasMore:true}])),/pagination/)

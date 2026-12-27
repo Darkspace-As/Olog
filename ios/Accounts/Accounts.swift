@@ -433,12 +433,14 @@ struct LoginSheet: View {
         if base==nil && updated.site != .nintendo {
             do {
                 let plan=reading.automaticPlan(existing:try LocalJournal.read())
-                guard plan.conflicts==0 else {throw LedgerError.invalid}
+                // importPlan excludes tombstones and collisions before producing
+                // changes. They must not block unrelated newly observed games.
                 if !plan.changes.isEmpty {_ = try LocalJournal.save(plan.rowsForSave())}
                 updated.acknowledge(plan)
                 if save(updated) {
                     profile=updated
                     importResult="已自动入库 \(plan.inserted) 项 · 更新 \(plan.updated) 项"
+                    if plan.conflicts>0 {self.error="另有 \(plan.conflicts) 项与删除记录或重复 ID 冲突，已跳过。"}
                 } else {self.error="游戏已更新，未能保存入库状态。"}
             } catch {
                 GameDiagnostics.shared.record(.accountImportFailed)

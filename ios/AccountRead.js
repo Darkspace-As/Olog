@@ -368,6 +368,7 @@ if(consolePage){
   if(page===1 && Number(data.totalPages)===0 && data.products?.length===0)break
   const pages=Number(data.totalPages)
   if(!Array.isArray(data.products)||!Number.isInteger(pages)||pages<1||pages>200||(total!==null&&total!==pages))throw Error('format')
+  if(data.page!=null&&Number(data.page)!==page)throw Error('unexpected page')
   const count=Number(data.totalProducts)
   if(Number.isSafeInteger(count)&&count>0&&count<=10000)progress.expected=count
   total=pages
@@ -378,6 +379,12 @@ if(consolePage){
   for(const game of data.products){
    if(games.has(String(game.id)))throw Error('overlapping pages')
    add(game.title,game.id,[game.image,game.images?.logo,game.images?.background])
+   const entry=games.get(String(game.id))
+   const duration=game.playtimeMinutes??game.playtime_minutes
+   if(Number.isSafeInteger(duration)&&duration>=0&&duration<=100000000)entry.minutes=duration
+   const kind=typeof game.productType==='string'?game.productType.toLowerCase():''
+   if(['dlc','addon','expansion'].includes(kind))entry.productKind='dlc'
+   if(['soundtrack','extra','other'].includes(kind))entry.productKind='other'
   }
   if(page>=total)break
   if(page===200)throw Error('limit')

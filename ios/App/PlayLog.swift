@@ -580,29 +580,37 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             let day=DayActivitySnapshot(rows:rows,day:selected)
             List {
                 ActivityCalendar(rows:visible,selected:$selected)
-                Section {
-                    PlayLogRootLink { DayActivityPage(snapshot:day,day:selected) } label: {
-                        Label(Calendar.current.isDateInToday(selected) ? "今天玩了啥":"当天活动",systemImage:"clock.arrow.circlepath")
-                    }.accessibilityIdentifier("footprint.day")
+                PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{
+                    DayCoverSummary(day:day,date:selected)
+                }.accessibilityIdentifier("footprint.day")
+                if !day.plays.isEmpty {
+                    Section("当天游玩 · \(day.plays.count)") {
+                        DayActivityRows(rows:Array(day.plays.prefix(3)),kind:.play)
+                        if day.plays.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部游玩")}}
+                    }
                 }
-                Section("当天游玩 · \(day.plays.count)") {
-                    if day.plays.isEmpty {Text("暂无已记录场次").foregroundStyle(.secondary)}
-                    DayActivityRows(rows:Array(day.plays.prefix(3)),kind:.play)
-                    if day.plays.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("更多")}}
+                if !day.imports.isEmpty {
+                    Section("当天入库 · \(day.imports.count)") {
+                        DayActivityRows(rows:Array(day.imports.prefix(3)),kind:.imported)
+                        if day.imports.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部入库")}}
+                    }
                 }
-                Section("当天入库 · \(day.imports.count)") {
-                    if day.imports.isEmpty {Text("暂无已知入库事件").foregroundStyle(.secondary)}
-                    DayActivityRows(rows:Array(day.imports.prefix(3)),kind:.imported)
-                    if day.imports.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("更多")}}
-                }
-                Section("手动记录的成就 · \(day.achievementNotes.count)") {
-                    if day.achievementNotes.isEmpty {Text("暂无手动记录").foregroundStyle(.secondary)}
-                    DayActivityRows(rows:Array(day.achievementNotes.prefix(3)),kind:.note)
-                    if day.achievementNotes.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("更多")}}
+                if !day.achievementNotes.isEmpty {
+                    Section("手动记录的成就 · \(day.achievementNotes.count)") {
+                        DayActivityRows(rows:Array(day.achievementNotes.prefix(3)),kind:.note)
+                        if day.achievementNotes.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部成就记录")}}
+                    }
                 }
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"足迹",root:true))
+             .toolbar {
+                 ToolbarItem(placement:.topBarTrailing) {
+                     Button {selected=Date.now} label:{Label("回到今天",systemImage:"calendar.badge.clock")}
+                         .disabled(Calendar.current.isDateInToday(selected))
+                 }
+             }
         }
     }
+
 
     @State private var players: [BrowserProfile] = []
     @State private var playerScope: String?
@@ -639,62 +647,95 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         playerScope = target
     }
 
-    @ViewBuilder private func playerHeader(path: Binding<NavigationPath>) -> some View {
-        if let target = toolScope {
-            Section {
+    private func playerHeader(path: Binding<NavigationPath>) -> some View {
+        Group {
+            if let target=toolScope {
                 if playerScope != target {
-                    ProgressView("正在读取账号")
+                    ProgressView("正在读取账号").frame(maxWidth:.infinity,minHeight:128)
                 } else if playerReadError {
-                    VStack(alignment:.leading,spacing:8) {
-                        Label("账号暂时无法读取，原有数据已保留。",systemImage:"exclamationmark.icloud")
-                        Button("重新读取") { playerReload += 1 }
-                    }.font(.subheadline)
+                    VStack(alignment:.leading,spacing:10) {
+                        Label("无法读取账号，已保留原数据",systemImage:"exclamationmark.icloud")
+                        Button("重新读取") {playerReload+=1}.buttonStyle(.bordered)
+                    }.modifier(PlayLogCard())
                 } else if !players.isEmpty {
                     AccountDeck(profiles:players) { player in
-                        let id = player.id
-                        path.wrappedValue.append(PlayLogRootRoute { accountPage(id) })
-                    }.modifier(PlayLogModuleRow())
+                        let id=player.id
+                        path.wrappedValue.append(PlayLogRootRoute {accountPage(id)})
+                    }
                 } else if !connected {
-                    PlayLogRootLink { accountPage() } label: {
-                        NewPlayerHero(link:true)
-                    }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    PlayLogRootLink {accountPage()} label:{NewPlayerHero(link:true)}
+                        .buttonStyle(.plain).accessibilityIdentifier("profile.accounts")
                 }
             }
         }
     }
 
+    private var profileActions:some View {
+        let linked=playerScope==toolScope && toolScope != nil && !playerReadError
+        let source=rows.filter{$0.deleted != true}
+        let platforms=Set(source.map(\.platform).filter{!$0.isEmpty})
+        let columns=Array(repeating:GridItem(.flexible(),spacing:10),count:textSize.isAccessibilitySize ? 1:2)
+        return LazyVGrid(columns:columns,spacing:10) {
+            PlayLogRootLink {
+                PersonalAchievementCenter(rows:source,profiles:linked ? players:[],base:connected ? URL(string:host):nil,key:key)
+            } label: {
+                PlayerShortcut(title:"成就与里程碑",detail:"进度与解锁记录",symbol:"trophy.fill",tint:.orange)
+            }.accessibilityIdentifier("profile.achievements")
+            PlayLogRootLink {
+                PriceWatchShelf(base:connected ? URL(string:host):nil,key:key,entries:source)
+            } label: {
+                PlayerShortcut(title:"收藏与降价提醒",detail:"价格与发行动态",symbol:"bookmark.fill",tint:.pink)
+            }.accessibilityIdentifier("profile.wishlist")
+            PlayLogRootLink {DevicePlatformStatistics(rows:rows)} label:{
+                PlayerShortcut(title:"设备与平台统计",detail:"\(platforms.count) 个平台",symbol:"chart.pie.fill",tint:palette.accent)
+            }.accessibilityIdentifier("profile.devices")
+            if let toolScope {
+                PlayLogRootLink {ToolShelf(scope:toolScope,rows:source,home:false).id(toolScope)} label:{
+                    PlayerShortcut(title:"小程序",detail:"游戏工具",symbol:"square.grid.2x2.fill",tint:.purple)
+                }.accessibilityIdentifier("profile.tools")
+            } else {
+                PlayerShortcut(title:"小程序已暂停",detail:"请先确认档案连接",symbol:"lock.fill",tint:.secondary)
+            }
+        }.buttonStyle(.plain)
+    }
+
+    private var profilePreferences:some View {
+        VStack(spacing:0) {
+            if connected || !players.isEmpty || playerReadError || toolScope==nil {
+                PlayLogRootLink {accountPage()} label:{
+                    PlayerSetting(title:"游戏账号",symbol:"person.2.fill",detail:playerScope==toolScope && !playerReadError ? "\(players.count) 个账号":"管理")
+                }.accessibilityIdentifier("profile.accounts")
+                Divider().padding(.leading,46)
+            }
+            PlayLogRootLink {syncSettings} label:{
+                PlayerSetting(title:"同步与备份",symbol:"arrow.triangle.2.circlepath.icloud.fill",
+                              detail:archiveChanged ? "同步暂停":connected ? "已连接":"本机档案")
+            }.accessibilityIdentifier("profile.sync")
+            Divider().padding(.leading,46)
+            PlayLogRootLink {AppearanceSettings()} label:{
+                PlayerSetting(title:"外观与主题",symbol:"paintpalette.fill",detail:layout.title)
+            }.accessibilityIdentifier("profile.appearance")
+        }.buttonStyle(.plain).padding(.horizontal,14)
+         .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:layout.radius))
+    }
+
     private var profileTab: some View {
         PlayLogRootStack { path in
-            List {
-                playerHeader(path:path)
-                Section {
-                    PlayLogRootLink { accountPage() } label: { Label("游戏账号",systemImage:"person.2.fill") }.accessibilityIdentifier("profile.accounts")
-                    PlayLogRootLink { PersonalAchievementCenter(rows:rows.filter { $0.deleted != true },profiles:playerScope == toolScope && toolScope != nil ? players : [],base:connected ? URL(string:host):nil,key:key) } label: { Label("成就与里程碑",systemImage:"trophy") }
-                    PlayLogRootLink {
-                        PriceWatchShelf(base:connected ? URL(string:host) : nil,key:key,entries:rows.filter { $0.deleted != true })
-                    } label: { Label("收藏与降价提醒",systemImage:"bookmark") }.accessibilityIdentifier("profile.wishlist")
-                }
-                Section {
-                    PlayLogRootLink { syncSettings } label: { Label("同步与备份",systemImage:"arrow.triangle.2.circlepath.icloud") }
-                        .accessibilityIdentifier("profile.sync")
-                    if let toolScope {
-                        PlayLogRootLink {
-                            ToolShelf(scope:toolScope,rows:rows.filter { $0.deleted != true },home:false).id(toolScope)
-                        } label: {
-                            Label("小程序",systemImage:"square.grid.2x2")
-                        }.accessibilityIdentifier("profile.tools")
-                    } else { Text("小程序已暂停，请先确认档案连接。") }
-                    PlayLogRootLink { AppearanceSettings() } label: { Label("外观与主题",systemImage:"paintpalette") }
-                        .accessibilityIdentifier("profile.appearance")
-                    PlayLogRootLink { DevicePlatformStatistics(rows:rows) } label: {
-                        Label("设备与平台统计",systemImage:"chart.pie")
-                    }.accessibilityIdentifier("profile.devices")
-                    PlayLogRootLink { PlayLogSettingsHelp() } label: { Label("设置",systemImage:"gearshape") }
-                        .accessibilityIdentifier("profile.settings")
-                }
-
-            }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"我的",root:true))
-             .task(id:[toolScope ?? "",String(playerReload)]) { await loadPlayers(toolScope) }
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    playerHeader(path:path)
+                    profileActions
+                    profilePreferences
+                }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom,24)
+            }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
+             .toolbar {
+                 ToolbarItem(placement:.topBarTrailing) {
+                     PlayLogRootLink {PlayLogSettingsHelp()} label:{Label("设置",systemImage:"gearshape")}
+                         .accessibilityIdentifier("profile.settings")
+                 }
+             }
+             .task(id:[toolScope ?? "",String(playerReload)]) {await loadPlayers(toolScope)}
+             .refreshable {await loadPlayers(toolScope)}
         }
     }
 

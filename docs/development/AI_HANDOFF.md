@@ -1,5 +1,11 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-28 · 游戏库、我的与足迹
+
+[网页读取](../../ios/AccountRead.js)只访问用户打开的平台页面。同一文档、同一地址、同一滚动容器与总数匹配时，可短期复用上次的 Steam 进度。换号、重新加载和取消后不能跨页拼接。GOG 公开资料与登录商品读取分开，Epic 订单不能证明全部当前权益。只存平台明确提供的时长和成就。
+
+[资料索引](../../ios/AccountLedger.swift)将 Steam 图源和 Epic 原图分开保存。命中商品唯一映射后显示 Steam 资料，手选图与原平台记录保留。仅在用户主动读取时独立处理无冲突条目，自动检查和批量手动提交仍有各自保护。缺页、实际权限与页面格式变化需真机复查。
+
 ## 2026-12-28 · 游戏详情
 
 入口在 [SteamDetail](../../ios/Library/Discover.swift)。[详情组件](../../ios/Library/DetailContent.swift)、[应用内网页](../../ios/Library/DetailBrowser.swift) 和 [个人统计](../../ios/Library/GameStatistics.swift) 已加入项目源清单。按用户要求停在源码验证阶段。

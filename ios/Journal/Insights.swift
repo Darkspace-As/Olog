@@ -76,8 +76,13 @@ struct ActivityCalendar: View {
                 }.buttonStyle(.plain).disabled(currentMonth).accessibilityLabel("下个月")
                     .accessibilityIdentifier("footprint.nextMonth")
             }
-            Text("本月 \(sum/3600) 小时 \(sum%3600/60) 分 · \(month.days.filter{$0.seconds>0}.count) 天活跃")
-                .font(.subheadline.bold())
+            HStack(alignment:.firstTextBaseline) {
+                Text(shortTime(sum)).font(.system(.title2,design:.rounded,weight:.bold)).monospacedDigit()
+                Spacer(minLength:4)
+                Label("\(month.days.filter{$0.seconds>0}.count) 天活跃",systemImage:"flame.fill")
+                    .font(.caption.bold()).foregroundStyle(accent).padding(.horizontal,10).padding(.vertical,6)
+                    .background(accent.opacity(0.1),in:Capsule())
+            }
             // A small fixed grid instead of a nested lazy grid and native date
             // picker in the List cell. Each cell has a unique absolute index.
             HStack(spacing:4) {
@@ -549,5 +554,37 @@ struct AnnualPlayReport: View {
             loaded = target
             result = next
         }
+    }
+}
+
+struct DayCoverSummary:View {
+    let day:DayActivitySnapshot
+    let date:Date
+    @Environment(\.playlogAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var size
+    var body:some View {
+        let seconds=daily(day.plays,count:1,ending:date).first?.seconds ?? 0
+        let active = !day.plays.isEmpty || !day.imports.isEmpty || !day.achievementNotes.isEmpty
+        HStack(spacing:14) {
+            VStack(alignment:.leading,spacing:5) {
+                Text(Calendar.current.isDateInToday(date) ? "今天":date.formatted(.dateTime.month().day().weekday()))
+                    .font(.caption.weight(.semibold)).foregroundStyle(accent)
+                Text(active ? shortTime(seconds):"当天暂无活动").font(.headline)
+                if active {
+                    Text("\(day.plays.count) 场 · 入库 \(day.imports.count) · 成就记录 \(day.achievementNotes.count)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength:0)
+            if !size.isAccessibilitySize {
+                if let row=day.plays.first ?? day.imports.first {
+                    GameCover(title:row.title,source:row.cover ?? "",steam:row.platform=="Steam" ? Int(row.appId ?? ""):nil,resolution:.thumbnail)
+                        .frame(width:90,height:53).clipShape(.rect(cornerRadius:9))
+                } else {
+                    Image(systemName:"moon.stars.fill").font(.title3).foregroundStyle(accent)
+                        .frame(width:42,height:42).background(accent.opacity(0.10),in:.circle)
+                }
+            }
+        }.padding(.vertical,5)
     }
 }
