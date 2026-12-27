@@ -83,6 +83,42 @@ struct AchievementSnapshot: Decodable {
     }
 }
 
+extension AchievementSnapshot {
+    static func fetch(base:URL,key:String,archive:String?,proof:Archive.Proof?,account:String,number:UInt32) async throws -> Self {
+        guard account.range(of:"^[0-9]{17}$",options:.regularExpression) != nil,number>0 else {throw SyncProblem.rejected}
+        var httpRequest = URLRequest(url:base.appending(path:"steam/\(account)/achievements/\(number)"),timeoutInterval:48)
+        httpRequest.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
+        try Archive.protectVerified(&httpRequest,archive,proof)
+        let (data,response) = try await URLSession.shared.data(for:httpRequest)
+        try Task.checkCancellation()
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw SyncProblem.rejected }
+        let next=try JSONDecoder().decode(AchievementSnapshot.self,from:data)
+        guard next.valid else{throw SyncProblem.rejected}
+        return next
+    }
+}
+
+struct AchievementBands:View {
+    let rates:[Double]
+    var body:some View {
+        HStack(spacing:8) {
+            band("稀有",count:rates.filter{$0<=10}.count,range:"≤ 10%",color:.orange)
+            band("普通",count:rates.filter{$0>10}.count,range:"> 10%",color:.blue)
+        }
+    }
+    private func band(_ name:String,count:Int,range:String,color:Color)->some View {
+        VStack(alignment:.leading,spacing:5) {
+            Label(name,systemImage:"trophy.fill").font(.caption.bold())
+            HStack(alignment:.firstTextBaseline) {
+                Text(String(count)).font(.title3.bold())
+                Text(range).font(.caption2).foregroundStyle(.secondary)
+            }
+            ProgressView(value:Double(count),total:Double(max(1,rates.count))).tint(color)
+        }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+            .background(color.opacity(0.13),in:.rect(cornerRadius:14))
+    }
+}
+
 struct SteamAchievements: View {
     @Environment(\.playlogArchive) private var archive
     @Environment(\.playlogProof) private var proof
@@ -136,14 +172,8 @@ struct SteamAchievements: View {
         failure = ""
         defer { if request == current { loading = false } }
         do {
-            var httpRequest = URLRequest(url:base.appending(path:"steam/\(account)/achievements/\(number)"),timeoutInterval:48)
-            httpRequest.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
-            try Archive.protectVerified(&httpRequest,archive,proof)
-            let (data,response) = try await URLSession.shared.data(for:httpRequest)
+            let next=try await AchievementSnapshot.fetch(base:base,key:key,archive:archive,proof:proof,account:account,number:number)
             guard current.accepts(request,scope:scope),!Task.isCancelled else { return }
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw SyncProblem.rejected }
-            let next=try JSONDecoder().decode(AchievementSnapshot.self,from:data)
-            guard next.valid else{throw SyncProblem.rejected}
             snapshot=next
             visibleLimit=50
         } catch {
@@ -174,6 +204,8 @@ struct SteamAchievements: View {
                     if count > 0 { Text((Double(unlocked)/Double(count)).formatted(.percent.precision(.fractionLength(1)))).font(.headline).foregroundStyle(.teal) }
                 }
                 if count > 0 { ProgressView(value:Double(unlocked)/Double(count)).tint(.teal) }
+                let rates=snapshot.entries.compactMap(\.rarity)
+                if !rates.isEmpty {AchievementBands(rates:rates)}
                 Text((snapshot.stale || !failure.isEmpty ? "上次成功 · " : "同步于 ")+Date(timeIntervalSince1970:Double(snapshot.updated)).formatted(date:.abbreviated,time:.shortened))
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("成就筛选",selection:$mode) {
@@ -260,6 +292,8 @@ struct SteamAchievements: View {
 /// No private progress, fabricated unlock dates or default "locked" state.
 struct SteamPublicAchievementsPage:View {
     let appID:Int
+    var initial:[StoreSearch.PublicAchievement]=[]
+    var gateway:SteamStore.Gateway?=nil
     @State private var rows:[StoreSearch.PublicAchievement]=[]
     @State private var loadedApp:Int?
     @State private var query=""
@@ -272,12 +306,32 @@ struct SteamPublicAchievementsPage:View {
     @State private var loading=false
     @State private var failed=false
     @State private var ticket=UUID()
+    private func schema(_ source:SteamStore.Gateway) async throws -> [StoreSearch.PublicAchievement] {
+        let response=try await source.read("store/achievements",["id":String(appID)])
+        guard response["id"] as? Int==appID,let items=response["entries"] as? [SteamStore.Object],
+              !items.isEmpty,items.count<=5000 else {throw SteamStore.Failure.invalid}
+        return items.enumerated().compactMap { index,item in
+            guard let name=item["name"] as? String,!name.isEmpty else {return nil}
+            let rate=(item["percent"] as? Double).flatMap{(0...100).contains($0) ? $0:nil}
+            let icon=StoreArticle.asset(item["icon"] as? String ?? "").flatMap{
+                $0.path.contains("/apps/\(appID)/") ? $0.absoluteString:nil
+            }
+            return StoreSearch.PublicAchievement(id:index,name:name,description:item["description"] as? String ?? "",
+                                                 icon:icon,percent:rate)
+        }
+    }
     @MainActor private func load() async {
         let active=UUID()
         ticket=active;loading=true;failed=false
-        if loadedApp != appID {rows=[];loadedApp=appID;query="";rate = .all}
+        if loadedApp != appID {rows=initial;loadedApp=appID;query="";rate = .all}
         defer {if ticket==active {loading=false}}
         do {
+            if let gateway,let result=try? await schema(gateway),!result.isEmpty {
+                guard !Task.isCancelled,ticket==active else {return}
+                rows=result
+                return
+            }
+            try Task.checkCancellation()
             let result=try await StoreSearch.publicAchievements(appID)
             guard !Task.isCancelled,ticket==active else {return}
             rows=result
@@ -291,6 +345,9 @@ struct SteamPublicAchievementsPage:View {
         List {
             Section {
                 if loadedApp==appID && !rows.isEmpty {
+                    let rates=rows.compactMap(\.percent)
+                    if !rates.isEmpty {AchievementBands(rates:rates)}
+                    if rows.first?.apiOnly==true {Text("Steam 全球解锁率 · 仅提供成就标识").font(.caption).foregroundStyle(.secondary)}
                     AchievementRatePicker(selection:$rate)
                     LabeledContent("符合条件",value:"\(matches.count) / \(rows.count) 项")
                     if !query.isEmpty || rate != .all {
@@ -298,10 +355,13 @@ struct SteamPublicAchievementsPage:View {
                     }
                 }
                 if loading {ProgressView("读取 Steam 成就目录")}
-                if failed {
-                    Button("目录暂不可用 · 重试"){Task{await load()}}
+                if failed || rows.first?.apiOnly==true {
+                    if !rows.isEmpty && failed {
+                        Text(rows==initial ? "仅显示 Steam 商店提供的部分成就":"暂时无法刷新，已保留上次读取的成就").font(.caption)
+                    }
+                    Button("重新加载完整目录"){Task{await load()}}
                     if let url=URL(string:"https://steamcommunity.com/stats/\(appID)/achievements/") {
-                        Link("查看 Steam 官方成就页面",destination:url)
+                        NavigationLink("Steam 官方成就页面") { DetailBrowser(title:"Steam 成就",url:url) }
                     }
                 }
             } header:{Text("Steam 公共成就")} footer:{Text("全球解锁率不代表个人完成情况。")}
@@ -318,6 +378,7 @@ struct SteamPublicAchievementsPage:View {
                         if !row.description.isEmpty {Text(row.description).font(.caption).foregroundStyle(.secondary)}
                         if let percent=row.percent {
                             Text(String(format:"全球解锁率 %.1f%%",percent)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            ProgressView(value:percent,total:100).tint(percent<=10 ? Color.orange : Color.blue)
                         }
                     }
                 }.padding(.vertical,PlayLogUI.tiny)

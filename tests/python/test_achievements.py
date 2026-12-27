@@ -27,6 +27,25 @@ class Achievements(TestCase):
     uid = '76561198000000003'
     app = '1337'
 
+    def test_public_catalogue_uses_no_player_history(self):
+        with patch.object(adapter, 'request', side_effect=[SCHEMA, RARITY]) as upstream:
+            self.assertEqual(adapter.public_catalogue(1337, None), [])
+            rows = adapter.public_catalogue(1337, 'fixture')
+        self.assertEqual([call.args[0] for call in upstream.call_args_list],
+                         ['GetSchemaForGame', 'GetGlobalAchievementPercentagesForApp'])
+        self.assertFalse(any('steamid' in call.kwargs for call in upstream.call_args_list))
+        self.assertEqual(rows[0]['percent'], 7.5)
+        self.assertEqual((rows[1]['name'], rows[1]['icon']), ('隐藏成就', ''))
+        self.assertIsNone(rows[2]['percent'])
+        self.assertTrue(all('unlocked' not in row and 'unlockTime' not in row for row in rows))
+
+    def test_public_schema_still_works_when_rates_fail(self):
+        with patch.object(adapter, 'request', side_effect=[SCHEMA, OSError()]):
+            rows=adapter.public_catalogue(1337,'fixture')
+        self.assertEqual(len(rows),3)
+        self.assertEqual(rows[2]['name'],'第三个')
+        self.assertIsNone(rows[0]['percent'])
+
     def setUp(self):
         with closing(sqlite3.connect(server.DB)) as db, db:
             db.execute('delete from linked_steam')

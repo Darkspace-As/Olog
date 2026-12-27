@@ -703,7 +703,7 @@ struct PlayerGamePage:View {
                 }
                 if let id=game.catalogueID(for:profile.site) {
                     NavigationLink {
-                        SteamDetail(seed:StoreItem(id:id,name:game.displayTitle),entries:rows,catalogPlatform:profile.site.rawValue)
+                        SteamDetail(seed:StoreItem(id:id,name:game.displayTitle),entries:rows,catalogPlatform:profile.site.rawValue,sourceAccount:profile,sourceProduct:game)
                     } label:{
                         HStack {
                             PlatformMark(site:.steam,size:22)

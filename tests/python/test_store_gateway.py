@@ -6,6 +6,29 @@ from unittest.mock import patch
 from playlog_core import store_catalog as store
 
 class StoreGatewayTests(unittest.TestCase):
+    def test_detail_media_is_ordered_bounded_and_inert(self):
+        gif="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/42/example.gif"
+        video="https://video.fastly.steamstatic.com/store_trailers/trailer.mp4"
+        raw=dict(id=42,name="Sample",about_the_game='<p>Intro</p><img src="'+gif+'"><p>End</p>'
+                 '<img src="https://example.steamstatic.com.invalid/file"><img src="javascript:bad">',
+                 movies=[dict(mp4={"480":video})],achievements=dict(total=8,highlighted=[dict(name="Try",path=gif)]),
+                 reviews="<p>Outlet</p>",metacritic=dict(score=88,url="https://www.metacritic.com/game/sample/"))
+        item=store.item(raw,include_dlc=True)
+        self.assertEqual(item["article"],[["text","Intro"],["image",gif],["text","End"],["video",video]])
+        self.assertEqual(item["achievement_samples"],[["Try",gif]])
+        self.assertEqual((item["press"],item["metacritic"]),("Outlet",88))
+        self.assertFalse(store.media_url("https://user@cdn.steamstatic.com/test"))
+        self.assertFalse(store.media_url("https://[::bad"))
+        self.assertEqual(store.item(raw)["article"],[])
+
+    def test_english_title_checks_app_binding(self):
+        sample=dict(steam_appid=42,name="Two")
+        with patch.object(store,"fetch",return_value={"42":dict(success=True,data=sample)}) as fetch:
+            self.assertEqual(store.english_title("42","cn"),dict(id=42,name="Two"))
+            self.assertEqual(fetch.call_args.args[1]["l"],"english")
+            sample["steam_appid"]=43
+            with self.assertRaises(store.Unavailable):store.english_title(42,"cn")
+
     def test_discovery_prices_and_dates(self):
         raw = dict(id=42, name="Sample", currency="USD", final_price=1250,
                    original_price=2500, discount_expiration=1893456000,

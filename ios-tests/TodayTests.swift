@@ -26,6 +26,40 @@ final class TodayTests:XCTestCase {
     }
 
     func testDiscoveryFilterOrderingAndStoreIsolation() {
+        let url="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/73/cover.gif"
+        let raw:SteamStore.Object=["steam_appid":73,"name":"Example","supported_languages":"简体中文",
+            "about_the_game":"<p>Before</p><img src=\"\(url)\"><p>After</p><img src=\"javascript:bad\">",
+            "categories":[["id":38,"description":"Online Co-op"]],
+            "metacritic":["score":88,"url":"https://www.metacritic.com/game/example/"] as SteamStore.Object]
+        let product=SteamStore.item(raw,includeDLC:true)
+        XCTAssertEqual(product?.featureLabels,["支持中文","支持多人","支持联网"])
+        XCTAssertEqual(product?.article,[.text("Before"),.image(URL(string:url)!),.text("After")])
+        XCTAssertEqual(product?.criticURL?.host,"www.metacritic.com")
+        XCTAssertNil(StoreArticle.critic("https://metacritic.com.invalid/game/example/"))
+        XCTAssertNil(StoreArticle.asset("https://cdn.steamstatic.com.invalid/1.jpg"))
+        let quote=StoreItem(id:73,name:"One",price:"$5",amount:500,currency:"USD",discount:50,saleEnd:10000)
+        var other=quote
+        XCTAssertEqual(quote.matchingExpiry(other),10000)
+        XCTAssertEqual(quote.activeQuote(at:Date(timeIntervalSince1970:9999)).displayDiscount,50)
+        XCTAssertNil(quote.activeQuote(at:Date(timeIntervalSince1970:10000)).price)
+        other.currency="CAD"
+        XCTAssertNil(quote.matchingExpiry(other))
+        other=quote;other.amount=550
+        XCTAssertNil(quote.matchingExpiry(other))
+        let past=Date(timeIntervalSince1970:2000000)
+        let rows=[Session(id:"a",title:"Example",platform:"Steam",device:"local",start:1999400,end:1999700,rev:1),
+                  Session(id:"b",title:"Example",platform:"Steam",device:"local",start:1999500,end:2000100,rev:1)]
+        let fromPlay=DetailPlaySummary(rows:rows,version:nil,platform:nil,now:past)
+        XCTAssertEqual(fromPlay.total,600)
+        XCTAssertEqual(fromPlay.fortnight,600)
+        XCTAssertEqual(fromPlay.longest,500)
+        let platform=SteamGameActivity(appId:"73",minutes:300,recentMinutes:45,lastPlayed:1999999)
+        let combined=DetailPlaySummary(rows:rows,version:nil,platform:platform,now:past)
+        XCTAssertEqual(combined.total,18000)
+        XCTAssertEqual(combined.fortnight,2700)
+        XCTAssertEqual(combined.last,1999999)
+        XCTAssertNil(DetailPlaySummary(rows:[],version:nil,platform:nil,now:past).total)
+
         var item = StoreItem(id: 73, name: "Example", price: "$5", amount: 500, discount: 50, searchPositivePercent: 90, searchYear: 2024)
         item.searchTags = ["动作"]
         var filter = DiscoveryFilter()

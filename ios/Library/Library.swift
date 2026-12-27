@@ -678,7 +678,7 @@ private struct GameProfile: View {
                     if let id=catalogueID {
                         NavigationLink {
                             SteamDetail(seed:StoreItem(id:id,name:game.title),entries:allEntries,base:base,key:key,
-                                catalogPlatform:game.versions.first?.platform ?? "Steam")
+                                catalogPlatform:game.versions.first?.platform ?? "Steam",catalogVersions:game.versions)
                         } label:{
                             HStack {PlatformMark(site:.steam,size:20);Text("游戏资料 · DLC、截图与评测");Spacer();Image(systemName:"chevron.right").font(.caption)}
                         }.buttonStyle(.plain)
@@ -793,7 +793,7 @@ private struct GamePlatformVersions:View {
             if let id=catalogueID {
                 Section("公共游戏资料") {
                     NavigationLink {
-                        SteamDetail(seed:StoreItem(id:id,name:title),entries:allEntries.filter{$0.platform==active},base:base,key:key,catalogPlatform:active)
+                        SteamDetail(seed:StoreItem(id:id,name:title),entries:allEntries.filter{$0.platform==active},base:base,key:key,catalogPlatform:active,catalogVersions:own)
                     } label:{Label("查看 Steam 资料",systemImage:"book")}
                     Text("匹配只共享公共资料；各平台拥有状态、时长与成就独立。").font(.caption).foregroundStyle(.secondary)
                 }

@@ -28,7 +28,7 @@ struct CataloguePage<Personal: View>: View {
         Group {
             if let item {
                 SteamDetail(seed: item, entries: context.rows, base: context.base, key: context.key,
-                            catalogPlatform: versions.first?.platform ?? "Steam",
+                            catalogPlatform: versions.first?.platform ?? "Steam",catalogVersions:versions,
                             receiveGenres: { names in
                                 if let row = versions.first { journal.rememberGenres(names, for: row, expected: context.scope) }
                             })

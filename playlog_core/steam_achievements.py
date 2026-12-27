@@ -75,6 +75,46 @@ def merge(player, schema, rarity):
         ))
     return sorted(result, key=lambda row: (not row['unlocked'], -(row['unlockTime'] or 0), row['id']))
 
+def public_catalogue(appid, key):
+    """Game definitions and global rates only. Never query an owner's history."""
+    if not key:
+        return []
+    schema = optional_read('GetSchemaForGame', 2, key=key, appid=appid, l='schinese')
+    try:
+        definitions = schema['game']['availableGameStats']['achievements']
+    except (KeyError, TypeError):
+        return []
+    if not isinstance(definitions, list) or not 0 < len(definitions) <= 5000:
+        return []
+    rarity = optional_read('GetGlobalAchievementPercentagesForApp', 2, gameid=appid)
+    try:
+        raw = rarity['achievementpercentages']['achievements']
+    except (KeyError, TypeError):
+        raw = []
+    rates = {}
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, dict) and isinstance(item.get('name'), str):
+            rate = item.get('percent')
+            if type(rate) in (float, int) and 0 <= rate <= 100:
+                rates[item['name']] = rate
+    result = []
+    seen = set()
+    for row in definitions:
+        if not isinstance(row, dict):
+            continue
+        ident = row.get('name')
+        if not isinstance(ident, str) or not ident or ident in seen:
+            continue
+        seen.add(ident)
+        hidden = row.get('hidden') == 1
+        name = text(row.get('displayName'), 300) or ident[:300]
+        result.append(dict(name='隐藏成就' if hidden else name,
+                           description='' if hidden else text(row.get('description')),
+                           icon='' if hidden else image(row.get('icon')),
+                           percent=rates.get(ident)))
+    return result
+
+
 def fetch(uid, appid, key):
     player = request('GetPlayerAchievements', 1, key=key, steamid=uid, appid=appid, l='schinese')
     # Check the primary response before spending two further requests.

@@ -6,7 +6,7 @@ import threading
 import time
 from collections import OrderedDict
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 REGIONS = {
@@ -121,6 +121,43 @@ def strings(rows,key):
 def https(value):
     return value[:2000] if isinstance(value,str) and value.startswith('https://') and len(value)<=2000 else ''
 
+def media_url(value):
+    try:
+        parts=urlsplit(https(value))
+        if (parts.hostname and parts.hostname.endswith(('.steamstatic.com','.steamusercontent.com'))
+                and not parts.username and not parts.password and parts.port is None):
+            return value
+    except ValueError:
+        pass
+    return ''
+
+
+def article(raw):
+    """Send ordered plain text and bounded public media, never storefront HTML."""
+    text=raw.get('about_the_game') or raw.get('detailed_description')
+    text=text[:120000] if isinstance(text,str) else ''
+    blocks=[]
+    cursor=0
+    for match in re.finditer(r"""<(img|source|video)\b[^>]*?\s(?:data-)?src\s*=\s*["']([^"']+)["'][^>]*>""",text,re.I):
+        if len(blocks)>=48: break
+        url=media_url(html.unescape(match[2]))
+        if not url: continue
+        before=clean(text[cursor:match.start()])
+        if before: blocks.append(['text',before])
+        blocks.append(['image' if match[1].lower()=='img' else 'video',url])
+        cursor=match.end()
+    last=clean(text[cursor:],18000)
+    if last: blocks.append(['text',last])
+    movies=raw.get('movies')
+    for movie in movies[:3] if isinstance(movies,list) else []:
+        if not isinstance(movie,dict): continue
+        mp4=movie.get('mp4')
+        url=media_url((mp4.get('480') or mp4.get('max')) if isinstance(mp4,dict) else None)
+        url=url or media_url(movie.get('hls_h264'))
+        if url and ['video',url] not in blocks: blocks.append(['video',url])
+    return blocks
+
+
 def item(raw, *, include_dlc=False):
     if not isinstance(raw,dict): return None
     try: ident=appid(raw.get('steam_appid',raw.get('id')))
@@ -170,6 +207,9 @@ def item(raw, *, include_dlc=False):
     meta=raw.get('metacritic')
     score=meta.get('score') if isinstance(meta,dict) else None
     achievements=raw.get('achievements')
+    samples=achievements.get('highlighted') if isinstance(achievements,dict) else None
+    samples=[[clean(a.get('name'),300),media_url(a.get('path'))] for a in samples[:12]
+             if isinstance(a,dict) and clean(a.get('name'),300)] if isinstance(samples,list) else []
     total=achievements.get('total') if isinstance(achievements,dict) else None
     dlc=[v for v in raw.get('dlc',[])[:100] if type(v) is int and 0<v<=4294967295] if isinstance(raw.get('dlc'),list) else []
     release_info=raw.get('release_date')
@@ -192,6 +232,9 @@ def item(raw, *, include_dlc=False):
                 description=clean(raw.get('short_description')),release=release,developers=names('developers'),publishers=names('publishers'),
                 genres=genres,features=features,capabilities=capability,coming_soon=coming,
                 full_description=clean(raw.get('about_the_game') or raw.get('detailed_description'),18000),
+                article=article(raw) if include_dlc else [],achievement_samples=samples,
+                press=clean(raw.get('reviews'),4000),
+                critic_url=https(meta.get('url')) if isinstance(meta,dict) else '',
                 metacritic=score if type(score) is int and 0<=score<=100 else None,
                 achievement_total=total if type(total) is int and total>=0 else None,dlc=dlc,
                 systems=systems,languages=clean(raw.get('supported_languages'),3000),requirements=requirements,shots=[s for s in shots if s])
@@ -211,6 +254,18 @@ def browse(shop,query=''):
             groups[label]=[x for raw in value['items'][:60] if (x:=item(raw))]
     if not any(groups.values()): raise Unavailable()
     return groups
+
+def english_title(ident,shop):
+    ident=appid(ident)
+    response=fetch('detail',dict(appids=ident,cc=region(shop),l='english',filters='basic'),86400)
+    raw=response.get(str(ident))
+    if not isinstance(raw,dict) or raw.get('success') is not True: raise Unavailable()
+    data=raw.get('data')
+    if not isinstance(data,dict) or data.get('steam_appid')!=ident: raise Unavailable()
+    name=clean(data.get('name'),300)
+    if not name: raise Unavailable()
+    return dict(id=ident,name=name)
+
 
 def details(ident,shop):
     ident=appid(ident)

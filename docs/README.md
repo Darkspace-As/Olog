@@ -1,5 +1,7 @@
 # OneLog 文档中心
 
+> **2026-12-28 · 游戏详情**　[游戏资料与统计](../ios/Library/Discover.swift) · [个人时间轴](../ios/Library/GameStatistics.swift) · [接手说明](development/AI_HANDOFF.md)。本轮只更新源码。
+
 **发现页**　[界面约定](architecture/UI_SPEC.md) · [入口及数据边界](development/AI_HANDOFF.md) · [待验证项](development/TASK_BOARD.md)
 
 [项目首页](../README.md) · [Build 9 安装与校验](releases/ios-build9.md) · [已完成与待验证](DEVELOPMENT_STATUS.md) · [后续计划](ROADMAP.md)
