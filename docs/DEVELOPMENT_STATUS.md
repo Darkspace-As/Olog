@@ -1,5 +1,7 @@
 # 开发状态与成果记录
 
+> **2026-12-28 · PlayLog 发现**　推荐、榜单、地区和收藏已更新源码，见[发现页交接](development/AI_HANDOFF.md)。主机美区目录、切换返回和滚动性能仍需设备验证。已发布的 IPA 不含本次修改。
+
 > **2026-12-28 · 首页反馈**　OneLog 增加全局后台遮盖开关。PlayLog 调整导航、[首页组件](../ios/Journal/HomeDashboard.swift)、记录入口、Steam 资料跳转与[游玩报告](../ios/Journal/Insights.swift)。静态检查与原生验证分开，新增 XCTest 尚未运行。
 >
 > **2026-12-28 · OneLog 源码更新**　整合版的桌面名称和[图标](branding/README.md)已更新，尚未构建或发布。下文的原生验收、IPA 和版本号均对应改名前的 Build 9。

@@ -43,7 +43,7 @@ def data(c,app,region,history=False):
     if not watch:return None
     latest=c.execute('select stamp,currency,amount,label from price_history where appid=? and region=? order by stamp desc limit 1',(app,region)).fetchone()
     price=dict(latest) if latest else None
-    low=c.execute('select amount,label from price_history where appid=? and region=? and currency=? order by amount,stamp limit 1',(app,region,price['currency'])).fetchone() if price else None
+    low=c.execute('select amount,label,count(*) over () as samples from price_history where appid=? and region=? and currency=? order by amount,stamp limit 1',(app,region,price['currency'])).fetchone() if price else None
     out={k:watch[k] for k in ('appid','region','name','image','added','checked','failed')}
     release=c.execute('select coming,release,stamp from release_observations where appid=? and region=?',(app,region)).fetchone()
     out.update(price=price,lowest=dict(low) if low else None,comingSoon=bool(release['coming']) if release else None,release=release['release'] if release else '',releaseChecked=release['stamp'] if release else None)

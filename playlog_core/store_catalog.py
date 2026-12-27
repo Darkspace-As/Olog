@@ -9,7 +9,16 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
-REGIONS = {'cn':'中国大陆','hk':'中国香港','tw':'中国台湾','jp':'日本','us':'美国'}
+REGIONS = {
+    'cn': '中国大陆', 'hk': '中国香港', 'jp': '日本', 'tw': '中国台湾', 'us': '美国',
+    'kr': '韩国', 'ru': '俄罗斯', 'tr': '土耳其', 'ar': '阿根廷', 'gb': '英国',
+    'ca': '加拿大', 'au': '澳大利亚', 'nz': '新西兰', 'sg': '新加坡', 'my': '马来西亚',
+    'th': '泰国', 'id': '印度尼西亚', 'ph': '菲律宾', 'vn': '越南', 'br': '巴西',
+    'mx': '墨西哥', 'cl': '智利', 'co': '哥伦比亚', 'pe': '秘鲁', 'fr': '法国',
+    'de': '德国', 'it': '意大利', 'es': '西班牙', 'nl': '荷兰', 'pl': '波兰',
+    'ch': '瑞士', 'no': '挪威', 'se': '瑞典', 'fi': '芬兰', 'ua': '乌克兰',
+    'kz': '哈萨克斯坦', 'za': '南非', 'sa': '沙特阿拉伯', 'ae': '阿联酋', 'in': '印度'
+}
 STORE = 'https://store.steampowered.com'
 API = 'https://api.steampowered.com'
 MAX_BODY = 4 * 1024 * 1024
@@ -135,9 +144,14 @@ def item(raw, *, include_dlc=False):
     if type(initial) is not int or amount is None or initial<amount or initial>1000000000: initial=None
     discount=round(100-100*amount/initial) if initial and amount is not None and initial>amount else 0
     free=raw.get('is_free') is True
+    def stamp(key):
+        value=price.get(key,raw.get(key))
+        return value if type(value) is int and 0<value<253402300800 else None
     formatted=clean(price.get('final_formatted'),40)
     label='免费' if free else (formatted or f'{currency} {amount/100:.2f}') if amount is not None else None
-    if free: amount=currency=initial=None
+    if free:
+        amount=currency=initial=None
+        discount=0
     def names(key):
         data=raw.get(key)
         return '、'.join(clean(v,200) for v in data[:30] if isinstance(v,str)) if isinstance(data,list) else ''
@@ -171,8 +185,10 @@ def item(raw, *, include_dlc=False):
                 if data.get(field): requirements.append([title+' · '+kind,clean(data[field],4000)])
     shots=raw.get('screenshots')
     shots=[https(row.get('path_full')) for row in shots[:10] if isinstance(row,dict)] if isinstance(shots,list) else []
-    return dict(id=ident,name=name,product_type=product_type,parent_app_id=parent,image=https(raw.get('header_image')) or https(raw.get('large_capsule_image')) or f'https://cdn.cloudflare.steamstatic.com/steam/apps/{ident}/header.jpg',
-                amount=amount,currency=currency,initial=initial,price=label,original=clean(price.get('initial_formatted'),40) if initial else None,discount=discount,free=free,
+    return dict(id=ident,name=name,product_type=product_type,parent_app_id=parent,
+                sale_start=stamp('discount_start_date'),sale_end=stamp('discount_expiration'),
+                release_stamp=stamp('release_date'),image=https(raw.get('header_image')) or https(raw.get('large_capsule_image')) or https(raw.get('small_capsule_image')) or https(raw.get('capsule_image')) or f'https://cdn.cloudflare.steamstatic.com/steam/apps/{ident}/header.jpg',
+                amount=amount,currency=currency,initial=initial,price=label,original=(clean(price.get('initial_formatted'),40) or f'{currency} {initial/100:.2f}') if initial and initial>amount else None,discount=discount,free=free,
                 description=clean(raw.get('short_description')),release=release,developers=names('developers'),publishers=names('publishers'),
                 genres=genres,features=features,capabilities=capability,coming_soon=coming,
                 full_description=clean(raw.get('about_the_game') or raw.get('detailed_description'),18000),

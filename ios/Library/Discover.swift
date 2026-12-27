@@ -44,67 +44,6 @@ private struct PriceLine: View {
     }
 }
 
-struct DiscoverTile:View {
-    @Environment(\.playlogAccent) private var accent
-    @Environment(\.dynamicTypeSize) private var type
-    let item:StoreItem
-    let row:Bool
-    let isOwned:Bool
-    private var labels:[String] {item.genres.isEmpty ? item.searchTags:item.genres}
-    var body:some View {
-        let compact=row && !type.isAccessibilitySize
-        let layout=compact ? AnyLayout(HStackLayout(alignment:.top,spacing:PlayLogUI.small)):AnyLayout(VStackLayout(alignment:.leading,spacing:PlayLogUI.tight))
-        layout {
-            GameCover(title:item.name,source:item.header,steam:item.id,resolution:compact ? .thumbnail:.display)
-                .aspectRatio(2.14,contentMode:.fit).frame(width:compact ? 112:nil)
-                .clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
-            VStack(alignment:.leading,spacing:PlayLogUI.tight) {
-                if compact || type.isAccessibilitySize {
-                    Text(item.name).font(.subheadline.bold()).lineLimit(type.isAccessibilitySize ? nil:2)
-                }else {
-                    Text(item.name).font(.subheadline.bold()).lineLimit(2,reservesSpace:true)
-                }
-                PriceLine(game:item)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                if !labels.isEmpty {
-                    Text(labels.prefix(2).joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(type.isAccessibilitySize ? nil:2)
-                }
-                if item.searchPositivePercent != nil || item.searchYear != nil {
-                    Text([item.searchPositivePercent.map{"Steam 好评 \($0)%"},item.searchYear.map{"\($0) 年"}].compactMap{$0}.joined(separator:" · "))
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-                if isOwned {
-                    Label("已入库",systemImage:"checkmark.circle.fill").font(.caption2.bold()).foregroundStyle(accent)
-                }
-            }.frame(maxWidth:.infinity,alignment:.topLeading)
-        }.contentShape(Rectangle())
-    }
-}
-struct DiscoverBanner:View {
-    let item:StoreItem
-    var body:some View {
-        GameCover(title:item.name,source:item.header,steam:item.id,shape:.hero)
-            .overlay {
-                LinearGradient(colors:[.black.opacity(0.03),.black.opacity(0.16),.black.opacity(0.94)],startPoint:.top,endPoint:.bottom)
-            }.overlay(alignment:.bottomLeading) {
-                HStack(alignment:.bottom,spacing:10) {
-                    GameCover(title:item.name,source:item.header,steam:item.id,shape:.poster)
-                        .frame(width:50,height:68).clipShape(.rect(cornerRadius:7))
-                    VStack(alignment:.leading,spacing:5) {
-                        Text(item.name).font(.headline.bold()).lineLimit(2)
-                        PriceLine(game:item).environment(\.colorScheme,.dark)
-                    }
-                    Spacer(minLength:2)
-                    Image(systemName:"arrow.up.right").font(.headline)
-                }.foregroundStyle(.white).padding(14)
-            }.overlay(alignment:.topLeading) {
-                Text("STEAM   /   商店精选").tracking(0.5).font(.caption2.bold()).padding(7)
-                    .foregroundStyle(.white).background(.black.opacity(0.52),in:.rect(cornerRadius:7)).padding(12)
-            }.clipShape(.rect(cornerRadius:PlayLogUI.featureRadius))
-    }
-}
-
 private extension Session {
     var ownedSteamID: Int? {
         guard deleted != true, kind == "library", platform == "Steam",
@@ -135,145 +74,297 @@ struct Discover: View {
         // One index per snapshot, not a library scan for each visible card.
         owned = Set(entries.compactMap(\.ownedSteamID))
     }
+    @EnvironmentObject private var journal: PlayerJournalModel
+    @Environment(\.scenePhase) private var scene
+    @AppStorage("discovery.weekly") private var weekly = false
+    @AppStorage("discovery.regions") private var areaList = DiscoveryPreferences.defaults
+    @State private var date = Date()
     @State private var category = "推荐"
+    @State private var chart = "销量榜"
     @State private var board = "热销"
-    @State private var search = ""
     @State private var groups = [String:[StoreItem]]()
-    @State private var resultsScope:[String]?
+    @State private var resultsScope: [String]?
+    @State private var ticket = UUID()
+    @State private var loading = false
+    @State private var lastUpdate: Date?
+    @State private var stale = false
+    @State private var retry = 0
+    @State private var boardTop = 0
+    @State private var platform: LibrarySite = .steam
+    private var context: GameContext { GameContext(rows: entries, base: base, key: key, archive: archive) }
+    private var requestKey: [String] { [region] + StoreRequestScope.connection(base: base, key: key, archive: archive) }
+    private var visibleGroups: [String:[StoreItem]] { resultsScope == requestKey ? groups : [:] }
+    private var picks: [StoreItem] {
+        let genres = journal.catalogueGenres.values.flatMap { $0 } + journal.metadata.values.flatMap(\.genres)
+        let period = DiscoveryPreferences.period(date, weekly: weekly)
+        return DiscoveryFeed.recommended(visibleGroups, owned: owned, genres: Set(genres), period: period)
+    }
+
+    @MainActor private func load(force: Bool = false) async {
+        let scope = requestKey, shop = region, source = gateway
+        if !force, resultsScope == scope, let lastUpdate, Date().timeIntervalSince(lastUpdate) < 900 { return }
+        if resultsScope != scope { groups = [:]; resultsScope = scope; lastUpdate = nil }
+        let token = UUID()
+        ticket = token
+        loading = true
+        stale = false
+        defer { if ticket == token { loading = false } }
+        // Present either response immediately, then join by app ID within this region.
+        await withTaskGroup(of: (Bool, [String:[StoreItem]]).self) { tasks in
+            tasks.addTask { (true, (try? await SteamStore.browse("", region: shop, gateway: source)) ?? [:]) }
+            tasks.addTask { (false, (try? await SteamStore.recommendationPages(region: shop, refresh: force)) ?? [:]) }
+            var featured = [String:[StoreItem]](), pages = [String:[StoreItem]]()
+            for await (isFeatured, result) in tasks {
+                guard token == ticket, requestKey == scope, !Task.isCancelled else { tasks.cancelAll(); return }
+                if isFeatured { featured = result } else { pages = result }
+                var snapshot = groups
+                for name in DiscoveryFeed.sections {
+                    let first = featured[name] ?? [], next = pages[name] ?? []
+                    if first.isEmpty && next.isEmpty { continue }
+                    snapshot[name] = DiscoveryFeed.merge(next + first, with: first, board: name)
+                }
+                groups = snapshot
+            }
+            guard ticket == token, requestKey == scope, !Task.isCancelled else { return }
+            let received = DiscoveryFeed.sections.filter { !(featured[$0] ?? []).isEmpty || !(pages[$0] ?? []).isEmpty }
+            stale = groups.keys.contains { !received.contains($0) }
+            if !received.isEmpty { lastUpdate = .now }
+            else { GameDiagnostics.shared.record(.storeFailed) }
+        }
+    }
+
+    private func tile(_ item: StoreItem, row: Bool = false, chart: Bool = false, banner: Bool = false) -> some View {
+        PlayLogRootLink {
+            SteamDetail(seed: item, entries: entries, base: base, key: key, shopRegion: region)
+        } label: {
+            if banner {
+                DiscoverBanner(item: item).aspectRatio(1.85, contentMode: .fit)
+            } else {
+                DiscoverTile(item: item, row: row, isOwned: owned.contains(item.id), chart: chart)
+            }
+        }.buttonStyle(.plain)
+    }
+
+    private func more(_ title: String, board: String? = nil, items: [StoreItem] = []) -> some View {
+        PlayLogRootLink {
+            if let board {
+                DiscoveryBoard(context: context, region: region, owned: owned, seeds: visibleGroups, board: .constant(board), platform: .constant(.steam), pageTitle: title)
+                    .modifier(PlayLogPageChrome(title: title))
+            } else {
+                DiscoveryList(title: title, items: items, context: context, region: region, owned: owned)
+            }
+        } label: {
+            HStack(spacing: 3) { Text("更多"); Image(systemName: "chevron.right").font(.caption2) }
+                .font(.caption.weight(.medium)).frame(minHeight: 36)
+        }.accessibilityLabel("更多" + title)
+    }
+
+    private var shortcuts: some View {
+        HStack(spacing: 6) {
+            ForEach(DiscoveryFeed.sections, id: \.self) { name in
+                PlayLogRootLink {
+                    DiscoveryBoard(context: context, region: region, owned: owned, seeds: visibleGroups, board: .constant(name), platform: .constant(.steam), pageTitle: name)
+                        .modifier(PlayLogPageChrome(title: name))
+                } label: {
+                    let icon = ["热销":"flame.fill", "特惠":"tag.fill", "新品":"sparkles", "即将推出":"calendar"]
+                    VStack(spacing: 6) {
+                        Image(systemName: icon[name] ?? "gamecontroller").font(.body).foregroundStyle(accent)
+                        Text(name).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                    }.frame(maxWidth: .infinity, minHeight: 64)
+                    .background(accent.opacity(0.075), in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(.plain).accessibilityIdentifier("discover.section." + name)
+            }
+        }
+    }
+
+    private func grid(_ items: [StoreItem], hero: Bool) -> some View {
+        let single = visualStyle.verticalDiscover || textSize.isAccessibilitySize
+        let count = single ? 1 : (widthClass == .regular ? 3 : 2)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 11, alignment: .top), count: count)
+        return VStack(spacing: 12) {
+            if hero, let first = items.first { tile(first, banner: true) }
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(Array(items.dropFirst(hero ? 1 : 0).prefix(6))) { item in tile(item, row: single) }
+            }
+        }
+    }
+
+    private func section(_ name: String, board: String, hero: Bool) -> some View {
+        VStack(spacing: 5) {
+            HStack {
+                Text(name).font(.headline.bold())
+                Spacer()
+                more(name, board: board)
+            }
+            if let games = visibleGroups[board], !games.isEmpty {
+                grid(games, hero: hero)
+            } else if loading {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 70)
+            } else {
+                Button("暂未取得数据 · 重试") { retry += 1 }.buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var chartSection: some View {
+        let target = DiscoveryFeed.chartBoards[chart] ?? "热销"
+        return VStack(spacing: 9) {
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 13) {
+                        ForEach(DiscoveryFeed.charts, id: \.self) { title in
+                            Button { chart = title } label: {
+                                Text(title).font(.subheadline.weight(chart == title ? .bold : .regular)).padding(.vertical, 10)
+                                    .foregroundStyle(chart == title ? Color.primary : .secondary)
+                                    .overlay(alignment: .bottom) { if chart == title { Capsule().fill(accent).frame(height: 3) } }
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                Button("更多 ›") { board = target; platform = .steam; category = "榜单" }.font(.caption.bold())
+            }
+            DiscoveryChart(target: target, groups: visibleGroups, region: region) { item in
+                tile(item, row: true, chart: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var recommendations: some View {
+        let choices = picks
+        if let first = choices.first {
+            VStack(spacing: 5) {
+                HStack { Text("为你推荐").font(.headline.bold()); Spacer(); more("为你推荐", items: choices) }
+                tile(first, banner: true)
+            }
+        }
+        shortcuts
+        if stale && !visibleGroups.isEmpty {
+            Button("部分栏目仍为上次结果 · 重试") { retry += 1 }.font(.caption).buttonStyle(.bordered)
+        }
+        if visibleGroups.isEmpty {
+            if loading || resultsScope != requestKey {
+                ProgressView("读取商店").frame(maxWidth: .infinity, minHeight: 130)
+            } else {
+                ContentUnavailableView {
+                    Label("商店暂时不可用", systemImage: "wifi.exclamationmark")
+                } description: { Text("请检查网络或切换商店地区。") } actions: { Button("重新加载") { retry += 1 }.buttonStyle(.bordered) }
+                if !owned.isEmpty {
+                    Text("已入库").font(.headline)
+                    ForEach(ownedPreview) { item in tile(item, row: true) }
+                }
+            }
+        } else {
+            section("Steam 促销", board: "特惠", hero: true)
+            section("即将上线", board: "即将推出", hero: false)
+            chartSection
+            section("新品", board: "新品", hero: false)
+            section("热销", board: "热销", hero: false)
+            let reviews = choices.filter { ($0.reviewCount ?? 0) > 0 && $0.comingSoon != true }
+            let wall = Array((reviews.isEmpty ? choices : reviews).prefix(12))
+            VStack(spacing: 5) {
+                HStack { Text("安利墙").font(.headline.bold()); Spacer(); more("安利墙", items: wall) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 10) {
+                        ForEach(Array(wall.prefix(4))) { item in
+                            PlayLogRootLink {
+                                SteamDetail(seed: item, entries: entries, base: base, key: key, shopRegion: region)
+                            } label: {
+                                DiscoveryOpinion(item: item, gateway: gateway)
+                                    .containerRelativeFrame(.horizontal) { size, _ in min(460, size * 0.92) }
+                            }.buttonStyle(.plain)
+                        }
+                    }.scrollTargetLayout()
+                }.scrollTargetBehavior(.viewAligned)
+            }
+            if choices.count > 1 {
+                HStack { Text("为你推荐更多").font(.headline.bold()); Spacer(); more("为你推荐更多", items: Array(choices.dropFirst())) }
+                ForEach(Array(stride(from: 1, to: choices.count, by: 7).prefix(4)), id: \.self) { index in
+                    grid(Array(choices.dropFirst(index).prefix(7)), hero: true)
+                }
+            }
+        }
+    }
+
+    private var ownedPreview: [StoreItem] {
+        var seen = Set<Int>()
+        var items: [StoreItem] = []
+        for row in entries {
+            guard let id = row.ownedSteamID, seen.insert(id).inserted else { continue }
+            items.append(StoreItem(id: id, name: row.title, image: row.cover))
+            if items.count == 8 { break }
+        }
+        return items
+    }
+
+    var body: some View {
+        PlayLogRootStack { _ in
+            ScrollViewReader { proxy in
+                VStack(spacing: 5) {
+                    DiscoveryTabs(titles: ["推荐", "榜单"], selection: $category) {
+                        if category == "榜单" { boardTop += 1 }
+                        withAnimation { proxy.scrollTo("discover.top", anchor: .top) }
+                    }.padding(.horizontal, 14)
+                    if category == "推荐" {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 18) {
+                                recommendations
+                            }.padding(.horizontal, 14).padding(.bottom, 24).id("discover.top")
+                        }.refreshable { await load(force: true) }
+                    } else {
+                        DiscoveryBoard(context: context, region: region, owned: owned, seeds: visibleGroups, board: $board, platform: $platform, scrollSignal: boardTop)
+                    }
+                }
+            }.background(visualStyle.surface(palette)).modifier(PlayLogPageChrome(title:"发现",root:true))
+             .toolbar {
+                ToolbarItem(placement:.topBarTrailing) {
+                    PlayLogRootLink {
+                        StoreSearchScreen(entries:entries,base:base,key:key,region:region)
+                    } label: { Label("搜索游戏",systemImage:"magnifyingglass") }.accessibilityIdentifier("discover.search")
+                }
+                ToolbarItemGroup(placement:.topBarLeading) {
+                    PlayLogRootLink {
+                        PriceWatchShelf(base:base,key:key,entries:entries)
+                    } label: { Image(systemName:"bookmark").accessibilityLabel("收藏与降价提醒") }.accessibilityIdentifier("discover.wishlist")
+                    Menu {
+                        Picker("商店地区",selection:$region) {
+                            ForEach(DiscoveryPreferences.regions(areaList, current: region),id:\.self) { code in
+                                Text(SteamStore.regions[code] ?? code).tag(code)
+                            }
+                        }
+                        Divider()
+                        PlayLogRootLink { DiscoverySettings() } label: { Label("管理常用地区", systemImage: "slider.horizontal.3") }
+                    } label: {
+                        Label("商店地区",systemImage:"globe").labelStyle(.iconOnly).accessibilityValue(SteamStore.regions[region] ?? "中国大陆")
+                    }
+                }
+             }
+             .task(id:requestKey) { await load() }
+             .onChange(of: retry) { _, _ in Task { await load(force: true) } }
+             .onChange(of: scene) { _, phase in if phase == .active { date = .now } }
+             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in date = .now }
+        }
+    }
+}
+
+struct FollowedDiscovery: View {
+    @Environment(\.playlogProof) private var proof
+    @Environment(\.playlogAccent) private var accent
+    let context: GameContext
+    let region: String
+    private var base: URL? { context.base }
+    private var archive: String? { context.archive }
+    private var key: String { context.key }
+    private var entries: [Session] { context.rows }
+    private var serverScope: [String] { StoreRequestScope.connection(base: base, key: key, archive: archive) }
+    private var requestKey: [String] { serverScope + [region] }
+    private var visibleFollowed: [MarketFollowed] { followedScope == serverScope ? followed : [] }
     @State private var followed = [MarketFollowed]()
     @State private var followIssue = false
     @State private var followLoading = false
     @State private var followedScope:[String]?
     @State private var followRequest:ScopedRequest?
-    @State private var loading = false
-    @State private var error = ""
-    @State private var ticket = UUID()
-    private var query:String { search.trimmingCharacters(in:.whitespacesAndNewlines) }
-    @State private var pages = PageWindow<Int>()
-    @State private var fallback=false
-    @State private var lastUpdate:Date?
-    @State private var retryMore=false
-    private struct CachedResults {
-        let groups:[String:[StoreItem]]
-        let updated:Date
-    }
-    @State private var resultsCache = [[String]:CachedResults]()
-    private func remember(_ scope:[String]) {
-        guard let lastUpdate else {return}
-        resultsCache[scope]=CachedResults(groups:groups,updated:lastUpdate)
-        if resultsCache.count>8,let oldest=resultsCache.min(by:{$0.value.updated<$1.value.updated})?.key {
-            resultsCache.removeValue(forKey:oldest)
-        }
-    }
-    private func stopLoading(_ message:String) {
-        ticket=UUID();loading=false;error=message
-    }
-    private var paged:Bool { !query.isEmpty || category=="榜单" }
-    private var following:Bool { query.isEmpty && category=="榜单" && board=="关注在线" }
-    private var section:String { query.isEmpty ? board : "搜索" }
-    private var serverScope:[String] { StoreRequestScope.connection(base:base,key:key,archive:archive) }
-    private var requestKey:[String] { [region,query,category,board]+serverScope }
-    private var visibleFollowed:[MarketFollowed] {followedScope==serverScope ? followed:[]}
-    private var visibleGroups:[String:[StoreItem]] {resultsScope==requestKey ? groups:[:]}
-    private func resetResults(for scope:[String]) {
-        ticket=UUID();loading=false;error="";retryMore=false
-        let cached=resultsCache[scope]
-        groups=cached?.groups ?? [:];pages=PageWindow();lastUpdate=cached?.updated
-        fallback=cached != nil;featureIndex=0;resultsScope=scope
-        followRequest=nil;followLoading=false
-        if followedScope != serverScope {followed=[];followIssue=false;followedScope=nil}
-    }
-
-    private func ranked(_ input:[StoreItem],term:String) -> [StoreItem] {
-        var seen=Set<Int>()
-        var games=input.filter{seen.insert($0.id).inserted}
-        guard !term.isEmpty else {return games}
-        for row in entries where row.deleted != true && row.platform=="Steam" && row.kind=="library" {
-            guard let id=row.ownedSteamID,!seen.contains(id),StoreSearch.score(row.title,query:term)>0 else {continue}
-            seen.insert(id)
-            games.append(StoreItem(id:id,name:row.title,image:row.cover))
-        }
-        let scored=games.map { ($0, StoreSearch.score($0.name,query:term)) }
-        return scored.sorted{$0.1 > $1.1}.map{$0.0}
-    }
-
-    @MainActor private func load(delay:Bool,more:Bool=false) async {
-        let scope=requestKey
-        if resultsScope != scope {
-            guard !more else {return}
-            resetResults(for:scope)
-        }
-        if more && (loading || pages.paused || pages.next == nil) {return}
-        let request=UUID()
-        let start=more ? pages.next ?? 0 : 0
-        let term=query, shop=region, key=section
-        ticket=request; loading=true;error="";retryMore=more
-        defer { if ticket==request {loading=false} }
-        if following {await loadFollowed();return}
-        // The view may be left while a provider is slow. Invalidate the
-        // request at the deadline, so stale responses cannot replace results.
-        let deadline=Task { @MainActor in
-            do {try await Task.sleep(for:.seconds(35))} catch {return}
-            guard ticket==request,scope==requestKey else {return}
-            GameDiagnostics.shared.record(.storeFailed)
-            stopLoading("商店请求超时")
-        }
-        defer {deadline.cancel()}
-        do {
-            if delay && !term.isEmpty { try await Task.sleep(for:.milliseconds(350)) }
-            try Task.checkCancellation()
-            guard ticket==request,scope==requestKey else {return}
-            if paged {
-                do {
-                    let page=try await StoreSearch.page(board:board,query:term,region:shop,start:start)
-                    guard ticket==request,scope==requestKey,!Task.isCancelled else {return}
-                    let incoming=page.hits.map(SteamStore.searchItem)
-                    let previous=more ? (groups[key] ?? []) : []
-                    let combined=ranked(previous+incoming,term:term)
-                    let oldIDs = Set(previous.map(\.id))
-                    let ownedIDs = owned
-                    let growth = combined.contains {
-                        !oldIDs.contains($0.id) && (!hideOwned || !ownedIDs.contains($0.id)) && (!deals || $0.discount > 0)
-                    }
-                    if !more { pages = PageWindow() }
-                    pages.receive(start,next:page.next.flatMap { $0 > start ? $0 : nil },
-                                  added:combined.count-previous.count,visibleGrowth:growth)
-                    groups[key]=combined
-                    fallback=false;lastUpdate=Date();remember(scope)
-                    return
-                } catch {
-                    if more || Task.isCancelled || ticket != request || scope != requestKey {throw error}
-                }
-            }
-            var fetched:[String:[StoreItem]]
-            do {
-                fetched=try await SteamStore.browse(StoreSearch.term(term),region:shop,gateway:gateway)
-            } catch {
-                guard !paged,!Task.isCancelled,ticket==request,scope==requestKey else {throw error}
-                // Fallback uses the exact same region, never another region’s prices.
-                fetched=try await SteamStore.recommendationPages(region:shop)
-            }
-            guard ticket==request,scope==requestKey,!Task.isCancelled else {return}
-            if !term.isEmpty {fetched[key]=ranked(fetched[key] ?? [],term:term)}
-            if paged && !((groups[key] ?? []).isEmpty) {
-                self.error="分页暂不可用，已保留原结果";return
-            }
-            groups=fetched;pages=PageWindow();fallback=paged;lastUpdate=Date();remember(scope)
-        } catch {
-            guard ticket==request,scope==requestKey,!Task.isCancelled else {return}
-            GameDiagnostics.shared.record(.storeFailed)
-            if !term.isEmpty && groups[key]==nil { groups[key]=ranked([],term:term) }
-            switch error {
-            case StoreSearch.Issue.httpStatus(429),SteamStore.Failure.throttled:self.error="商店请求过于频繁"
-            case StoreSearch.Issue.httpStatus(403):self.error="商店拒绝本次请求"
-            case let network as URLError where network.code == .timedOut:self.error="商店请求超时"
-            default:self.error=more ? "下一页暂不可用" : "商店暂不可用"
-            }
-            if !groups.isEmpty {self.error+="，已有结果保留"}
-        }
-    }
     @MainActor private func loadFollowed() async {
-        guard let base,following else { return }
+        guard let base else { return }
         let request=ScopedRequest(scope:requestKey)
         followRequest=request
         if followedScope != serverScope {followed=[];followedScope=serverScope}
@@ -293,168 +384,6 @@ struct Discover: View {
             followIssue=true
         }
     }
-    @State private var hideOwned=false
-    @State private var deals=false
-    @State private var featureIndex=0
-    private var featured:[StoreItem] {
-        var ids=Set<Int>()
-        let all=["热销","特惠","新品","即将推出"].flatMap{(visibleGroups[$0] ?? []).prefix(2)}
-        return Array(all.filter{ids.insert($0.id).inserted}.prefix(6))
-    }
-    private func tile(_ item:StoreItem,compact:Bool)->some View {
-        let row=compact || visualStyle == .focus
-        return PlayLogRootLink {SteamDetail(seed:item,entries:entries,base:base,key:key,shopRegion:region)} label:{
-            DiscoverTile(item:item,row:row,isOwned:owned.contains(item.id))
-        }.id(item.id).buttonStyle(.plain)
-    }
-    private var filterBar:some View {
-        ScrollView(.horizontal,showsIndicators:false) {
-            HStack {
-                Toggle("隐藏已拥有",isOn:$hideOwned)
-                Toggle("仅折扣",isOn:$deals)
-                if hideOwned || deals {Button("重置"){hideOwned=false;deals=false}}
-            }.toggleStyle(.button).font(.caption.bold())
-        }
-    }
-    private func banner(_ item:StoreItem)->some View {
-        PlayLogRootLink {SteamDetail(seed:item,entries:entries,base:base,key:key,shopRegion:region)} label:{
-            DiscoverBanner(item:item)
-        }.buttonStyle(.plain)
-    }
-    @ViewBuilder private var spotlight:some View {
-        let games=featured
-        if textSize.isAccessibilitySize && !games.isEmpty {
-            PlayLogSectionHeading(title: "精选")
-            ForEach(games) { game in tile(game, compact: false) }
-        } else if !games.isEmpty {
-            TabView(selection:$featureIndex) {
-                ForEach(Array(games.enumerated()),id:\.element.id){index,game in
-                    banner(game).tag(index)
-                }
-            }.tabViewStyle(.page(indexDisplayMode:.never)).aspectRatio(1.74,contentMode:.fit)
-                .onChange(of:games.map(\.id)){_,ids in if featureIndex>=ids.count {featureIndex=0}}
-            HStack(spacing:5) {
-                ForEach(games.indices,id:\.self) { i in
-                    Capsule().fill(i==featureIndex ? accent:Color.secondary.opacity(0.3))
-                        .frame(width:i==featureIndex ? 20:6,height:4)
-                }
-            }.frame(maxWidth:.infinity).accessibilityHidden(true)
-        }
-    }
-    private var quickBoards:some View {
-        let icons=["热销":"flame.fill","特惠":"tag.fill","新品":"sparkles","即将推出":"calendar"]
-        let shades:[Color]=[.orange,.green,.blue,.purple]
-        return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:textSize.isAccessibilitySize ? 2:4)){
-            ForEach(Array(["热销","特惠","新品","即将推出"].enumerated()),id:\.offset){i,name in
-                Button {board=name;category="榜单"} label:{
-                    VStack(spacing:7) {
-                        Image(systemName:icons[name] ?? "star").foregroundStyle(shades[i]).font(.headline)
-                        Text(name).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.8)
-                    }.frame(maxWidth:.infinity).padding(.vertical,12).background(shades[i].opacity(0.1),in:.rect(cornerRadius:11))
-                }.buttonStyle(.plain)
-            }
-        }
-    }
-    @ViewBuilder private var automaticPage: some View {
-        if let offset = pages.next, resultsScope==requestKey, !pages.paused, !loading, error.isEmpty {
-            let token = ticket
-            let scope = requestKey
-            Color.clear.frame(height:1).id(token).onAppear {
-                Task { @MainActor in
-                    guard token == ticket, scope == requestKey, pages.canRequest(offset),
-                          error.isEmpty, !loading else { return }
-                    await load(delay:false,more:true)
-                }
-            }.accessibilityHidden(true)
-        }
-    }
-    @ViewBuilder private var resultsList: some View {
-        let games = visibleGroups[query.isEmpty ? board : "搜索"] ?? []
-        let ids=owned
-        let results=games.filter{(!hideOwned || !ids.contains($0.id)) && (!deals || $0.discount>0)}
-        filterBar
-            .onChange(of:[hideOwned,deals]) { _,_ in pages.filtersChanged() }
-        HStack {
-            PlayLogSectionHeading(title:query.isEmpty ? board+"榜" : "相关游戏")
-            Text("\(results.count) 款").font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            if let lastUpdate { Text(lastUpdate,style:.time).font(.caption).foregroundStyle(.secondary) }
-        }
-        if fallback {
-            Text("Steam 分页暂不可用，显示商店精选或搜索建议。").font(.caption).foregroundStyle(.secondary)
-        }
-        if results.isEmpty && !loading && error.isEmpty && pages.next == nil {
-            Text(games.isEmpty ? "没有找到游戏":"没有符合筛选条件的游戏").foregroundStyle(.secondary)
-        }
-        ForEach(Array(results.enumerated()),id:\.element.id) { index,game in
-            HStack(spacing:8) {
-                if query.isEmpty { Text(String(index+1)).font(.headline.monospacedDigit()).frame(minWidth:28).foregroundStyle(index<3 ? accent : Color.secondary) }
-                tile(game,compact:true)
-            }.overlay {
-                if index == max(0,results.count-4) { automaticPage }
-            }
-        }
-        if !error.isEmpty && retryMore {
-            Button(error+" · 重试") { Task { await load(delay:false,more:true) } }
-                .frame(maxWidth:.infinity)
-        } else if loading && retryMore {
-            EmptyView()
-        } else if pages.paused {
-            Button("连续两页没有匹配项，重置筛选") { hideOwned=false; deals=false }
-        } else if pages.next != nil {
-            automaticPage
-        } else if !results.isEmpty && !fallback && !loading && error.isEmpty {
-            Text("已显示全部结果").font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity)
-        }
-    }
-
-    @ViewBuilder private var recommendations: some View {
-        spotlight
-        quickBoards
-        if visibleGroups.isEmpty && (loading || resultsScope != requestKey) {
-            LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())]) {
-                ForEach(0..<6,id:\.self){_ in RoundedRectangle(cornerRadius:10).fill(.quaternary).aspectRatio(2,contentMode:.fit)}
-            }.redacted(reason:.placeholder)
-        }
-        if visibleGroups.isEmpty && resultsScope==requestKey && !loading && !error.isEmpty {
-            if !owned.isEmpty {
-                PlayLogSectionHeading(title: "已入库")
-                ForEach(ownedPreview) { item in tile(item, compact: true) }
-            }
-        }
-        ForEach(["特惠","新品","热销","即将推出"], id: \.self) { name in
-            if let items = visibleGroups[name], !items.isEmpty {
-                recommendationGrid(name, items: items)
-            }
-        }
-    }
-
-    private var ownedPreview: [StoreItem] {
-        var seen = Set<Int>()
-        var items: [StoreItem] = []
-        for row in entries {
-            guard let id = row.ownedSteamID, seen.insert(id).inserted else { continue }
-            items.append(StoreItem(id: id, name: row.title, image: row.cover))
-            if items.count == 8 { break }
-        }
-        return items
-    }
-
-    @ViewBuilder private func recommendationGrid(_ name: String, items: [StoreItem]) -> some View {
-        let single = visualStyle.verticalDiscover || textSize.isAccessibilitySize
-        let columns = Array(repeating: GridItem(.flexible(),spacing:PlayLogUI.small,alignment:.top), count: single ? 1 : (widthClass == .regular ? 3 : 2))
-        HStack {
-            PlayLogSectionHeading(title:name)
-            Spacer()
-            Button("更多") { board = name; category = "榜单" }.font(.subheadline)
-        }
-        LazyVGrid(columns: columns, alignment: .leading, spacing: visualStyle.gap) {
-            ForEach(0..<min(8, items.count), id: \.self) { index in
-                tile(items[index], compact: false)
-            }
-        }
-    }
-
     @ViewBuilder private var followedBoard: some View {
         Text("按收藏游戏最近一次 Steam 在线数据排序，不代表全站排行。").font(.caption).foregroundStyle(.secondary)
         if base == nil {
@@ -469,9 +398,9 @@ struct Discover: View {
                     SteamDetail(seed:StoreItem(id:row.appid,name:row.name,image:row.image),entries:entries,base:base,key:key,shopRegion:region)
                 } label: {
                     HStack(spacing:12) {
-                        StoreArt(address:row.image).frame(width:110).clipShape(.rect(cornerRadius:8))
+                        StoreArt(address:row.image).frame(width:128).clipShape(.rect(cornerRadius:8))
                         VStack(alignment:.leading,spacing:4) {
-                            Text(row.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                            Text(row.name).font(.subheadline.bold()).lineLimit(1).foregroundStyle(.primary)
                             Text((row.players.map{$0.formatted()} ?? "—")+" 在线").font(.subheadline.weight(.medium)).foregroundStyle(accent)
                             if row.stale { Text("暂未更新").font(.caption).foregroundStyle(.secondary) }
                         }
@@ -485,78 +414,12 @@ struct Discover: View {
     }
 
     var body: some View {
-        PlayLogRootStack { _ in
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:visualStyle.gap) {
-                    if query.isEmpty {
-                        Picker("发现",selection:$category) {
-                            Text("推荐").tag("推荐")
-                            Text("榜单").tag("榜单")
-                        }.pickerStyle(.segmented)
-                    }
-                    if loading && !following {
-                        HStack {
-                            ProgressView(retryMore ? "正在读取下一页":"正在读取商店")
-                            Spacer()
-                            Button("停止") {stopLoading("已停止读取")}
-                        }
-                    }
-                    if !error.isEmpty && !retryMore {
-                        Button(error+" · 重试") { Task { await load(delay:false) } }
-                    }
-                    if !query.isEmpty || category == "榜单" {
-                        if query.isEmpty {
-                            ScrollView(.horizontal,showsIndicators:false) {
-                                HStack(spacing:20) {
-                                    ForEach(["热销","特惠","新品","即将推出","关注在线"],id:\.self) { name in
-                                        Button { board = name } label: {
-                                            Text(name).font(.subheadline.bold()).padding(.vertical,9)
-                                                .foregroundStyle(board == name ? Color.primary : Color.secondary)
-                                                .overlay(alignment:.bottom) {
-                                                    if board == name { Capsule().fill(accent).frame(height:3) }
-                                                }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if query.isEmpty && board == "关注在线" {
-                            followedBoard
-                        }else{
-                            resultsList
-                        }
-                    } else {
-                        recommendations
-                    }
-                }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom,PlayLogUI.section)
-            }.onChange(of:category) { _,_ in featureIndex=0;hideOwned=false;deals=false }.scrollBounceBehavior(.always,axes:.vertical).background(visualStyle.surface(palette)).modifier(PlayLogPageChrome(title:"发现",root:true))
-             .toolbar {
-                ToolbarItem(placement:.topBarTrailing) {
-                    PlayLogRootLink {
-                        StoreSearchScreen(entries:entries,base:base,key:key,region:region)
-                    } label: { Label("搜索游戏",systemImage:"magnifyingglass") }.accessibilityIdentifier("discover.search")
-                }
-                ToolbarItemGroup(placement:.topBarLeading) {
-                    PlayLogRootLink {
-                        PriceWatchShelf(base:base,key:key,entries:entries)
-                    } label: { Image(systemName:"bookmark").accessibilityLabel("收藏与降价提醒") }.accessibilityIdentifier("discover.wishlist")
-                    Menu {
-                        Picker("商店地区",selection:$region) {
-                            ForEach(SteamStore.regions.keys.sorted(),id:\.self) { code in
-                                Text(SteamStore.regions[code] ?? code).tag(code)
-                            }
-                        }
-                    } label: {
-                        Label("商店地区",systemImage:"globe").labelStyle(.iconOnly).accessibilityValue(SteamStore.regions[region] ?? "中国大陆")
-                    }
-                }
-             }
-             .task(id:requestKey) {
-                resetResults(for:requestKey)
-                await load(delay:true)
-             }
-             .refreshable { await load(delay:false) }
-        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                Color.clear.frame(height: 1).id("discover.top")
+                followedBoard
+            }
+        }.task(id: requestKey) { await loadFollowed() }.refreshable { await loadFollowed() }
     }
 }
 

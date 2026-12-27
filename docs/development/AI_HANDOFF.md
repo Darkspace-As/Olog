@@ -1,5 +1,11 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-28 · 发现
+
+先看 [发现](../../ios/Library/Discover.swift)、[榜单](../../ios/Library/DiscoveryBoard.swift)、[筛选](../../ios/Library/DiscoveryFilters.swift) 与 [主机目录](../../ios/Library/ConsoleBoard.swift)。Steam 在同一地区内按 AppID 合并推荐与搜索结果。按本机日历选择每日或每周轮换，候选池随商店变化。推荐使用已有类型与入库状态，不上传游戏库。搜索词和私人记录不进入榜单缓存。追踪史低至少需要两次同地区同币种观察，服务器列表需提供 samples。
+
+PC 预览对应热销、近期热门与最受期待。主机目录仅尝试读取公开的美国商店商品卡，页面结构变化时提供官方入口。主机侧只支持可验证的字段，排序范围为已载入商品。下一步请在用户允许后实机测试，尤其检查不同商店的价格字段、促销时间、网页内容、地区切换和返回手势。本轮没有构建或签名。
+
 ## 2026-12-28 · PlayLog 首页
 
 从 [首页组件](../../ios/Journal/TodayModules.swift)、[数据计算](../../ios/Journal/HomeSnapshot.swift)、[首页视图](../../ios/Journal/HomeDashboard.swift) 与 [年报](../../ios/Journal/Insights.swift) 接续。验证旧档案升级时，已隐藏的组件及顺序应保持不变。跨午夜按当地日历切分，重叠时长去重。年报将平台近期有日期的解锁与当前成就总量分开。不要把累计时间或无日期的解锁分摊到某一年。等待用户逐页反馈与独立的构建、发布授权。

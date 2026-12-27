@@ -2,6 +2,57 @@ import XCTest
 @testable import PlayLog
 
 final class TodayTests:XCTestCase {
+    func testDiscoveryWindowRegionsAndPartialSections() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.firstWeekday = 2
+        let monday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 28))!
+        let tuesday = monday.addingTimeInterval(86400)
+        let week = DiscoveryPreferences.period(monday, weekly: true, calendar: calendar)
+        XCTAssertEqual(week, DiscoveryPreferences.period(tuesday, weekly: true, calendar: calendar))
+        XCTAssertEqual(week + 1, DiscoveryPreferences.period(monday.addingTimeInterval(7 * 86400), weekly: true, calendar: calendar))
+        XCTAssertNotEqual(DiscoveryPreferences.period(monday, weekly: false, calendar: calendar),
+                          DiscoveryPreferences.period(tuesday, weekly: false, calendar: calendar))
+        XCTAssertEqual(DiscoveryPreferences.regions("hk,hk,invalid,jp", current: "cn"), ["hk","jp","cn"])
+        let rows = (1...7).map { StoreItem(id: $0, name: "Sample \($0)") }
+        let groups = ["新品": rows, "热销": [rows[0]]]
+        let first = DiscoveryFeed.recommended(groups, owned: [3], genres: [], period: 0)
+        let next = DiscoveryFeed.recommended(groups, owned: [3], genres: [], period: 1)
+        XCTAssertEqual(Set(first.map(\.id)), Set([1,2,4,5,6,7]))
+        XCTAssertNotEqual(first.first?.id, next.first?.id)
+        let enriched = DiscoveryFeed.merge(rows, with: [StoreItem(id: 1, name: "Sample 1", price: "免费")], board: "新品")
+        XCTAssertEqual(enriched.first?.discoveryAmount, 0)
+        XCTAssertNil(enriched.last?.discoveryAmount)
+    }
+
+    func testDiscoveryFilterOrderingAndStoreIsolation() {
+        var item = StoreItem(id: 73, name: "Example", price: "$5", amount: 500, discount: 50, searchPositivePercent: 90, searchYear: 2024)
+        item.searchTags = ["动作"]
+        var filter = DiscoveryFilter()
+        filter.discount = 50...75
+        filter.rating = 8.5...9
+        filter.genre = "动作"
+        filter.release = "2024"
+        filter.status = "折扣"
+        XCTAssertTrue(filter.matches(item, owned: [73], region: "us"))
+        filter.hideOwned = true
+        XCTAssertFalse(filter.matches(item, owned: [73], region: "us"))
+        filter.chinese = true
+        XCTAssertFalse(filter.matches(item, owned: [], region: "us"))
+        item.supportsChinese = true
+        XCTAssertTrue(filter.matches(item, owned: [], region: "us"))
+        filter.price = 0...1
+        XCTAssertFalse(filter.matches(item, owned: [], region: "us"))
+        var next = StoreItem(id: 74, name: "Another", price: "$2", discount: 70)
+        next.saleEnd = 200
+        XCTAssertEqual(SaleOrder.ending.sorted([item,next]).first?.id, next.id)
+        XCTAssertEqual(SaleOrder.deepest.sorted([item,next]).first?.id, next.id)
+        let store = ConsoleCatalog.url(.xbox, "热销")
+        XCTAssertTrue(ConsoleCatalog.valid(store, source: store))
+        XCTAssertFalse(ConsoleCatalog.valid(ConsoleCatalog.url(.psn, "热销"), source: store))
+        XCTAssertFalse(ConsoleCatalog.valid(URL(string: "https://www.xbox.com/en-GB/games/")!, source: store))
+    }
+
     func testV4SharedMetricsAndThemeGeometry() {
         XCTAssertEqual(PlayLogPalette.allCases.count, 8)
         XCTAssertEqual(PlayLogLayout.allCases.count, 6)

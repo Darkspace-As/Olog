@@ -1,5 +1,7 @@
 # OneLog 文档中心
 
+**发现页**　[界面约定](architecture/UI_SPEC.md) · [入口及数据边界](development/AI_HANDOFF.md) · [待验证项](development/TASK_BOARD.md)
+
 [项目首页](../README.md) · [Build 9 安装与校验](releases/ios-build9.md) · [已完成与待验证](DEVELOPMENT_STATUS.md) · [后续计划](ROADMAP.md)
 
 **当前源码**使用 OneLog 名称和[新图标](branding/README.md)，尚无对应 IPA。已提供的三应用整合版仍显示 PlayLog，以 [`10f6d8266d`](https://github.com/Darkspace-As/Olog/commit/10f6d8266dc03a55c851e128ad501b310aff68b2) 为 Build 9 候选基线。Windows Agent 独立维护。下方按使用场景和代码位置组织，旧版验收、交接和研究记录归在页末。

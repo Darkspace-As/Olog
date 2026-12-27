@@ -9,7 +9,11 @@ struct PricePoint: Codable, Identifiable {
     var id: Int { stamp }
     var date: Date { Date(timeIntervalSince1970:Double(stamp)) }
 }
-struct PriceLow: Codable { let amount: Int; let label: String }
+struct PriceLow: Codable {
+    let amount: Int
+    let label: String
+    var samples: Int?
+}
 struct WatchedGame: Codable, Identifiable {
     let appid: Int
     let region: String
@@ -350,6 +354,16 @@ struct PriceWatchShelf: View {
     let entries: [Session]
     @State private var mode = "收藏"
     @State private var regionFilter = ""
+    @AppStorage("discovery.regions") private var savedRegions = DiscoveryPreferences.defaults
+    @AppStorage("steamRegion") private var currentRegion = "cn"
+    private var watchRegions: [String] {
+        let active = DiscoveryPreferences.regions(savedRegions, current: currentRegion)
+        var recorded = Set(visibleGames.map(\.region))
+        recorded.formUnion(visibleAlerts.entries.map(\.region))
+        recorded.formUnion((visibleAlerts.releases ?? []).map(\.region))
+        if !regionFilter.isEmpty { recorded.insert(regionFilter) }
+        return active + recorded.subtracting(active).sorted()
+    }
     @State private var games = [WatchedGame]()
     @State private var alerts = AlertPage(unread:0,entries:[])
     @State private var loading = false
@@ -389,78 +403,107 @@ struct PriceWatchShelf: View {
         } catch {if !Task.isCancelled,scope==target {failure="无法更新已读状态"}}
     }
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment:.leading,spacing:14) {
-                Picker("价格追踪",selection:$mode) {
-                    Text("收藏").tag("收藏")
-                    Text(visibleAlerts.totalUnread > 0 ? "提醒 · \(visibleAlerts.totalUnread)" : "提醒").tag("提醒")
-                }.pickerStyle(.segmented)
-                HStack {
-                    Label("地区",systemImage:"globe").font(.subheadline.weight(.medium))
-                    Spacer()
-                    Picker("地区",selection:$regionFilter) {
-                        Text("全部地区").tag("")
-                        ForEach(SteamStore.regions.keys.sorted(),id:\.self) { r in Text(SteamStore.regions[r] ?? r).tag(r) }
-                    }.pickerStyle(.menu).accessibilityIdentifier("wishlist.region")
-                }.modifier(PlayLogCard(inset:PlayLogUI.small))
-                if loading { ProgressView().frame(maxWidth:.infinity) }
-                if !failure.isEmpty { Button(failure+" · 重试") { Task { await load() } } }
-                if mode == "收藏" {
-                    if visibleGames.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView(visibleGames.isEmpty ? "还没有收藏":"此地区暂无收藏",systemImage:"bookmark",description:Text(visibleGames.isEmpty ? "打开 Steam 游戏详情，收藏感兴趣的游戏。":"切换地区查看其他收藏。")) }
-                    ForEach(visibleGames.filter { regionFilter.isEmpty || $0.region == regionFilter }) { row in
-                        NavigationLink {
-                            SteamDetail(seed:StoreItem(id:row.appid,name:row.name,image:row.image),entries:entries,base:base,key:key,shopRegion:row.region)
-                        } label: {
-                            HStack(spacing:12) {
-                                GameCover(title:row.name,source:row.image,steam:row.appid,resolution:.thumbnail)
-                                    .frame(width:116,height:55).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
-                                VStack(alignment:.leading,spacing:4) {
-                                    Text(row.name).font(.subheadline.bold()).lineLimit(2)
-                                    Text((SteamStore.regions[row.region] ?? row.region)+(row.failed != 0 ? " · 报价未更新" : "")).font(.caption).foregroundStyle(.secondary)
-                                    if row.comingSoon == true { Text("即将发行 · "+releaseCountdown(row.release)).font(.caption).foregroundStyle(.secondary) }
-                                    Text(row.price?.label ?? "价格未提供").font(.subheadline.bold()).foregroundStyle(.teal)
-                                }
-                                Spacer()
-                                Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+        ScrollViewReader { proxy in
+            VStack(spacing: 6) {
+                HStack(spacing: 10) {
+                    DiscoveryTabs(titles: ["收藏","提醒"], selection: $mode, unread: visibleAlerts.totalUnread) {
+                        withAnimation { proxy.scrollTo("watch.top", anchor: .top) }
+                    }
+                    Menu {
+                        Picker("商店地区", selection: $regionFilter) {
+                            Text("不限地区").tag("")
+                            ForEach(watchRegions, id: \.self) { code in
+                                Text(SteamStore.regions[code] ?? code).tag(code)
                             }
-                        }.buttonStyle(.plain)
-                        Divider()
-                    }
-                } else {
-                    if visibleAlerts.totalUnread > 0 { Button("全部地区标为已读") { Task { await markSeen() } }.font(.subheadline).disabled(loading || marking) }
-                    if visibleAlerts.entries.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && (visibleAlerts.releases ?? []).filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView("此地区暂无追踪提醒",systemImage:"bell",description:Text("收藏的游戏发行或出现同币种降价时，将在此提醒。")) }
-                    ForEach((visibleAlerts.releases ?? []).filter{regionFilter.isEmpty || $0.region==regionFilter}) { alert in
-                        NavigationLink {
-                            SteamDetail(seed:StoreItem(id:alert.appid,name:alert.name),entries:entries,base:base,key:key,shopRegion:alert.region)
-                        } label: {
-                            VStack(alignment:.leading,spacing:6) {
-                                HStack { Text(alert.name).bold(); Spacer(); if !alert.seen { Circle().fill(.teal).frame(width:8,height:8) } }
-                                Label("已发行",systemImage:"calendar.badge.checkmark").foregroundStyle(.teal)
-                                Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
-                            }.frame(maxWidth:.infinity,alignment:.leading)
-                        }.buttonStyle(.plain)
-                        Divider()
-                    }
-                    ForEach(visibleAlerts.entries.filter{regionFilter.isEmpty || $0.region==regionFilter}) { alert in
-                        NavigationLink {
-                            SteamDetail(seed:StoreItem(id:alert.appid,name:alert.name),entries:entries,base:base,key:key,shopRegion:alert.region)
-                        } label: {
-                            VStack(alignment:.leading,spacing:6) {
-                                HStack {
-                                    Text(alert.name).bold()
-                                    Spacer()
-                                    if !alert.seen { Circle().fill(.teal).frame(width:8,height:8) }
-                                }
-                                Text(SteamStore.money(alert.old,alert.currency)+" → "+alert.label).foregroundStyle(.teal).font(.subheadline.bold())
-                                Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
-                            }.frame(maxWidth:.infinity,alignment:.leading)
-                        }.buttonStyle(.plain)
-                        Divider()
-                    }
-                }
-            }.padding()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "globe")
+                            Text(SteamStore.regions[regionFilter] ?? "不限地区")
+                            Image(systemName: "chevron.down").font(.caption2)
+                        }.font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 42)
+                            .background(Color.accentColor.opacity(0.1), in: Capsule())
+                    }.accessibilityIdentifier("wishlist.region")
+                }.padding(.horizontal)
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:14) {
+                        Color.clear.frame(height: 1).id("watch.top")
+                        if loading { ProgressView().frame(maxWidth:.infinity) }
+                        if !failure.isEmpty { Button(failure+" · 重试") { Task { await load() } } }
+                        if mode == "收藏" {
+                            if visibleGames.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView(visibleGames.isEmpty ? "还没有收藏":"此地区暂无收藏",systemImage:"bookmark",description:Text(visibleGames.isEmpty ? "打开 Steam 游戏详情，收藏感兴趣的游戏。":"切换地区查看其他收藏。")).frame(maxWidth: .infinity, minHeight: 300) }
+                            ForEach(visibleGames.filter { regionFilter.isEmpty || $0.region == regionFilter }) { row in
+                                NavigationLink {
+                                    SteamDetail(seed:StoreItem(id:row.appid,name:row.name,image:row.image),entries:entries,base:base,key:key,shopRegion:row.region)
+                                } label: {
+                                    HStack(spacing:12) {
+                                        GameCover(title:row.name,source:row.image,steam:row.appid,resolution:.thumbnail)
+                                            .frame(width:116,height:55).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+                                        VStack(alignment:.leading,spacing:4) {
+                                            Text(row.name).font(.subheadline.bold()).lineLimit(2)
+                                            Text((SteamStore.regions[row.region] ?? row.region)+(row.failed != 0 ? " · 报价未更新" : "")).font(.caption).foregroundStyle(.secondary)
+                                            if row.comingSoon == true { Text("即将发行 · "+releaseCountdown(row.release)).font(.caption).foregroundStyle(.secondary) }
+                                            Text(row.price?.label ?? "价格未提供").font(.subheadline.bold()).foregroundStyle(.teal)
+                                        }
+                                        Spacer()
+                                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }.buttonStyle(.plain)
+                                Divider()
+                            }
+                        } else {
+                            if visibleAlerts.totalUnread > 0 { Button("全部地区标为已读") { Task { await markSeen() } }.font(.subheadline).disabled(loading || marking) }
+                            if visibleAlerts.entries.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && (visibleAlerts.releases ?? []).filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView("此地区暂无追踪提醒",systemImage:"bell",description:Text("收藏的游戏发行或出现同币种降价时，将在此提醒。")).frame(maxWidth: .infinity, minHeight: 300) }
+                            ForEach((visibleAlerts.releases ?? []).filter{regionFilter.isEmpty || $0.region==regionFilter}) { alert in
+                                NavigationLink {
+                                    SteamDetail(seed:StoreItem(id:alert.appid,name:alert.name),entries:entries,base:base,key:key,shopRegion:alert.region)
+                                } label: {
+                                    VStack(alignment:.leading,spacing:6) {
+                                        HStack { Text(alert.name).bold(); Spacer(); if !alert.seen { Circle().fill(.teal).frame(width:8,height:8) } }
+                                        Label("已发行",systemImage:"calendar.badge.checkmark").foregroundStyle(.teal)
+                                        Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+                                    }.frame(maxWidth:.infinity,alignment:.leading)
+                                }.buttonStyle(.plain)
+                                Divider()
+                            }
+                            ForEach(visibleAlerts.entries.filter{regionFilter.isEmpty || $0.region==regionFilter}) { alert in
+                                NavigationLink {
+                                    SteamDetail(seed:StoreItem(id:alert.appid,name:alert.name),entries:entries,base:base,key:key,shopRegion:alert.region)
+                                } label: {
+                                    VStack(alignment:.leading,spacing:6) {
+                                        HStack {
+                                            Text(alert.name).bold()
+                                            Spacer()
+                                            if !alert.seen { Circle().fill(.teal).frame(width:8,height:8) }
+                                        }
+                                        Text(SteamStore.money(alert.old,alert.currency)+" → "+alert.label).foregroundStyle(.teal).font(.subheadline.bold())
+                                        Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+                                    }.frame(maxWidth:.infinity,alignment:.leading)
+                                }.buttonStyle(.plain)
+                                Divider()
+                            }
+                        }
+                    }.padding(.horizontal)
+                }.refreshable { await load(refresh:true) }
+                    .onChange(of: regionFilter) { _, _ in proxy.scrollTo("watch.top", anchor: .top) }
+            }
         }.modifier(PlayLogPageChrome(title:"收藏与发行提醒"))
          .task(id:scope) { await load(refresh:true) }
-         .refreshable { await load(refresh:true) }
+    }
+}
+
+enum DiscoveryLows {
+    @MainActor static func read(context: GameContext, proof: Archive.Proof?, region: String) async throws -> [Int:PricePoint] {
+        let client = PriceWatchClient(archive: context.archive, proof: proof, base: context.base, key: context.key)
+        var points = [Int:PricePoint]()
+        for row in try await client.list(refresh: false) where row.region == region {
+            guard let current = row.price else { continue }
+            let history = (row.history ?? []).filter { $0.currency == current.currency }
+            guard max(history.count, row.lowest?.samples ?? 0) > 1 else { continue }
+            if let prior = row.lowest {
+                points[row.appid] = PricePoint(stamp: current.stamp, currency: current.currency, amount: prior.amount, label: prior.label)
+            } else { points[row.appid] = history.min(by: { $0.amount < $1.amount }) }
+        }
+        return points
     }
 }
