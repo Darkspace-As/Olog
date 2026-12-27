@@ -1,5 +1,7 @@
 import SwiftUI
 
+enum RecordingSource { case manual, library, steam }
+
 struct EntryEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var entry: Session
@@ -7,6 +9,9 @@ struct EntryEditor: View {
     let submit: (Session) async throws -> Void
     var canDelete = false
     var localMode = false
+    var source: RecordingSource? = nil
+    @State private var opened = false
+    @State private var choosing = false
     @State private var manual = false
     @State private var saving = false
     @State private var deleting = false
@@ -73,7 +78,7 @@ struct EntryEditor: View {
         }
     }
     var body: some View {
-        NavigationStack {
+        Group {
             Form {
                 Section("游戏") {
                     NavigationLink {
@@ -129,6 +134,19 @@ struct EntryEditor: View {
                     Button("删除这条记录",role:.destructive) { deleting = true }
                 }
             }
+            .onAppear {
+                guard !opened else { return }
+                opened = true
+                manual = source == .manual
+                choosing = source == .library || source == .steam
+            }
+            .navigationDestination(isPresented: $choosing) {
+                RecordingPicker(rows: library, localMode: localMode, select: { choice in
+                    choice.apply(to: &entry)
+                    manual = false
+                }, online: source == .steam)
+            }
+            .navigationBarBackButtonHidden(source != nil)
             .navigationTitle(entry.rev == 0 ? "记录游玩" : "编辑足迹")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -188,7 +206,7 @@ private struct RecordingPicker: View {
     @State private var localReadIssue = false
     @State private var retryLibrary = 0
     @State private var search = ""
-    @State private var online = false
+    @State var online = false
     @State private var hits=[StoreSearch.Hit]()
     @State private var pages=PageWindow<Int>()
     @State private var ticket=UUID()

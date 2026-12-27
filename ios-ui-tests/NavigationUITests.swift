@@ -4,7 +4,7 @@ import CoreGraphics
 #if targetEnvironment(simulator)
 /// Runs only in the iPhone simulator. No web login or signed device is required.
 final class NavigationUITests: XCTestCase {
-    private let rootTabs = ["今天","发现","游戏库","足迹","我的"]
+    private let rootTabs = ["首页","发现","游戏库","足迹","我的"]
 
     @MainActor private func launch() -> XCUIApplication {
         continueAfterFailure = false
@@ -91,7 +91,7 @@ final class NavigationUITests: XCTestCase {
             let app=XCUIApplication()
             app.launchArguments=["-appearanceLayout",value,"-appearanceMode","light","-appearancePalette","sea","-playlogTabMinimize","NO"]
             app.launch()
-            expectRoot(app,"今天")
+            expectRoot(app,"首页")
             evidence(app,"V47-layout-"+value)
             app.terminate()
         }
@@ -102,7 +102,7 @@ final class NavigationUITests: XCTestCase {
             let app=XCUIApplication()
             app.launchArguments=["-appearancePalette",value,"-appearanceMode","dark","-appearanceLayout","arena","-playlogTabMinimize","NO"]
             app.launch()
-            expectRoot(app,"今天")
+            expectRoot(app,"首页")
             evidence(app,"V47-palette-"+value)
             app.terminate()
         }
@@ -140,12 +140,13 @@ final class NavigationUITests: XCTestCase {
 
     @MainActor func testTodaySettingsAndRecordingAcrossLaunch() {
         let app=launch()
-        expectRoot(app,"今天")
+        expectRoot(app,"首页")
         tap(app,"today.edit")
         expectPage(app,"首页组件")
         XCTAssertTrue(app.switches["today.resume"].waitForExistence(timeout:6))
         back(app)
         tap(app,"today.record")
+        tap(app,"today.manual")
         XCTAssertTrue(app.navigationBars["记录游玩"].waitForExistence(timeout:20))
         let title=app.textFields["record.title"]
         if !title.exists {tap(app,"record.manual")}
@@ -154,12 +155,13 @@ final class NavigationUITests: XCTestCase {
         title.typeText("PlayLog Sample")
         XCTAssertTrue(app.buttons["record.save"].isEnabled)
         tap(app,"record.save")
-        expectRoot(app,"今天")
+        expectRoot(app,"首页")
         XCTAssertFalse(app.navigationBars["记录游玩"].exists)
         app.terminate()
         app.launch()
-        expectRoot(app,"今天")
+        expectRoot(app,"首页")
         tap(app,"today.record")
+        tap(app,"today.manual")
         XCTAssertTrue(app.navigationBars["记录游玩"].waitForExistence(timeout:20))
         tap(app,"record.library")
         XCTAssertTrue(app.navigationBars["选择游戏"].waitForExistence(timeout:8))
@@ -266,8 +268,9 @@ final class NavigationUITests: XCTestCase {
 
     @MainActor func testTimeEditorIsPresentedSeparately() {
         let app=launch()
-        selectRoot(app,"今天")
+        selectRoot(app,"首页")
         tap(app,"today.record")
+        tap(app,"today.manual")
         XCTAssertTrue(app.navigationBars["记录游玩"].waitForExistence(timeout:20))
         tap(app,"record.start")
         XCTAssertTrue(app.navigationBars["开始时间"].waitForExistence(timeout:8))

@@ -532,8 +532,22 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         }
     }
 
+    @State private var recordingFromHome = false
+
+    private func record(_ source: RecordingSource, in path: Binding<NavigationPath>) {
+        let end = Int(Date.now.timeIntervalSince1970)
+        let row = Session(id: UUID().uuidString, title: "", platform: "本地", device: "iPhone",
+                          start: end - 1800, end: end, rev: 0)
+        let draft = SessionDraft(original: row, scope: connected ? scope : nil, pending: nil)
+        path.wrappedValue.append(PlayLogRootRoute {
+            EntryEditor(entry: row, library: rows.filter { $0.deleted != true },
+                        submit: { try await submit($0, draft: draft) }, localMode: !connected, source: source)
+        })
+        recordingFromHome = true
+    }
+
     private var todayTab: some View {
-        PlayLogRootStack { _ in
+        PlayLogRootStack { path in
             List {
                 if connected && (recorderFailed || !(recorderSnapshot?.devices.isEmpty ?? true)) {
                     RecorderStatusPanel(snapshot:recorderSnapshot,received:recorderReceived,failed:recorderFailed,
@@ -549,7 +563,10 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     todaySection(.reports)
                     todaySection(.recent)
                 }
-            }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"今天",root:true))
+            }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"首页",root:true))
+            .onChange(of: path.wrappedValue.count) { _, count in
+                if count == 0 { recordingFromHome = false }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     if let toolScope {
@@ -560,7 +577,33 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { createEntry() } label: {
+                    Menu {
+                        Button { record(.manual, in: path) } label: {
+                            Label("手动记录", systemImage: "pencil")
+                        }.accessibilityIdentifier("today.manual")
+                        Button { record(.library, in: path) } label: {
+                            Label("游戏库搜索", systemImage: "books.vertical")
+                        }.accessibilityIdentifier("today.library")
+                        Button { record(.steam, in: path) } label: {
+                            Label("Steam 搜索导入", systemImage: "magnifyingglass")
+                        }.accessibilityIdentifier("today.steam")
+                        Button {
+                            path.wrappedValue.append(PlayLogRootRoute {
+                                List {
+                                    NavigationLink {
+                                        JournalBackupView(reload: { if !connected { loadLocal() } })
+                                    } label: { Label("本机游戏与场次 · JSON", systemImage: "doc") }
+                                    .disabled(connected)
+                                    NavigationLink {
+                                        AgentArchivePanel(allowProjection: !connected && !busy,
+                                                          onProject: { if !connected { loadLocal() } })
+                                    } label: { Label("PlayLog Agent · ZIP / JSON", systemImage: "archivebox") }
+                                    if connected { Text("切回本机档案后可导入本机记录。").foregroundStyle(.secondary) }
+                                }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title: "文件导入"))
+                            })
+                        } label: { Label("文件导入", systemImage: "square.and.arrow.down") }
+                        .accessibilityIdentifier("today.files")
+                    } label: {
                         Label("记录游玩", systemImage: "plus.circle.fill")
                     }
                     .accessibilityIdentifier("today.record")
@@ -849,13 +892,15 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             Button("取消",role:.cancel) {}
         } message: { Text("旧版本没有档案身份。只有确认这些记录原本就属于当前服务器档案时才恢复。") }
         .sheet(item:$editing,onDismiss:{ if connected { Task { await refresh() } } }) { item in
-            EntryEditor(entry:item.original,library:rows.filter { $0.deleted != true && ($0.kind == "library" || $0.countsAsPlay) },submit:{try await submit($0,draft:item)},canDelete:rows.contains(where:{ $0.id == item.id }),localMode:!connected)
+            NavigationStack {
+                EntryEditor(entry:item.original,library:rows.filter { $0.deleted != true && ($0.kind == "library" || $0.countsAsPlay) },submit:{try await submit($0,draft:item)},canDelete:rows.contains(where:{ $0.id == item.id }),localMode:!connected)
+            }
         }
         .onChange(of:folderSync.changed) {_,_ in if !connected {loadLocal()} }
         .onReceive(NotificationCenter.default.publisher(for:GamePublicRunner.libraryChanged)) { _ in
             if !connected && mobilePhase == .active {pendingAccountReload=true}
         }
-        .onChange(of:pendingAccountReload && !busy && editing==nil) {_,ready in
+        .onChange(of:pendingAccountReload && !busy && editing==nil && !recordingFromHome) {_,ready in
             guard ready else {return}
             pendingAccountReload=false
             if !connected && mobilePhase == .active {playerReload+=1;loadLocal()}
@@ -864,7 +909,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         .task(id: folderPolling) {
             guard folderPolling else { return }
             await poll(every: .seconds(60), next: $nextFolderPoll) {
-                if !connected && !busy && editing == nil { await folderSync.run(personal,automatic:true) }
+                if !connected && !busy && editing == nil && !recordingFromHome { await folderSync.run(personal,automatic:true) }
             }
         }
         .task(id: publicAccountPolling) {
@@ -890,7 +935,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         sessionReady && mobilePhase == .active && !connected && automaticAccounts
     }
     private func checkPublicAccounts() async {
-        func current()->Bool {publicAccountPolling && !busy && editing==nil && !Task.isCancelled}
+        func current()->Bool {publicAccountPolling && !busy && editing==nil && !recordingFromHome && !Task.isCancelled}
         guard current() else {return}
         do {
             let result=try await GamePublicRunner.shared.refresh(active:current)
