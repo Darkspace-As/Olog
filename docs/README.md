@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 启动、应用切换与管理 | [应用入口](../ios/App/PlayLog.swift) · [模块注册](../ios/AppShell/ModuleRegistry.swift) · [切换与排序](../ios/AppShell/MultiAppShell.swift) | [模块约定](integration/MODULE_CONTRACT.md) · [导航回归](../ios-ui-tests/NavigationUITests.swift) |
 | 组合备份与同步 | [备份中心](../ios/AppShell/BackupCenter.swift) · [同步设置](../ios/AppShell/CloudSettings.swift) | [恢复测试](../ios-tests/CandidateRestoreTests.swift) · [整合测试矩阵](integration/TEST_MATRIX.md) |
-| PlayLog · 今天、游戏库、足迹 | [首页组件](../ios/Journal/TodayModules.swift) · [游戏库](../ios/Library) · [游玩记录](../ios/Journal) · [外观](../ios/Design) | [界面规范](architecture/UI_SPEC.md) · [看板](development/TASK_BOARD.md) · [回归记录](development/GAMES_TEST_REPORT.md) |
+| PlayLog · 首页、游戏库、足迹 | [首页组件](../ios/Journal/TodayModules.swift) · [游戏库](../ios/Library) · [游玩记录](../ios/Journal) · [外观](../ios/Design) | [界面规范](architecture/UI_SPEC.md) · [看板](development/TASK_BOARD.md) · [回归记录](development/GAMES_TEST_REPORT.md) |
 | BookLog · 阅读、书架、档案 | [阅读入口](../ios/Modules/BookLog/Sources/BookLogUI/BookLogRoot.swift) · [书库核心](../ios/Modules/BookLog/Sources/BookLogCore) | [交接](book/HANDOFF.md) · [看板](book/TASK_BOARD.md) · [测试](book/TEST_REPORT.md) |
 | FilmLog · 片库、追踪、片单 | [片库入口](../ios/Modules/FilmLog/Sources/FilmLogUI/LibraryRoot.swift) · [影视核心](../ios/Modules/FilmLog/Sources/FilmLogCore) | [界面规范](film/UI_SPEC.md) · [交接](film/HANDOFF.md) · [看板](film/TASK_BOARD.md) · [测试](film/TEST_REPORT.md) |
 | Windows 与 iPhone 交换 | [Windows 采集器](../agent) · [手机端导入](../ios/Agent) | [交换协议](../agent/CONTRACT.md) · [独立开发计划](../agent/PLAN.md) |

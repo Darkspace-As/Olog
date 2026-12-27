@@ -300,6 +300,11 @@ private extension ModuleDescriptor {
                 }
                 Section("统一管理") {
                     NavigationLink {
+                        GlobalSettings()
+                    } label: {
+                        Label("全局设置", systemImage: "gearshape")
+                    }.accessibilityIdentifier("shell.settings")
+                    NavigationLink {
                         AppManagement(initial: preferences, save: save)
                     } label: {
                         Label("管理应用", systemImage: "slider.horizontal.3")
@@ -335,6 +340,24 @@ private extension ModuleDescriptor {
                 }
             }
         }
+    }
+}
+
+private struct GlobalSettings: View {
+    @AppStorage(ScenePrivacy.preference) private var conceal = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("切到后台时遮盖内容", isOn: $conceal)
+                    .accessibilityIdentifier("shell.settings.privacy")
+            } header: {
+                Text("隐私")
+            } footer: {
+                Text("适用于所有应用和窗口。关闭后，系统多任务预览可能显示当前页面。")
+            }
+        }
+        .navigationTitle("全局设置").navigationBarTitleDisplayMode(.inline)
     }
 }
 

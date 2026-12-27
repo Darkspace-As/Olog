@@ -130,11 +130,11 @@ final class ArtworkTests:XCTestCase {
         try XCTUnwrap(discovery.uiImage?.pngData()).write(to:folder.appendingPathComponent("discover.png"))
         let rows=player.additions(existing:[])
         let rail=VStack(alignment:.leading,spacing:14) {
-            Text("接着玩").font(.title2.bold())
-            ResumeTile(game:rows[0])
+            Text("从游戏库开始").font(.title2.bold())
+            HomeCover(row:rows[0])
             HStack(spacing:9) {
-                ResumeTile(game:rows[1])
-                ResumeTile(game:rows[2])
+                HomeCover(row:rows[1])
+                HomeCover(row:rows[2])
             }
             ImportSummary(plan:player.importPlan(existing:Array(rows.prefix(3))),selected:6,site:.steam,review:{})
         }.padding().frame(width:390).background(Color.black).environment(\.colorScheme,.dark)

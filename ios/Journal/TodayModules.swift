@@ -1,247 +1,152 @@
 import SwiftUI
 
-enum TodayModule:String,CaseIterable,Identifiable,Codable {
+enum WidgetGroup: String, CaseIterable {
+    case all = "全部", data = "数据", review = "回顾", tools = "工具", achievements = "成就"
+}
+
+enum TodayModule: String, CaseIterable, Identifiable, Codable {
     case week, resume, metrics, tools, reports, recent
-    var id:String {rawValue}
-    var title:String {
+    case goal, heatmap, today, month, year, random, close, dormant, releases
+    case series, streak, hours, monthly, genres, milestones, memories, achievements, timeline
+    var id: String { rawValue }
+    var title: String { info.0 }
+    var icon: String { info.1 }
+    var group: WidgetGroup { info.2 }
+    private var info: (String, String, WidgetGroup) {
         switch self {
-        case .week:return "本周游玩"
-        case .resume:return "接着玩"
-        case .metrics:return "数据概览"
-        case .tools:return "已固定的小程序"
-        case .reports:return "统计与回顾"
-        case .recent:return "最近游玩"
-        }
-    }
-    var icon:String {
-        switch self {
-        case .week:return "calendar"
-        case .resume:return "play.rectangle.fill"
-        case .metrics:return "chart.bar.fill"
-        case .tools:return "square.grid.2x2"
-        case .reports:return "clock.arrow.circlepath"
-        case .recent:return "list.bullet"
+        case .week: return ("游玩概况", "chart.bar.fill", .data)
+        case .resume: return ("从游戏库开始", "rectangle.stack.fill", .tools)
+        case .metrics: return ("累计游玩", "number", .data)
+        case .tools: return ("已固定的小程序", "square.grid.2x2", .tools)
+        case .reports: return ("统计与回顾", "calendar.badge.clock", .review)
+        case .recent: return ("最近游玩", "clock.fill", .review)
+        case .goal: return ("今日目标", "target", .tools)
+        case .heatmap: return ("游玩日历", "square.grid.3x3.fill", .data)
+        case .today: return ("今天玩了啥", "sun.max.fill", .review)
+        case .month: return ("本月游玩", "calendar", .review)
+        case .year: return ("年度游戏", "gamecontroller.fill", .review)
+        case .random: return ("随机推荐", "dice.fill", .tools)
+        case .close: return ("即将通关", "flag.checkered", .achievements)
+        case .dormant: return ("好久没玩", "moon.zzz.fill", .review)
+        case .releases: return ("新游上架", "sparkles", .tools)
+        case .series: return ("系列进度", "books.vertical.fill", .achievements)
+        case .streak: return ("连续天数", "flame.fill", .data)
+        case .hours: return ("游玩时段", "clock.fill", .data)
+        case .monthly: return ("本月小结", "calendar.circle.fill", .review)
+        case .genres: return ("类型分布", "chart.pie.fill", .data)
+        case .milestones: return ("游玩里程碑", "medal.fill", .achievements)
+        case .memories: return ("那年今日", "clock.arrow.circlepath", .review)
+        case .achievements: return ("游玩成就", "trophy.fill", .achievements)
+        case .timeline: return ("游玩时间轴", "point.3.connected.trianglepath.dotted", .review)
         }
     }
 }
 
 struct TodayLayout: Codable, Equatable {
-    var order=TodayModule.allCases
-    var hidden=Set<TodayModule>()
-    var visible:[TodayModule] {order.filter{!hidden.contains($0)}}
-    static func key(_ scope:String)->String { "playlog.today.v1."+scope }
-    static func read(_ data:Data,dashboard:Bool)->Self {
-        let standard=Self(hidden:dashboard ? [] : [.metrics])
-        guard let saved=try? JSONDecoder().decode(Self.self,from:data),
-              saved.order.count==TodayModule.allCases.count,Set(saved.order)==Set(TodayModule.allCases),
-              !saved.visible.isEmpty else {return standard}
+    var order = TodayModule.allCases
+    var hidden = Set<TodayModule>()
+    var visible: [TodayModule] { order.filter { !hidden.contains($0) } }
+    static let original: Set<TodayModule> = [.week, .resume, .metrics, .tools, .reports, .recent]
+    static func key(_ scope: String) -> String { "playlog.today.v1." + scope }
+    static func standard(dashboard: Bool) -> Self {
+        let first: [TodayModule] = [.week, .goal, .resume, .metrics, .today, .heatmap, .reports, .recent, .tools]
+        var value = Self(order: first + TodayModule.allCases.filter { !first.contains($0) },
+                         hidden: Set(TodayModule.allCases).subtracting(first))
+        if !dashboard { value.hidden.insert(.metrics) }
+        return value
+    }
+    static func read(_ data: Data, dashboard: Bool) -> Self {
+        guard var saved = try? JSONDecoder().decode(Self.self, from: data),
+              saved.order.count == Set(saved.order).count,
+              original.isSubset(of: saved.order), saved.hidden.isSubset(of: saved.order),
+              !saved.visible.isEmpty else { return standard(dashboard: dashboard) }
+        // Existing archives keep the exact set and relative order they chose.
+        let additions = TodayModule.allCases.filter { !saved.order.contains($0) }
+        saved.order += additions
+        saved.hidden.formUnion(additions)
         return saved
     }
-    mutating func show(_ module:TodayModule,_ enabled:Bool) {
-        if enabled {hidden.remove(module)}
-        else if visible.count>1 {hidden.insert(module)}
+    mutating func show(_ module: TodayModule, _ enabled: Bool) {
+        if enabled { hidden.remove(module) }
+        else if visible.count > 1 { hidden.insert(module) }
+    }
+    mutating func move(_ offsets: IndexSet, to destination: Int, within subset: [TodayModule]) {
+        let slots = order.indices.filter { subset.contains(order[$0]) }
+        guard slots.map({ order[$0] }) == subset, (0...slots.count).contains(destination),
+              offsets.allSatisfy({ slots.indices.contains($0) }) else { return }
+        var updated = subset
+        updated.move(fromOffsets: offsets, toOffset: destination)
+        for (index, module) in zip(slots, updated) { order[index] = module }
     }
 }
 
-/// One immutable input per archive revision; expensive grouping leaves the
-/// main actor and a late result is not shown for a different journal.
-struct HomeOverviewInput:Equatable {
-    let rows:[Session]
-    let links:[GameGroup]
-    let day:Date
-    let calendar:Calendar
-    func result()->HomeOverviewResult {
-        let live=rows.filter{$0.deleted != true}
-        let week=daily(live,count:7,ending:day,calendar:calendar)
-        let identity=GameIdentity(live,links:links)
-        let count=Set(live.map{identity.key($0)}).count
-        return HomeOverviewResult(today:week.last?.seconds ?? 0,active:week.filter{$0.seconds>0}.count,games:count)
+
+struct TodaySettings: View {
+    @AppStorage private var saved: Data
+    @Environment(\.playlogLayout) private var layout
+    @State private var group = WidgetGroup.all
+    @State private var onlyEnabled = false
+    init(scope: String) { _saved = AppStorage(wrappedValue: Data(), TodayLayout.key(scope)) }
+    private var config: TodayLayout { TodayLayout.read(saved, dashboard: layout.dashboard) }
+    private func edit(_ change: (inout TodayLayout) -> Void) {
+        var value = config
+        change(&value)
+        if let bytes = try? JSONEncoder().encode(value) { saved = bytes }
     }
-}
-struct HomeOverviewResult:Equatable {
-    let today:Int,active:Int,games:Int
-}
-struct HomeOverview:View {
-    @Environment(\.dynamicTypeSize) private var type
-    let input:HomeOverviewInput
-    @State private var source:HomeOverviewInput?
-    @State private var result:HomeOverviewResult?
-    var body:some View {
-        let value=source==input ? result:nil
-        let metrics=[("今天",value.map{shortTime($0.today)} ?? "—"),
-                     ("近七天活跃",value.map{"\($0.active) 天"} ?? "—"),
-                     ("游戏库",value.map{"\($0.games) 款"} ?? "—")]
-        let container = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PlayLogUI.tight)) :
-            AnyLayout(PlayLogEqualMetricRow())
-        container {
-            ForEach(Array(metrics.enumerated()),id:\.offset) { _,metric in
-                VStack(alignment:.leading,spacing:PlayLogUI.tiny) {
-                    Text(metric.0).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    Text(metric.1).font(.headline).monospacedDigit().fixedSize(horizontal:false,vertical:true)
-                }.modifier(PlayLogCard(inset: PlayLogUI.small))
-                 .accessibilityElement(children: .combine)
+
+    private var categories: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(WidgetGroup.allCases, id: \.self) { item in
+                    Button {
+                        group = item
+                    } label: {
+                        Text(item.rawValue).font(.subheadline.bold())
+                            .foregroundStyle(group == item ? Color.white : Color.primary)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(group == item ? Color.accentColor : Color.secondary.opacity(0.1), in: Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
+                }
+            }.padding(.horizontal, PlayLogUI.pageMargin).padding(.vertical, 6)
+        }
+    }
+
+    var body: some View {
+        let value = config
+        let items = (onlyEnabled ? value.visible : value.order).filter { group == .all || $0.group == group }
+        VStack(spacing: 0) {
+            categories
+            List {
+                Section {
+                    ForEach(items) { module in
+                        Toggle(isOn: Binding(get: { !value.hidden.contains(module) },
+                                             set: { on in edit { $0.show(module, on) } })) {
+                            Label(module.title, systemImage: module.icon)
+                        }.disabled(value.visible == [module])
+                            .accessibilityIdentifier("today." + module.rawValue)
+                    }.onMove { offsets, to in edit { $0.move(offsets, to: to, within: items) } }
+                    if items.isEmpty { Text("此分类没有已开启的组件").foregroundStyle(.secondary) }
+                } header: { Text("已开启 \(value.visible.count) 项") }
+                Button("恢复默认布局") { saved = Data(); onlyEnabled = false; group = .all }
+            }.environment(\.editMode, .constant(.active)).modifier(PlayLogListChrome())
+        }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title: "首页组件"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { onlyEnabled.toggle() } label: {
+                    Label(onlyEnabled ? "显示全部" : "只看已开启",
+                          systemImage: onlyEnabled ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                }.accessibilityIdentifier("today.onlyEnabled")
             }
-        }.task(id:input) {
-            let target=input
-            let worker=Task.detached(priority:.userInitiated){target.result()}
-            let computed=await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
-            guard !Task.isCancelled,target==input else {return}
-            source=target;result=computed
         }
     }
 }
 
-struct TodaySections<Content:View>:View {
-    @AppStorage private var saved:Data
-    @Environment(\.playlogLayout) private var layout
-    let content:(TodayModule)->Content
-    init(scope:String,@ViewBuilder content:@escaping (TodayModule)->Content) {
-        _saved=AppStorage(wrappedValue:Data(),TodayLayout.key(scope))
-        self.content=content
-    }
-    var body:some View {
-        let config=TodayLayout.read(saved,dashboard:layout.dashboard)
-        ForEach(config.visible) {module in content(module)}
-    }
-}
 
-struct TodaySettings:View {
-    @AppStorage private var saved:Data
-    @Environment(\.playlogLayout) private var layout
-    init(scope:String) {_saved=AppStorage(wrappedValue:Data(),TodayLayout.key(scope))}
-    private var config:TodayLayout {TodayLayout.read(saved,dashboard:layout.dashboard)}
-    private func edit(_ change:(inout TodayLayout)->Void) {
-        var value=config
-        change(&value)
-        if let bytes=try? JSONEncoder().encode(value) {saved=bytes}
-    }
-    var body:some View {
-        List {
-            Section {
-                ForEach(config.order) {module in
-                    Toggle(isOn:Binding(get:{!config.hidden.contains(module)},set:{on in edit{$0.show(module,on)}})) {
-                        Label(module.title,systemImage:module.icon)
-                    }.disabled(config.visible == [module])
-                     .accessibilityIdentifier("today."+module.rawValue)
-                }.onMove {offsets,to in edit{$0.order.move(fromOffsets:offsets,toOffset:to)}}
-            } header: { Text("显示与排序") } footer: {
-                Text("拖动右侧把手排序，至少保留一项。设置仅适用于此设备的当前档案。同步提醒会始终保留。")
-            }
-            Section("首页顺序") {
-                ForEach(config.visible) {module in
-                    HStack {
-                        Image(systemName:module.icon).frame(width:30)
-                        Text(module.title)
-                    }.font(.subheadline)
-                }
-            }
-            Button("恢复默认布局") {saved=Data()}
-        }.environment(\.editMode,.constant(.active))
-        .navigationTitle("首页组件").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
-    }
-}
-
-/// Use confirmed artwork for the same platform, product and account. Keep the
-/// original play event intact. Never reuse another account's edition by name.
 enum RecentPlayPreview {
     static let limit=3
     static func events(_ rows:[Session])->[Session] {
         rows.filter(\.countsAsPlay).sorted {
             $0.end==$1.end ? $0.id<$1.id:$0.end>$1.end
-        }
-    }
-}
-
-struct ResumeGames {
-    let games:[Session]
-    init(_ rows:[Session]) {
-        var seen=Set<RecordingChoice.Key>()
-        var art=[RecordingChoice.Key:String]()
-        func key(_ row:Session)->RecordingChoice.Key {
-            .init(game:PersonalIdentity(row),account:row.account ?? "")
-        }
-        for row in rows where row.deleted != true && row.kind=="library" {
-            if let cover=row.cover,!cover.isEmpty {art[key(row)]=cover}
-        }
-        var result=[Session]()
-        for var row in rows.filter(\.countsAsPlay).sorted(by:{$0.end>$1.end}) {
-            let id=key(row)
-            guard seen.insert(id).inserted else {continue}
-            if let cover=art[id] {row.cover=cover}
-            result.append(row)
-            if result.count==10 {break}
-        }
-        if result.isEmpty {
-            result=Array(rows.lazy.filter{$0.deleted != true && $0.kind=="library"}.prefix(10))
-        }
-        games=result
-    }
-}
-
-struct ResumeTile:View {
-    let game:Session
-    var body:some View {
-        GameCover(title:game.title,source:game.cover ?? "",steam:game.platform=="Steam" ? Int(game.appId ?? "") : nil,shape:.wide)
-            .aspectRatio(1.57,contentMode:.fit)
-            .overlay(alignment:.bottomLeading) {
-                VStack(alignment:.leading,spacing:3) {
-                    Text(game.title).font(.headline).lineLimit(2)
-                    Text([game.platform,game.account ?? ""].filter{!$0.isEmpty}.joined(separator:" · "))
-                        .font(.caption).lineLimit(1).opacity(0.88)
-                }.padding(12).padding(.top,22).frame(maxWidth:.infinity,alignment:.leading)
-                    .background(LinearGradient(colors:[.clear,.black.opacity(0.88)],startPoint:.top,endPoint:.bottom))
-            }
-            .overlay(alignment:.topTrailing) {
-                Image(systemName:"plus").font(.caption.bold()).frame(width:29,height:29)
-                    .background(.black.opacity(0.55),in:Circle()).padding(9)
-            }.foregroundStyle(.white).clipShape(RoundedRectangle(cornerRadius:PlayLogUI.cardRadius,style:.continuous))
-            .contentShape(Rectangle())
-    }
-}
-
-struct ResumeRail:View {
-    let rows:[Session]
-    let record:(Session)->Void
-    @State private var games:[Session]=[]
-    @Environment(\.dynamicTypeSize) private var type
-    let recordNew:()->Void
-    private func tile(_ row:Session)->some View {
-        let width:CGFloat=type.isAccessibilitySize ? 300 : 218
-        let title=["记录",row.title,row.platform,row.account ?? ""].joined(separator:" ")
-        return Button(action:{record(row)}) {
-            ResumeTile(game:row).frame(width:width)
-        }.buttonStyle(.plain).accessibilityLabel(Text(title))
-    }
-
-    private var carousel:some View {
-        ScrollView(.horizontal,showsIndicators:false) {
-            LazyHStack(spacing:PlayLogUI.small) {
-                ForEach(games) {row in tile(row)}
-            }.scrollTargetLayout()
-        }.scrollTargetBehavior(.viewAligned)
-    }
-
-    var body:some View {
-        VStack(alignment:.leading,spacing:PlayLogUI.small) {
-            HStack {
-                PlayLogSectionHeading(title:games.first?.kind=="library" ? "从游戏库开始" : "接着玩")
-                Spacer(minLength:PlayLogUI.tiny)
-                if !games.isEmpty {
-                    Button(action:recordNew) { Label("记录游玩",systemImage:"plus.circle").font(.subheadline.weight(.medium)) }
-                        .buttonStyle(.borderless).frame(minHeight:PlayLogUI.touchTarget)
-                }
-            }
-            if games.isEmpty {
-                Button {recordNew()} label: {Label("记录第一次游玩",systemImage:"plus.circle.fill")}
-                    .buttonStyle(.borderless)
-            } else {
-                carousel
-            }
-        }.modifier(PlayLogModuleRow())
-        .task(id:rows) {
-            let input=rows
-            let result=await Task.detached(priority:.userInitiated) {ResumeGames(input)}.value
-            if !Task.isCancelled {games=result.games}
         }
     }
 }

@@ -536,12 +536,10 @@ struct Discover: View {
                         StoreSearchScreen(entries:entries,base:base,key:key,region:region)
                     } label: { Label("搜索游戏",systemImage:"magnifyingglass") }.accessibilityIdentifier("discover.search")
                 }
-                ToolbarItem(placement:.topBarTrailing) {
+                ToolbarItemGroup(placement:.topBarLeading) {
                     PlayLogRootLink {
                         PriceWatchShelf(base:base,key:key,entries:entries)
                     } label: { Image(systemName:"bookmark").accessibilityLabel("收藏与降价提醒") }.accessibilityIdentifier("discover.wishlist")
-                }
-                ToolbarItem(placement:.topBarTrailing) {
                     Menu {
                         Picker("商店地区",selection:$region) {
                             ForEach(SteamStore.regions.keys.sorted(),id:\.self) { code in
@@ -549,7 +547,7 @@ struct Discover: View {
                             }
                         }
                     } label: {
-                        Label(SteamStore.regions[region] ?? "中国大陆",systemImage:"globe").font(.caption)
+                        Label("商店地区",systemImage:"globe").labelStyle(.iconOnly).accessibilityValue(SteamStore.regions[region] ?? "中国大陆")
                     }
                 }
              }
@@ -574,6 +572,7 @@ struct SteamDetail: View {
     var key = ""
     var shopRegion: String? = nil
     var catalogPlatform:String = "Steam"
+    var receiveGenres: (([String]) -> Void)? = nil
     @AppStorage("steamRegion") private var savedRegion = "cn"
     private var region: String { shopRegion ?? savedRegion }
     @Environment(\.scenePhase) private var scene
@@ -716,6 +715,7 @@ struct SteamDetail: View {
             guard !Task.isCancelled,request.accepts(detailRequest,scope:deckScope) else { return }
             guard result.id==seed.id else {throw SteamStore.Failure.invalid}
             detail=result;failed=false
+            if !result.genres.isEmpty { receiveGenres?(result.genres) }
         } catch {
             guard !Task.isCancelled,request.accepts(detailRequest,scope:deckScope) else { return }
             failed=true

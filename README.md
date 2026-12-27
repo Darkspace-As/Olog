@@ -35,7 +35,7 @@ OneLog 把三套独立的记录工具放在同一个 App 里。[「叠光」图�
 
 | 页面 | 左上角 | 右上角 |
 | --- | --- | --- |
-| 今天 · PlayLog | 切换、调整首页组件 | 记录游玩 |
+| 首页 · PlayLog | 切换、调整首页组件 | 手动记录、游戏库搜索、Steam 搜索导入、文件导入 |
 | 阅读 · BookLog | 切换 | 导入备份 |
 | 片库 · FilmLog | 切换、筛选与排序 | 搜索影视、添加与显示方式 |
 
@@ -43,6 +43,7 @@ OneLog 把三套独立的记录工具放在同一个 App 里。[「叠光」图�
 
 从这里可以打开已启用的应用，也可以统一管理它们。
 
+- **全局设置**　默认在切到后台时用 OneLog 遮盖当前窗口。关闭后，多任务预览可能显示当前内容。
 - **管理应用**　调整顺序、设置新窗口的启动应用，或隐藏暂时不用的应用。隐藏后仍保留本机档案。
 - **备份与恢复**　组合或拆分各应用导出的文件，按应用核对恢复目标。
 - **加密云同步**　分别管理各应用的配对和授权。
@@ -52,7 +53,10 @@ OneLog 把三套独立的记录工具放在同一个 App 里。[「叠光」图�
 
 Steam 上的 120 小时是累计时长。今晚新记的 45 分钟单独出现在个人足迹里，方便你回到这一场游玩，补上通关心得。
 
-- 从「今天」选择「记录第一次游玩」，填入游戏名和时间。按平台、版本和周目整理游戏库，回看成就、日记与年度报告。
+- 用首页右上角的 **＋** 选择记录来源。文件导入支持本机游戏与场次 JSON，以及 PlayLog Agent 的 ZIP 或 JSON 档案。点游戏封面打开 Steam 资料，遇到重名或未收录的游戏可手动搜索或查看原档案。
+- 在左上角的 **首页组件** 中按数据、回顾、工具和成就筛选 24 个组件。打开「只看已开启」可以直接拖动排序，原有布局升级时会保留。
+- 在 **游玩概况** 里切换今日和本周，选择数字、柱形、条形、饼图或环形图。点目标卡调整每日时长。系列和即将通关在个人档案中标记。
+- **年度游戏报告** 同页展示全年日历、游戏排行、时段、成就和游戏拼图。右上角可预览分享卡。已知解锁只统计有日期的近期 Steam 记录，当前累计进度单列。
 - 用六种布局、八种配色和[小程序](miniapps/README.md)调整首页。还可以[连接游戏平台](docs/mobile/IOS_ACCOUNTS.md)，或从 Windows [导入 PC 游戏档案](ios/Agent)。[各平台可读取的资料](docs/architecture/PLATFORM_LIMITS.md)
 
 ### BookLog · 换了译本，上次的摘录还在吗？
@@ -100,7 +104,7 @@ OneLog 使用 Swift 和 SwiftUI 开发，在 iOS 26 上使用系统 Liquid Glass
 | 模块 | 语言与技术 | 代码入口 |
 | --- | --- | --- |
 | OneLog | SwiftUI、UIKit、XcodeGen | [启动](ios/App/PlayLog.swift) · [接入](ios/AppShell/PlayLogHost.swift) · [切换器](ios/AppShell/MultiAppShell.swift) · [备份](ios/AppShell/BackupCenter.swift) |
-| PlayLog | Swift、Codable、WebKit、JavaScript | [游戏库](ios/Library) · [游玩记录](ios/Journal) · [账号](ios/Accounts) · [同步](ios/Sync) |
+| PlayLog | SwiftUI、Swift Charts、Codable、WebKit、JavaScript | [游戏库](ios/Library) · [游玩记录](ios/Journal) · [账号](ios/Accounts) · [同步](ios/Sync) |
 | BookLog | Swift Package Manager、SQLite、zlib | [书库核心](ios/Modules/BookLog/Sources/BookLogCore) · [阅读界面](ios/Modules/BookLog/Sources/BookLogUI) |
 | FilmLog | Swift Package Manager、SQLite、Keychain | [片库核心](ios/Modules/FilmLog/Sources/FilmLogCore) · [影视界面](ios/Modules/FilmLog/Sources/FilmLogUI) |
 | 其他客户端与服务 | Rust、Java、JavaScript、Python | [Agent](agent) · [Android](android) · [Web](web) · [服务端](playlog_core) |

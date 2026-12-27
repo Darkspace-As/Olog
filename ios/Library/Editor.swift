@@ -1,5 +1,7 @@
 import SwiftUI
 
+enum RecordingSource { case manual, library, steam }
+
 struct EntryEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var entry: Session
@@ -7,6 +9,9 @@ struct EntryEditor: View {
     let submit: (Session) async throws -> Void
     var canDelete = false
     var localMode = false
+    var source: RecordingSource? = nil
+    @State private var opened = false
+    @State private var choosing = false
     @State private var manual = false
     @State private var saving = false
     @State private var deleting = false
@@ -73,7 +78,7 @@ struct EntryEditor: View {
         }
     }
     var body: some View {
-        NavigationStack {
+        Group {
             Form {
                 Section("游戏") {
                     NavigationLink {
@@ -89,21 +94,17 @@ struct EntryEditor: View {
                             RecordingLabel(row:entry)
                         }
                     }.accessibilityIdentifier("record.library")
-                    Button {
-                        withAnimation(.easeInOut(duration:0.2)) { manual.toggle() }
-                    } label: {
-                        HStack {
-                            Text("手动输入")
-                            Spacer()
-                            Image(systemName:manual ? "chevron.up" : "chevron.down")
-                                .font(.caption.bold()).foregroundStyle(.secondary)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier("record.manual")
-                        .accessibilityValue(manual ? "已展开":"已收起")
-                    if manual { manualFields }
+                    if manual {
+                        manualFields
+                    } else {
+                        NavigationLink {
+                            Form { manualFields }.modifier(PlayLogPageChrome(title: "手动输入"))
+                        } label: { Label("手动输入", systemImage: "pencil") }
+                        .accessibilityIdentifier("record.manual")
+                    }
                     Picker("进度",selection:text(\.status)) {
                         Text("未设置").tag("")
-                        ForEach(["在玩","通关","搁置","未玩"],id:\.self) { Text($0).tag($0) }
+                        ForEach(["在玩","通关","搁置","未玩","放弃"],id:\.self) { Text($0).tag($0) }
                     }
                 }
                 Section {
@@ -129,6 +130,22 @@ struct EntryEditor: View {
                     Button("删除这条记录",role:.destructive) { deleting = true }
                 }
             }
+            .onAppear {
+                guard !opened else { return }
+                opened = true
+                manual = source == .manual
+                choosing = source == .library || source == .steam
+            }
+            .onChange(of: choosing) { _, active in
+                if !active && entry.title.isEmpty { manual = true }
+            }
+            .navigationDestination(isPresented: $choosing) {
+                RecordingPicker(rows: library, localMode: localMode, select: { choice in
+                    choice.apply(to: &entry)
+                    manual = false
+                }, online: source == .steam)
+            }
+            .navigationBarBackButtonHidden(source != nil)
             .navigationTitle(entry.rev == 0 ? "记录游玩" : "编辑足迹")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -137,8 +154,8 @@ struct EntryEditor: View {
                     Button("保存") { save() }.disabled(invalid || conflict).accessibilityIdentifier("record.save")
                 }
             }
-            .sheet(item:$timeField) { field in
-                NavigationStack {
+            .navigationDestination(item: $timeField) { field in
+                Group {
                     Form {
                         DatePicker("日期",selection:$draftTime,in:...Date.now,displayedComponents:.date)
                             .datePickerStyle(.graphical)
@@ -153,7 +170,7 @@ struct EntryEditor: View {
                             timeField=nil
                         }}
                     }
-                }.presentationDetents([.large]).presentationDragIndicator(.visible)
+                }.navigationBarBackButtonHidden(true)
             }
             .disabled(saving)
             .confirmationDialog("确认删除这条游玩记录？",isPresented:$deleting,titleVisibility:.visible) {
@@ -188,7 +205,7 @@ private struct RecordingPicker: View {
     @State private var localReadIssue = false
     @State private var retryLibrary = 0
     @State private var search = ""
-    @State private var online = false
+    @State var online = false
     @State private var hits=[StoreSearch.Hit]()
     @State private var pages=PageWindow<Int>()
     @State private var ticket=UUID()

@@ -1,0 +1,232 @@
+import SwiftUI
+
+struct GameContext {
+    let rows: [Session]
+    let base: URL?
+    let key: String
+    let archive: String?
+
+    var scope: ActivityScope { ActivityScope(base: base, key: key, archive: archive) }
+    func gateway(_ proof: Archive.Proof?) -> SteamStore.Gateway? {
+        base.map { SteamStore.Gateway(base: $0, key: key, archive: archive, proof: proof) }
+    }
+}
+
+struct CataloguePage<Personal: View>: View {
+    let versions: [Session]
+    let context: GameContext
+    @ViewBuilder let personal: () -> Personal
+    @EnvironmentObject private var journal: PlayerJournalModel
+    @Environment(\.playlogProof) private var proof
+    @AppStorage("steamRegion") private var region = "cn"
+    @State private var item: StoreItem?
+    @State private var loading = true
+    @State private var failed = false
+    @State private var retry = 0
+
+    var body: some View {
+        Group {
+            if let item {
+                SteamDetail(seed: item, entries: context.rows, base: context.base, key: context.key,
+                            catalogPlatform: versions.first?.platform ?? "Steam",
+                            receiveGenres: { names in
+                                if let row = versions.first { journal.rememberGenres(names, for: row, expected: context.scope) }
+                            })
+            } else if loading {
+                ProgressView("正在打开游戏详情")
+            } else {
+                List {
+                    Section {
+                        Text(versions.first?.title ?? "游戏详情").font(.title2.bold())
+                        Text(failed ? "暂时无法读取 Steam 资料" : "没有唯一匹配的 Steam 条目")
+                            .foregroundStyle(.secondary)
+                        if failed { Button("重试") { retry += 1 } }
+                        NavigationLink {
+                            StoreSearchScreen(entries: context.rows, base: context.base, key: context.key, region: region)
+                        } label: { Label("在 Steam 中搜索", systemImage: "magnifyingglass") }
+                    }
+                    personal()
+                }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title: "游戏详情"))
+            }
+        }.toolbar {
+            if item != nil {
+                ToolbarItem(placement: .topBarTrailing) { personal() }
+            }
+        }.task(id: retry) { await resolve() }
+    }
+
+    // A public catalog result can drive the detail page, never the account, app ID or play ledger.
+    @MainActor private func resolve() async {
+        loading = true
+        failed = false
+        defer { loading = false }
+        let scope = context.base == nil ? "local" : context.archive ?? "unverified"
+        let index = CatalogueVersionIndex((try? AccountLedger(scope: scope).read().accounts) ?? [])
+        let ids = Set(versions.compactMap { index.steamID($0) })
+        if ids.count == 1, let id = ids.first {
+            item = StoreItem(id: id, name: versions.first?.title ?? "")
+            return
+        }
+        guard ids.isEmpty, let row = versions.first,
+              row.kind == "library" || LibrarySite(rawValue: row.platform) != nil || row.platform == "Amazon Games",
+              let title = StoreSearch.nonemptyQuery(row.title) else { return }
+        do {
+            if let gateway = context.gateway(proof) {
+                let hits = try await SteamStore.browse(title, region: region, gateway: gateway)["搜索"] ?? []
+                let candidates = hits.map { StoreSearch.Hit(id: $0.id, name: $0.name, price: nil) }
+                if let match = StoreSearch.exactMatch(title, hits: candidates) {
+                    item = hits.first { $0.id == match.id }
+                }
+            } else if let match = try await StoreSearch.catalogueMatch(title) {
+                item = SteamStore.searchItem(match)
+            }
+        } catch { if !Task.isCancelled { failed = true } }
+    }
+}
+
+struct HomeGameDetail: View {
+    let row: Session
+    let context: GameContext
+    @EnvironmentObject private var model: PlayerJournalModel
+    var body: some View {
+        CataloguePage(versions: [row], context: context) {
+            NavigationLink {
+                PersonalProfileEditor(row: row, profile: model.profile(PersonalIdentity(row)))
+            } label: { Label("个人档案", systemImage: "person.crop.circle") }
+        }
+    }
+}
+
+struct HomeCover: View {
+    let row: Session
+    var body: some View {
+        GameCover(title: row.title, source: row.cover ?? "",
+                  steam: row.platform == "Steam" ? Int(row.appId ?? "") : nil, shape: .wide)
+            .aspectRatio(1.78, contentMode: .fit)
+    }
+}
+
+struct HomeGameList: View {
+    let title: String
+    let games: [HomeGame]
+    let context: GameContext
+    @State private var query = ""
+    var body: some View {
+        let matches = query.isEmpty ? games : games.filter { $0.row.title.localizedCaseInsensitiveContains(query) }
+        List {
+            ForEach(Array(matches.enumerated()), id: \.offset) { _, game in
+                NavigationLink {
+                    HomeGameDetail(row: game.row, context: context)
+                } label: {
+                    HStack(spacing: 12) {
+                        HomeCover(row: game.row).frame(width: 98).clipShape(.rect(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(game.row.title).font(.headline)
+                            Text(game.subtitle).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }.searchable(text: $query, prompt: "搜索游戏")
+            .overlay { if matches.isEmpty { ContentUnavailableView("暂无游戏", systemImage: "gamecontroller") } }
+            .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title: title))
+    }
+}
+
+struct GameRail: View {
+    let title: String
+    let games: [HomeGame]
+    let context: GameContext
+    var empty = "暂无游玩记录"
+    var random = false
+    var large = false
+    @State private var order = [Int]()
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.playlogLayout) private var layout
+
+    private var preview: [HomeGame] {
+        if random { return order.prefix(8).compactMap { games.indices.contains($0) ? games[$0] : nil } }
+        return Array(games.prefix(8))
+    }
+
+    private func tile(_ game: HomeGame) -> some View {
+        PlayLogRootLink {
+            HomeGameDetail(row: game.row, context: context)
+        } label: {
+            HomeCover(row: game.row)
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(game.row.title).font(.headline).lineLimit(2)
+                        Text(game.subtitle).font(.caption.weight(.medium)).lineLimit(2)
+                    }.foregroundStyle(.white).padding(12).padding(.top, 22)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.89)], startPoint: .top, endPoint: .bottom))
+                }.clipShape(.rect(cornerRadius: layout.radius))
+                .frame(width: size.isAccessibilitySize ? 304 : (large ? 278 : 222))
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(game.row.title + "，" + game.subtitle)
+        }.buttonStyle(.plain)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                PlayLogSectionHeading(title: title)
+                Spacer()
+                if random && games.count > 1 {
+                    Button { order = games.indices.shuffled() } label: {
+                        Label("换一批", systemImage: "shuffle").labelStyle(.iconOnly).frame(width: 44, height: 44)
+                    }.buttonStyle(.borderless)
+                }
+                if games.count > 1 {
+                    PlayLogRootLink {
+                        HomeGameList(title: title, games: games, context: context)
+                    } label: { Text("更多").font(.subheadline.bold()).frame(minHeight: 44) }
+                    .buttonStyle(.borderless)
+                }
+            }
+            if games.isEmpty {
+                Text(empty).foregroundStyle(.secondary).font(.subheadline).modifier(PlayLogCard())
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(Array(preview.enumerated()), id: \.offset) { _, game in tile(game) }
+                    }.scrollTargetLayout()
+                }.scrollTargetBehavior(.viewAligned)
+            }
+        }.onChange(of: games.count, initial: true) { _, _ in
+            if random { order = games.indices.shuffled() }
+        }
+    }
+}
+
+struct NewReleaseRail: View {
+    let context: GameContext
+    @Environment(\.playlogProof) private var proof
+    @AppStorage("steamRegion") private var region = "cn"
+    @State private var games = [HomeGame]()
+    @State private var loading = true
+    @State private var failed = false
+    @State private var attempt = 0
+    var body: some View {
+        Group {
+            if loading { ProgressView("正在读取 Steam 新品") }
+            else if failed { Button("新游上架 · 重新加载") { attempt += 1 } }
+            else { GameRail(title: "新游上架", games: games, context: context, empty: "当前地区暂无新品") }
+        }.task(id: region + String(attempt)) {
+            let target = region
+            loading = true
+            do {
+                let items = try await SteamStore.browse("", region: target, gateway: context.gateway(proof))["新品"] ?? []
+                guard !Task.isCancelled, target == region else { return }
+                games = items.compactMap { item in
+                    guard let game = RecordingChoice.publicSteam(id: item.id, title: item.name, cover: item.image) else { return nil }
+                    return HomeGame(row: game.game, subtitle: item.price ?? "Steam")
+                }
+                failed = false
+            } catch { if Task.isCancelled { return }; failed = true }
+            loading = false
+        }
+    }
+}

@@ -83,6 +83,28 @@ class SourceLayoutTests(unittest.TestCase):
                     positions = [group.index(name) for name in names]
                     self.assertEqual(positions, sorted(positions))
 
+    def test_playlog_home_routes_and_global_privacy(self):
+        ios = ROOT / "ios"
+        def source(name):
+            return (ios / name).read_text(encoding="utf8")
+        home = source("App/PlayLog.swift").split("private var todayTab:", 1)[1].split("private var discoverTab:", 1)[0]
+        self.assertIn('title:"首页",root:true', home)
+        for action in ("manual", "library", "steam", "files"):
+            self.assertEqual(home.count('"today.' + action + '"'), 1)
+        toolbar = source("Library/Discover.swift").split('title:"发现",root:true', 1)[1].split(".task(id:requestKey)", 1)[0]
+        right, left = toolbar.split(".topBarLeading", 1)
+        self.assertIn("discover.search", right)
+        self.assertLess(left.index("discover.wishlist"), left.index("商店地区"))
+        settings = source("Journal/TodayModules.swift")
+        self.assertNotIn('Section("首页顺序")', settings)
+        self.assertIn('"today.onlyEnabled"', settings)
+        self.assertIn('Button("恢复默认布局")', settings)
+        for name in ("HomeDashboard", "HomeGames", "HomeSnapshot", "HomeCharts"):
+            self.assertEqual(source("project.yml").count("Journal/" + name + ".swift"), 1)
+        for name in ("AppShell/ScenePrivacy.swift", "AppShell/MultiAppShell.swift"):
+            self.assertIn("@AppStorage(ScenePrivacy.preference)", source(name))
+        self.assertIn("if enabled, let window", source("AppShell/ScenePrivacy.swift"))
+
     def test_host_passes_foreground_permission_to_each_independent_root(self):
         ios=ROOT/'ios'
         host=(ios/'AppShell/PlayLogHost.swift').read_text(encoding="utf8")

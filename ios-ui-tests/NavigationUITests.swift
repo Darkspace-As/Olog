@@ -4,7 +4,7 @@ import CoreGraphics
 #if targetEnvironment(simulator)
 /// Runs only in the iPhone simulator. No web login or signed device is required.
 final class NavigationUITests: XCTestCase {
-    private let rootTabs = ["今天","发现","游戏库","足迹","我的"]
+    private let rootTabs = ["首页","发现","游戏库","足迹","我的"]
 
     @MainActor private func launch() -> XCUIApplication {
         continueAfterFailure = false
@@ -91,7 +91,7 @@ final class NavigationUITests: XCTestCase {
             let app=XCUIApplication()
             app.launchArguments=["-appearanceLayout",value,"-appearanceMode","light","-appearancePalette","sea","-playlogTabMinimize","NO"]
             app.launch()
-            expectRoot(app,"今天")
+            expectRoot(app,"首页")
             evidence(app,"V47-layout-"+value)
             app.terminate()
         }
@@ -102,7 +102,7 @@ final class NavigationUITests: XCTestCase {
             let app=XCUIApplication()
             app.launchArguments=["-appearancePalette",value,"-appearanceMode","dark","-appearanceLayout","arena","-playlogTabMinimize","NO"]
             app.launch()
-            expectRoot(app,"今天")
+            expectRoot(app,"首页")
             evidence(app,"V47-palette-"+value)
             app.terminate()
         }
@@ -145,22 +145,23 @@ final class NavigationUITests: XCTestCase {
             tap(app, "shell.switch.books")
         }
         func startGame() {
-            expectRoot(app, "今天")
+            expectRoot(app, "首页")
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"),
                                                    object: app.buttons["today.record"].firstMatch)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
-            tap(app, "today.record")
+            tap(app,"today.record")
+            tap(app,"today.manual")
             wait(app.navigationBars["记录游玩"])
         }
 
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         evidence(app, "delivery-launch")
         startGame()
         if !app.textFields["record.title"].exists { tap(app, "record.manual") }
         write(app.textFields["record.title"], game)
         tap(app, "record.save")
         close(app.navigationBars["记录游玩"])
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         evidence(app, "delivery-games-added")
         tap(app, "shell.switch.games")
         tap(app, "shell.open.books")
@@ -258,7 +259,7 @@ final class NavigationUITests: XCTestCase {
         let home = app.buttons["shell.open.home"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 10))
         XCTAssertLessThan(home.frame.midY, app.frame.midY)
-        for item in ["shell.manage", "shell.backup", "shell.cloud", "shell.checks"] {
+        for item in ["shell.settings", "shell.manage", "shell.backup", "shell.cloud", "shell.checks"] {
             XCTAssertFalse(app.buttons[item].exists, item)
         }
         home.tap()
@@ -295,8 +296,19 @@ final class NavigationUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["书架"].waitForExistence(timeout: 15))
         tap(app, "shell.switch.books")
         tap(app, "shell.open.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         openHome(app)
+        tap(app, "shell.settings")
+        let privacy = app.switches["shell.settings.privacy"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 10))
+        let original = privacy.value as? String
+        tapNativeSwitch(privacy, hasReorderHandle: false)
+        back(app)
+        tap(app, "shell.settings")
+        XCTAssertTrue(privacy.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(privacy.value as? String, original)
+        tapNativeSwitch(privacy, hasReorderHandle: false)
+        back(app)
         tap(app, "shell.manage")
         let film = app.switches["shell.enable.film"].firstMatch
         XCTAssertTrue(film.waitForExistence(timeout: 10))
@@ -314,12 +326,12 @@ final class NavigationUITests: XCTestCase {
         tap(app, "shell.apply")
         XCTAssertTrue(app.buttons["shell.home.film"].waitForExistence(timeout: 10))
         tap(app, "shell.home.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testBackupCenterAndIndependentRoots() {
         let app = launch()
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         openHome(app)
         tap(app, "shell.backup")
         XCTAssertTrue(app.navigationBars["备份与恢复"].waitForExistence(timeout: 10))
@@ -341,12 +353,12 @@ final class NavigationUITests: XCTestCase {
         app.tabBars.buttons["阅读"].tap()
         tap(app, "shell.switch.books")
         tap(app, "shell.open.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testBookBackupRequiresMatchingPasswordsInHost() {
         let app = launch()
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         tap(app, "shell.switch.games")
         tap(app, "shell.open.books")
         XCTAssertTrue(app.tabBars.buttons["书架"].waitForExistence(timeout: 15))
@@ -374,12 +386,12 @@ final class NavigationUITests: XCTestCase {
         back(app)
         tap(app, "shell.switch.books")
         tap(app, "shell.open.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testFilmBackupRequiresMatchingPasswordsInHost() {
         let app = launch()
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         tap(app, "shell.switch.games")
         tap(app, "shell.open.film")
         XCTAssertTrue(app.tabBars.buttons["档案"].waitForExistence(timeout: 15))
@@ -408,12 +420,12 @@ final class NavigationUITests: XCTestCase {
         app.tabBars.buttons["片库"].tap()
         tap(app, "shell.switch.film")
         tap(app, "shell.open.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testCloudSetupRequiresExplicitPairedAuthorization() {
         let app = launch()
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         openHome(app)
         tap(app, "shell.cloud")
         XCTAssertTrue(app.navigationBars["加密云同步"].waitForExistence(timeout: 10))
@@ -435,12 +447,12 @@ final class NavigationUITests: XCTestCase {
         }
         back(app)
         tap(app, "shell.home.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testPauseChecksAndPreserveIndividualChoices() {
         let app = launch()
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         openHome(app)
         tap(app, "shell.checks")
         let books = app.switches["shell.checks.books"].firstMatch
@@ -469,12 +481,12 @@ final class NavigationUITests: XCTestCase {
         XCTAssertEqual(books.value as? String, original)
         back(app)
         tap(app, "shell.home.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testBackgroundStatusDoesNotGrantPermission() {
         let app = launch()
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         openHome(app)
         tap(app, "shell.checks")
         let status = app.descendants(matching: .any).matching(identifier: "shell.background.books").firstMatch
@@ -488,12 +500,12 @@ final class NavigationUITests: XCTestCase {
         evidence(app, "shell-background-status")
         back(app)
         tap(app, "shell.home.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testDiscardModuleManagementDraft() {
         let app = launch()
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
         openHome(app)
         tap(app, "shell.manage")
         let startup = app.descendants(matching: .any)["shell.startup"].firstMatch
@@ -512,7 +524,7 @@ final class NavigationUITests: XCTestCase {
         tap(app, "shell.switch.home")
         XCTAssertTrue(app.buttons["shell.open.film"].waitForExistence(timeout: 10))
         tap(app, "shell.open.games")
-        expectRoot(app, "今天")
+        expectRoot(app, "首页")
     }
 
     @MainActor func testRootTabsAndHelpHierarchy() {
@@ -552,14 +564,18 @@ final class NavigationUITests: XCTestCase {
 
     @MainActor func testTodaySettingsAndRecordingAcrossLaunch() {
         let app=launch()
-        expectRoot(app,"今天")
+        expectRoot(app,"首页")
         expectHomeToolbar(app, switcher: "shell.switch.games", leading: ["today.edit"], trailing: ["today.record"])
         tap(app,"today.edit")
         expectPage(app,"首页组件")
         XCTAssertFalse(app.navigationBars.buttons["shell.switch.games"].exists)
         XCTAssertTrue(app.switches["today.resume"].waitForExistence(timeout:6))
+        tap(app,"today.onlyEnabled")
+        XCTAssertFalse(app.staticTexts["首页顺序"].exists)
+        XCTAssertTrue(app.switches["today.resume"].exists)
         back(app)
         tap(app,"today.record")
+        tap(app,"today.manual")
         XCTAssertTrue(app.navigationBars["记录游玩"].waitForExistence(timeout:20))
         let title=app.textFields["record.title"]
         if !title.exists {tap(app,"record.manual")}
@@ -568,14 +584,13 @@ final class NavigationUITests: XCTestCase {
         title.typeText("PlayLog Sample")
         XCTAssertTrue(app.buttons["record.save"].isEnabled)
         tap(app,"record.save")
-        expectRoot(app,"今天")
+        expectRoot(app,"首页")
         XCTAssertFalse(app.navigationBars["记录游玩"].exists)
         app.terminate()
         app.launch()
-        expectRoot(app,"今天")
+        expectRoot(app,"首页")
         tap(app,"today.record")
-        XCTAssertTrue(app.navigationBars["记录游玩"].waitForExistence(timeout:20))
-        tap(app,"record.library")
+        tap(app,"today.library")
         XCTAssertTrue(app.navigationBars["选择游戏"].waitForExistence(timeout:8))
         tap(app,"record.choice")
         XCTAssertTrue(app.navigationBars["记录游玩"].waitForExistence(timeout:8))
@@ -680,8 +695,9 @@ final class NavigationUITests: XCTestCase {
 
     @MainActor func testTimeEditorIsPresentedSeparately() {
         let app=launch()
-        selectRoot(app,"今天")
+        selectRoot(app,"首页")
         tap(app,"today.record")
+        tap(app,"today.manual")
         XCTAssertTrue(app.navigationBars["记录游玩"].waitForExistence(timeout:20))
         tap(app,"record.start")
         XCTAssertTrue(app.navigationBars["开始时间"].waitForExistence(timeout:8))

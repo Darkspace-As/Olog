@@ -4,12 +4,23 @@ import UIKit
 /// The app-switcher snapshot is taken per scene. Place the cover above the
 /// hosting view so that sheets presented in that window are covered as well.
 @MainActor struct ScenePrivacy: UIViewRepresentable {
+    static let preference = "onelog.privacy.hideInSwitcher"
+    @AppStorage(ScenePrivacy.preference) private var enabled = true
+
     func makeUIView(context: Context) -> Probe { Probe(frame: .zero) }
-    func updateUIView(_ uiView: Probe, context: Context) {}
+    func updateUIView(_ uiView: Probe, context: Context) { uiView.configure(enabled) }
     static func dismantleUIView(_ uiView: Probe, coordinator: ()) { uiView.detach() }
 
     final class Probe: UIView {
         private let shield = Shield()
+
+        private var enabled = UserDefaults.standard.object(forKey: ScenePrivacy.preference) as? Bool ?? true
+
+        func configure(_ value: Bool) {
+            enabled = value
+            if !value { shield.hide() }
+            else if let scene = window?.windowScene, scene.activationState != .foregroundActive { conceal(nil) }
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -36,7 +47,7 @@ import UIKit
         }
 
         @objc private func conceal(_ notification: Notification?) {
-            if let window { shield.show(on: window) }
+            if enabled, let window { shield.show(on: window) }
         }
 
         @objc private func reveal(_ notification: Notification) { shield.hide() }
@@ -53,7 +64,7 @@ import UIKit
             hide()
             let view = UIView(frame: window.bounds)
             view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.backgroundColor = .systemBackground
+            view.backgroundColor = UIColor(red: 0.09, green: 0.16, blue: 0.29, alpha: 1)
             view.isOpaque = true
             view.isAccessibilityElement = true
             view.accessibilityViewIsModal = true
@@ -61,7 +72,7 @@ import UIKit
             view.accessibilityIdentifier = "shell.scene.privacy"
             let brand = UILabel()
             brand.text = "OneLog"
-            brand.textColor = .secondaryLabel
+            brand.textColor = .white
             brand.font = .preferredFont(forTextStyle: .title2)
             brand.adjustsFontForContentSizeCategory = true
             brand.textAlignment = .center

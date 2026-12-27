@@ -6,7 +6,7 @@ enum NavigationGlyph: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .today: return "今天"
+        case .today: return "首页"
         case .discover: return "发现"
         case .library: return "游戏库"
         case .footprint: return "足迹"
@@ -16,7 +16,7 @@ enum NavigationGlyph: String, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .today: return "calendar"
+        case .today: return "house"
         case .discover: return "safari"
         case .library: return "books.vertical"
         case .footprint: return "clock.arrow.circlepath"
