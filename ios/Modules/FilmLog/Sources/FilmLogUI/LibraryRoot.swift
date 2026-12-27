@@ -348,8 +348,21 @@ extension MediaKind {
     var name: String { switch self { case .movie: "电影"; case .series: "剧集"; case .anime: "动漫" } }
 }
 
+// The host owns presentation. The standalone app can still supply its callback.
+private enum FilmLogSwitcherKey: EnvironmentKey {
+    static var defaultValue: AnyView? { nil }
+}
+
+public extension EnvironmentValues {
+    var filmLogSwitcher: AnyView? {
+        get { self[FilmLogSwitcherKey.self] }
+        set { self[FilmLogSwitcherKey.self] = newValue }
+    }
+}
+
 /// Independent root. DevHost omits the switch action.
 @MainActor public struct FilmLogRoot: View {
+    @Environment(\.filmLogSwitcher) private var switcher
     @StateObject private var model: LibraryModel
     @AppStorage("FilmLog.theme") private var theme = FilmTheme.midnight
     @AppStorage("FilmLog.appearance") private var appearance = FilmAppearance.system
@@ -461,19 +474,19 @@ extension MediaKind {
                 }
             }.padding(18)
         }.background(FilmSurface())
-        .navigationTitle(requestSwitch == nil ? "FilmLog" : "片库")
+        .navigationTitle(switcher == nil && requestSwitch == nil ? "FilmLog" : "片库")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $libraryQuery, prompt: "搜索当前片库")
         .toolbar {
-            if let requestSwitch {
-                ToolbarItem(placement: .topBarLeading) {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                if let switcher {
+                    switcher
+                } else if let requestSwitch {
                     Button(action: requestSwitch) {
                         Label("切换应用", systemImage: "square.grid.2x2")
                     }
                     .accessibilityIdentifier("shell.switch.film")
                 }
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
                     Picker("类型", selection: $mediaFilter) {
                         Text("全部类型").tag(nil as MediaKind?)
@@ -490,6 +503,8 @@ extension MediaKind {
                 } label: {
                     Image(systemName: mediaFilter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }.accessibilityLabel("片库筛选与排序")
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("搜索影视并加入")
                 Menu { Button("搜索影视") { showSearch = true }; Button("离线手动添加") { showManual = true }.accessibilityIdentifier("film.library.offline"); Menu("显示方式") { ForEach(PosterLayout.allCases,id: \.self) { layout in Button { compact = layout == .list; posterStyle = layout } label: { Label(layout.title,systemImage:layout.icon) } } } } label: { Image(systemName: "plus.circle") }.accessibilityLabel("添加与显示方式").accessibilityIdentifier("film.library.options")
             }
@@ -861,6 +876,7 @@ struct HistoryPage: View {
 }
 
 @MainActor private struct SettingsPage: View {
+    @Environment(\.filmLogSwitcher) private var switcher
     @Environment(\.filmLogCloudSupported) private var supportsCloud
     @ObservedObject var model: LibraryModel
     @Binding var theme: FilmTheme
@@ -905,7 +921,10 @@ struct HistoryPage: View {
                 }
             }
             Section("帮助与维护") { NavigationLink("帮助与常见问题") { FilmHelpPage() }; NavigationLink("操作日志") { FilmDiagnosticsPage(model: model) } }
-            Section("应用") { if let requestSwitch { Button("切换应用", action: requestSwitch) }; NavigationLink("关于 FilmLog") { List { Text("独立影视档案开发版"); Text("资料来源 TMDB。This product uses the TMDB API but is not endorsed or certified by TMDB."); Link("TMDB API 说明", destination: URL(string: "https://developer.themoviedb.org/docs/faq")!) }.navigationTitle("关于").toolbar(.hidden, for: .tabBar) } }
+            Section("应用") {
+                if let switcher { switcher }
+                else if let requestSwitch { Button("切换应用", action: requestSwitch) }
+                NavigationLink("关于 FilmLog") { List { Text("独立影视档案开发版"); Text("资料来源 TMDB。This product uses the TMDB API but is not endorsed or certified by TMDB."); Link("TMDB API 说明", destination: URL(string: "https://developer.themoviedb.org/docs/faq")!) }.navigationTitle("关于").toolbar(.hidden, for: .tabBar) } }
         }.navigationTitle("设置").toolbar(.hidden, for: .tabBar)
     }
 }

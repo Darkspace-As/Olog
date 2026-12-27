@@ -115,7 +115,7 @@ import FilmLogCore
             } else {
                 Label("本机没有待确认包", systemImage: "tray")
             }
-            Text("两端打开应用切换器 → 加密云同步 → FilmLog，填入相同的专用 WebDAV 目录和独立加密密码，授权自动同步。")
+            Text("两端打开OneLog 首页 → 加密云同步 → FilmLog，填入相同的专用 WebDAV 目录和独立加密密码，授权自动同步。")
                 .foregroundStyle(.secondary)
         }
         Section("需核对的版本") {
@@ -216,7 +216,7 @@ import FilmLogCore
                 .accessibilityIdentifier("film.cloud.resolve")
             Button("重新选择", role: .cancel) { decision = nil }
         } header: { Text("确认选择") } footer: {
-            Text("若云同步已暂停，请在应用切换器中恢复。")
+            Text("若云同步已暂停，请在 OneLog 首页的“加密云同步”中恢复。")
         }.disabled(busy)
     }
 
