@@ -222,23 +222,24 @@ struct PlatformCapabilitiesPage:View {
 // Catalogue enrichment is separate from authenticated account reading.
 extension Candidate {
     func resolveEpicCatalogue() async throws -> (id:Int?,image:String?,native:String?,name:String?) {
-        var native:String?
-        if cover.isEmpty,let link=epicStoreURL,let page=Self.epicProductURL(link) {
-            native=try? await StoreSearch.epicPublicArtwork(page:page,title:title)
-        }
+        guard canMatchBaseGame else {return (nil,nil,nil,nil)}
         try Task.checkCancellation()
-        // Native art does not resolve the Steam metadata identity. Continue
-        // matching even when the Epic product image was found successfully.
         let hit:StoreSearch.Hit?
         if steamMetadataID != nil {hit=nil}
         else {hit=try await StoreSearch.catalogueMatch(title)}
         let found=steamMetadataID ?? hit?.id
-        guard let id=found else {return (nil,nil,native,nil)}
+        guard let id=found else {
+            var native:String?
+            if cover.isEmpty,let link=epicStoreURL,let page=Self.epicProductURL(link) {
+                native=try? await StoreSearch.epicPublicArtwork(page:page,title:title)
+            }
+            return (nil,nil,native,nil)
+        }
         try Task.checkCancellation()
         let detail=try? await SteamStore.details(id)
         try Task.checkCancellation()
         // A confirmed Steam App ID supplies a localized name, not entitlement
         // or personal progress. A failed details request leaves it retryable.
-        return (id,detail?.image ?? hit?.image,native,detail?.name)
+        return (id,detail?.image ?? hit?.image,nil,detail?.name)
     }
 }

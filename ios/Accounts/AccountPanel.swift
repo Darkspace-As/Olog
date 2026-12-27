@@ -140,7 +140,6 @@ struct AccountPanel:View {
         guard accept(copy) else { return }
         do {
             let plan=result.automaticPlan(existing:try LocalJournal.read())
-            guard plan.conflicts == 0 else { throw LedgerError.invalid }
             if !plan.changes.isEmpty { _ = try LocalJournal.save(plan.rowsForSave()) }
             copy.acknowledge(plan)
             guard accept(copy) else {
@@ -149,6 +148,8 @@ struct AccountPanel:View {
                 return
             }
             message = "本次读取 \(result.rows.count) 款 · 新增 \(plan.inserted) 款 · 更新 \(plan.updated) 款"
+            if plan.conflicts>0 {message+=" · 跳过 \(plan.conflicts) 项冲突"}
+            if let expected=result.expected,expected>result.rows.count {message+=" · 平台共 \(expected) 项，尚未读全"}
         } catch {
             GameDiagnostics.shared.record(.accountImportFailed)
             message = "已保存公开预览，游戏库写入未完成。请核对本机游戏或重试。"

@@ -53,6 +53,26 @@ final class ArtworkTests:XCTestCase {
         XCTAssertEqual(CoverSuggestion.applying([old.id:StoreItem(id:5,name:"test").header],to:filled),filled)
         XCTAssertEqual(CoverSuggestion.applying([old.id:"https://example.org/apps/55/header.jpg"],to:[old]),[old])
     }
+    func testEpicSteamArtworkPriorityAndIdentity() throws {
+        let native="https://cdn1.epicgames.com/example/cover.jpg"
+        let steam="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/hash/header.jpg"
+        let candidate=Candidate(title:"Sample",appId:"epic-abc",cover:native,minutes:41)
+        var account=BrowserProfile(site:.epic,alias:"Original",id:UUID())
+        try account.receive([candidate])
+        try account.completeCatalogue(candidate,steamID:620,artwork:steam,steamTitle:"示例")
+        try account.receive([candidate])
+        let updated=try XCTUnwrap(account.library.first)
+        XCTAssertEqual(updated.validatedSteamArtwork,steam)
+        XCTAssertEqual(updated.cover,native)
+        XCTAssertEqual(updated.appId,candidate.appId)
+        XCTAssertEqual(updated.minutes,41)
+        for shape in [ArtShape.wide,.poster,.hero] {
+            let images=GameImages.sources(native,steam:620,shape:shape)
+            XCTAssertEqual(images.first.flatMap{GameImages.steamID($0.absoluteString)},620)
+            XCTAssertEqual(images.last?.absoluteString,native)
+        }
+        XCTAssertEqual(GameImages.sources(native,steam:nil,shape:.wide).first?.absoluteString,native)
+    }
     func testImageSelectionAndPreservation() throws {
         let known="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/abc/header.jpg"
         XCTAssertEqual(GameImages.sources(known,steam:730,shape:.wide).first?.absoluteString,known)

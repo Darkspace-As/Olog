@@ -56,6 +56,13 @@ precondition(automaticPlan.inserted==1 && automaticPlan.changes.first?.appId=="n
 precondition(newReading.plan(existing:[]).inserted==0)
 let stamped=automaticPlan.rowsForSave(now:Date(timeIntervalSince1970:1234))
 precondition(stamped.first?.start==1234 && stamped.first?.end==1234 && stamped.first?.countsAsPlay==false)
+var removed=stamped[0]
+removed.deleted=true
+let addition=Candidate(title:"Available",appId:"safe",cover:"")
+let partial=try AccountReading(newReading.profile,rows:newReading.rows+[addition],owner:nil,name:nil,expected:3)
+let safe=partial.automaticPlan(existing:[removed])
+precondition(safe.conflicts==1 && safe.inserted==1 && safe.rowsForSave().map(\.appId)==["safe"])
+precondition(safe.confirmedIDs==["safe"] && partial.profile.issue != nil)
 var catalogueProfile=BrowserProfile(site:.epic,alias:"Epic Sample",id:UUID())
 let matched=Candidate(title:"Example",appId:"epic-original",cover:"",steamMetadataID:11)
 let extensionItem=Candidate(title:"Expansion",appId:"epic-expansion",cover:"",productKind:"dlc")

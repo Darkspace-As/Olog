@@ -35,6 +35,12 @@ async function main(){
   await assert.rejects(read('GOG',gog,replies(pages)),/incomplete|overlap/)
  }
  await assert.rejects(read('GOG',gog,replies([page([1])])),/./)
+ const detailed=JSON.parse(await read('GOG',gog,replies([{totalPages:1,totalProducts:2,page:1,products:[
+  {...game(4),playtimeMinutes:65},{...game(5),productType:'DLC',playtime:100}]}])))
+ assert.equal(detailed[0].minutes,65)
+ assert.equal(detailed[1].productKind,'dlc')
+ assert.equal(detailed[1].minutes,undefined)
+ await assert.rejects(read('GOG',gog,replies([{...page([1]),page:2}])),/unexpected page/)
  const loaded=await read('GOG',gog,replies([page([1]),page([2])]))
  assert.equal(JSON.parse(loaded).length,2)
  await assert.rejects(read('Epic',epic,replies([{orders:[],hasMore:true}])),/pagination/)
@@ -61,4 +67,44 @@ main().catch(error=>{console.error(error);process.exitCode=1})
  await assert.rejects(readPage('PSN',url,assert.fail,doc(1,'https://other.invalid/sample?page=2'),parser),/pagination/)
  await assert.rejects(readPage('PSN',url,assert.fail,doc(1,'/different?page=2'),parser),/pagination/)
  console.log('Explicit PSN pagination and same-player route checks passed')
+})().catch(e=>{console.error(e);process.exitCode=1})
+
+// Small phone viewport, a long recycled list, a user who started halfway
+// down, an interrupted read and a second read in the same isolated world.
+;(async()=>{
+ const parse=new AsyncFunction('platform','location','fetch','document','globalThis','setTimeout','Date',fs.readFileSync('ios/AccountRead.js','utf8'))
+ const scope={},time={now:()=>now}
+ let now=0,y=340*80
+ const scroll={clientHeight:400,scrollHeight:340*400,get scrollTop(){return y},set scrollTop(x){y=Math.min(x,340*399)}}
+ const doc={body:{innerText:'全部游戏：1,200'},scrollingElement:scroll,querySelectorAll:q=>{
+   if(q!=='a[href]')return []
+   const i=3*Math.round(y/340)
+   return [1,2,3].map(n=>link(n+i,'Title '+(n+i),'5 hrs'))
+ }}
+ const scan=ms=>parse('Steam',steam,assert.fail,doc,scope,fn=>{now+=ms;fn()},time).then(JSON.parse)
+ const partial=await scan(420)
+ assert.ok(partial.length>450&&partial.length<1200)
+ assert.equal(scope.playlogReadState.expected,1200)
+ assert.ok(scope.playlogSteamCheckpoint)
+ const full=await scan(300)
+ assert.equal(full.length,1200)
+ assert.equal(new Set(full.map(g=>g.appId)).size,1200)
+ assert.equal(full.find(g=>g.appId==='1').minutes,300)
+ assert.equal(scope.playlogSteamCheckpoint,undefined)
+ assert.equal(y,340*80)
+ await scan(500)
+ doc.body.innerText='All Games (3)'
+ assert.equal((await scan(100)).length,3)
+ const payload={rgGames:[{nAppID:20,strName:'Test',nPlaytimeForever:75,achievements_unlocked:1,achievements_total:3}]}
+ const dataPage={querySelectorAll:q=>q.startsWith('[data-profile-games]')?[{getAttribute:()=>JSON.stringify(payload)}]:[]}
+ const [g]=JSON.parse(await read('Steam',steam,assert.fail,dataPage))
+ assert.deepEqual([g.appId,g.minutes,g.earned,g.total],['20',75,1,3])
+ let page=0
+ const epicRows=await read('Epic',epic,async path=>{
+  if(page)assert.ok(path.includes('nextPageToken=second'))
+  const id=++page
+  return {ok:true,json:async()=>({data:{orders:[{items:[{title:'Item '+id,offerId:String(id)}]}],pagination:{nextPageToken:id===1?'second':null}}})}
+ })
+ assert.equal(JSON.parse(epicRows).length,2)
+ console.log('PASS: 1,200 Steam entries, continuation and invalidation, hydration, nested Epic paging')
 })().catch(e=>{console.error(e);process.exitCode=1})

@@ -15,6 +15,15 @@ struct Candidate: Codable, Identifiable, Equatable {
     // Shared catalogue metadata is not ownership or platform identity.
     var steamMetadataID: Int?
     var steamMetadataTitle: String?
+    // Retain provider art independently so a missing Steam image can fall back.
+    var steamArtwork: String?
+    var validatedSteamArtwork:String? {
+        guard canMatchBaseGame,let id=steamMetadataID,let image=steamArtwork,image.count<=2000,
+              let url=URL(string:image),url.scheme=="https",url.user==nil,url.password==nil,
+              url.port==nil,url.host?.hasSuffix(".steamstatic.com")==true,
+              url.path.contains("/apps/\(id)/") else {return nil}
+        return image
+    }
     var displayTitle:String {canMatchBaseGame ? steamMetadataTitle ?? title:title}
     var canMatchBaseGame:Bool {productKind != "dlc" && productKind != "other"}
     static func steamProduct(_ raw:String) -> Int? {
@@ -209,6 +218,7 @@ struct BrowserProfile: Codable, Identifiable {
                 game.productKind=game.productKind ?? old.productKind
                 if game.title==old.title && game.canMatchBaseGame {
                     game.steamMetadataID=old.steamMetadataID;game.steamMetadataTitle=old.steamMetadataTitle
+                    game.steamArtwork=old.validatedSteamArtwork
                 }
                 game.epicStoreURL=game.epicStoreURL ?? old.epicStoreURL
                 game.minutes=game.minutes ?? old.minutes
@@ -272,6 +282,10 @@ struct BrowserProfile: Codable, Identifiable {
             next[index].steamMetadataID=steamID
             if let steamTitle {
                 next[index].steamMetadataTitle=steamTitle.trimmingCharacters(in:.whitespacesAndNewlines)
+            }
+            if let artwork {
+                next[index].steamArtwork=artwork
+                next[index].steamArtwork=next[index].validatedSteamArtwork
             }
             if next[index].cover.isEmpty {
                 if let artwork,let url=URL(string:artwork),url.scheme=="https",
@@ -583,12 +597,16 @@ struct CatalogueVersionIndex:Equatable {
     private var matches=[Key:Int]()
     private var names=[Key:String]()
     private var epicURLs=[Key:URL]()
+    private var artwork=[Key:String]()
+    private var customArt=Set<Key>()
     init(_ profiles:[BrowserProfile]) {
         for profile in profiles {
             for game in profile.library {
                 let key=Key(platform:profile.site.rawValue,account:profile.alias,product:game.id)
                 if profile.site == .epic,let id=game.catalogueID(for:profile.site) {
                     matches[key]=id
+                    if profile.chosenCovers?.contains(game.id)==true { customArt.insert(key) }
+                    else { artwork[key]=game.validatedSteamArtwork }
                     if let title=game.steamMetadataTitle {names[key]=title}
                 }
                 if profile.site == .epic,let value=game.epicStoreURL,let url=Candidate.epicProductURL(value) {epicURLs[key]=url}
@@ -602,6 +620,12 @@ struct CatalogueVersionIndex:Equatable {
     func epicURL(_ row:Session)->URL? {
         guard row.platform=="Epic",let product=row.appId else {return nil}
         return epicURLs[Key(platform:row.platform,account:row.account ?? "",product:product)]
+    }
+    func steamArt(_ row:Session)->(Int,String?)? {
+        guard let product=row.appId,let id=steamID(row) else {return nil}
+        let key=Key(platform:row.platform,account:row.account ?? "",product:product)
+        guard !customArt.contains(key) else {return nil}
+        return (id,artwork[key])
     }
     func steamID(_ row:Session)->Int? {
         guard let product=row.appId else {return nil}
