@@ -305,7 +305,7 @@ private extension CloudConsent {
             }
             if busy { ProgressView("正在核对") }
             if !manager.available(lane) {
-                Text("请先在切换器中打开并启用该应用，解除自动检查暂停并解锁设备。")
+                Text("请先在 OneLog 首页启用该应用并恢复自动检查，然后解锁设备。")
             }
             if let message { Text(message).foregroundStyle(.secondary).accessibilityIdentifier("shell.cloud.message") }
             Section {

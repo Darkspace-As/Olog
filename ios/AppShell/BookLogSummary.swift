@@ -11,7 +11,7 @@ enum BookLogSummary {
                          now: Date = Date(), zone: TimeZone = .current) -> String {
         // A missing or corrupt preference must not silently re-enable the shortcut.
         // Unlike UI recovery, returning a private aggregate requires an intact v1 selection.
-        guard let state = ShellPreferences.validated(preferences), state.enabled(.books) else { return "请先在应用切换器中启用 BookLog。" }
+        guard let state = ShellPreferences.validated(preferences), state.enabled(.books) else { return "请先在 OneLog 首页的“管理应用”中启用 BookLog。" }
         switch channel.status(now: now, zone: zone) {
         case .available(let summary): return summary.shortcutText
         case .disabled: return "请先在 BookLog 的阅读偏好中授权今日阅读摘要。"

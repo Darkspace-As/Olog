@@ -47,6 +47,42 @@ class SourceLayoutTests(unittest.TestCase):
         self.assertNotIn('Fixtures', project)
         self.assertNotIn('Modules/', re.search(r'^    sources: \[(.*)\]$',project,re.M).group(1))
 
+    def test_onelog_quick_switch_and_home_are_separate(self):
+        shell = (ROOT / "ios/AppShell/MultiAppShell.swift").read_text(encoding="utf8")
+        popup = shell.split("struct ShellSwitcher:", 1)[1].split("struct MultiAppShell", 1)[0]
+        home = shell.split("struct OneLogHome:", 1)[1].split("struct AppManagement:", 1)[0]
+        self.assertIn(".popover(isPresented:", popup)
+        self.assertIn(".presentationCompactAdaptation(.popover)", popup)
+        self.assertIn(".ultraThinMaterial", popup)
+        self.assertIn("preferences.visibleModules", popup)
+        self.assertIn("preferences.visibleModules", home)
+        for key in ("shell.manage", "shell.backup", "shell.cloud", "shell.checks"):
+            self.assertNotIn(key, popup)
+            self.assertIn(key, home)
+        self.assertNotIn(".sheet(", shell)
+        self.assertIn("latest.enabled(id)", shell)
+        self.assertIn("latest.applying(", shell)
+        self.assertIn("visible && automatic.value.permits(", shell)
+        self.assertIn("visible && automatic.value.permitsBrowserSession(", shell)
+
+    def test_onelog_balanced_home_actions(self):
+        cases = [
+            ("App/PlayLog.swift", "private var todayTab:", "private var discoverTab:",
+             ["GameSwitcherButton()", "today.edit"], ["today.record"]),
+            ("Modules/BookLog/Sources/BookLogUI/BookLogRoot.swift", '.navigationTitle("阅读")',
+             "private func homeSection", ["BookAppButton("], ["导入备份"]),
+            ("Modules/FilmLog/Sources/FilmLogUI/LibraryRoot.swift", "private var libraryPage:",
+             "private func entryGrid", ["if let switcher", "片库筛选与排序"], ["搜索影视并加入", "film.library.options"]),
+        ]
+        for path, start, end, left, right in cases:
+            with self.subTest(path=path):
+                page = (ROOT / "ios" / path).read_text(encoding="utf8").split(start, 1)[1].split(end, 1)[0]
+                toolbar = page.split(".topBarLeading", 1)[1]
+                leading, trailing = toolbar.split(".topBarTrailing", 1)
+                for group, names in [(leading, left), (trailing, right)]:
+                    positions = [group.index(name) for name in names]
+                    self.assertEqual(positions, sorted(positions))
+
     def test_host_passes_foreground_permission_to_each_independent_root(self):
         ios=ROOT/'ios'
         host=(ios/'AppShell/PlayLogHost.swift').read_text(encoding="utf8")

@@ -229,20 +229,41 @@ final class NavigationUITests: XCTestCase {
 
     // Check the navigation bar itself. A switcher in scrolling content or
     // Settings must not satisfy the home-screen placement contract.
-    @MainActor private func expectHomeToolbar(_ app: XCUIApplication, switcher: String, actions: [String]) {
+    @MainActor private func expectHomeToolbar(_ app: XCUIApplication, switcher: String, leading: [String] = [], trailing: [String]) {
         let bars = app.navigationBars
         let button = bars.buttons[switcher].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 12), switcher)
         XCTAssertTrue(button.isHittable, switcher)
         let center = app.frame.midX
         XCTAssertLessThan(button.frame.midX, center, switcher)
-        var previous = center
-        for id in actions {
+        var previous = button.frame.midX
+        for id in leading {
+            let action = bars.buttons[id].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 8), id)
+            XCTAssertGreaterThan(action.frame.midX, previous, id)
+            XCTAssertLessThan(action.frame.midX, center, id)
+            previous = action.frame.midX
+        }
+        previous = center
+        for id in trailing {
             let action = bars.buttons[id].firstMatch
             XCTAssertTrue(action.waitForExistence(timeout: 8), id)
             XCTAssertGreaterThan(action.frame.midX, previous, id)
             previous = action.frame.midX
         }
+    }
+
+    @MainActor private func openHome(_ app: XCUIApplication) {
+        tap(app, "shell.switch.games")
+        let home = app.buttons["shell.open.home"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertLessThan(home.frame.midY, app.frame.midY)
+        for item in ["shell.manage", "shell.backup", "shell.cloud", "shell.checks"] {
+            XCTAssertFalse(app.buttons[item].exists, item)
+        }
+        home.tap()
+        XCTAssertTrue(app.navigationBars["OneLog"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["shell.home.games"].waitForExistence(timeout: 10))
     }
 
     @MainActor func testModuleSwitchRestoresNavigationAndLastApplication() {
@@ -254,14 +275,14 @@ final class NavigationUITests: XCTestCase {
         tap(app, "shell.open.books")
         XCTAssertTrue(app.tabBars.buttons["书架"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.buttons["游戏库"].exists)
-        expectHomeToolbar(app, switcher: "shell.switch.books", actions: ["导入备份"])
+        expectHomeToolbar(app, switcher: "shell.switch.books", trailing: ["导入备份"])
         evidence(app, "shell-books")
         tap(app, "shell.switch.books")
         tap(app, "shell.open.film")
         XCTAssertTrue(app.tabBars.buttons["片库"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.buttons["书架"].exists)
         expectHomeToolbar(app, switcher: "shell.switch.film",
-                          actions: ["片库筛选与排序", "搜索影视并加入", "film.library.options"])
+                          leading: ["片库筛选与排序"], trailing: ["搜索影视并加入", "film.library.options"])
         evidence(app, "shell-film")
         tap(app, "shell.switch.film")
         tap(app, "shell.open.games")
@@ -275,27 +296,31 @@ final class NavigationUITests: XCTestCase {
         tap(app, "shell.switch.books")
         tap(app, "shell.open.games")
         expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        openHome(app)
         tap(app, "shell.manage")
         let film = app.switches["shell.enable.film"].firstMatch
         XCTAssertTrue(film.waitForExistence(timeout: 10))
         tapNativeSwitch(film, hasReorderHandle: true)
         tap(app, "shell.apply")
-        expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        XCTAssertTrue(app.buttons["shell.home.books"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["shell.home.film"].exists)
+        tap(app, "shell.switch.home")
         XCTAssertTrue(app.buttons["shell.open.books"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["shell.open.film"].exists)
+        tap(app, "shell.open.home")
         tap(app, "shell.manage")
         XCTAssertTrue(film.waitForExistence(timeout: 10))
         tapNativeSwitch(film, hasReorderHandle: true)
         tap(app, "shell.apply")
+        XCTAssertTrue(app.buttons["shell.home.film"].waitForExistence(timeout: 10))
+        tap(app, "shell.home.games")
         expectRoot(app, "今天")
     }
 
     @MainActor func testBackupCenterAndIndependentRoots() {
         let app = launch()
         expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        openHome(app)
         tap(app, "shell.backup")
         XCTAssertTrue(app.navigationBars["备份与恢复"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["shell.backup.add"].waitForExistence(timeout: 10))
@@ -389,7 +414,7 @@ final class NavigationUITests: XCTestCase {
     @MainActor func testCloudSetupRequiresExplicitPairedAuthorization() {
         let app = launch()
         expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        openHome(app)
         tap(app, "shell.cloud")
         XCTAssertTrue(app.navigationBars["加密云同步"].waitForExistence(timeout: 10))
         for (id, name) in [("games", "PlayLog"), ("books", "BookLog"), ("film", "FilmLog")] {
@@ -409,14 +434,14 @@ final class NavigationUITests: XCTestCase {
             back(app)
         }
         back(app)
-        tap(app, "shell.done")
+        tap(app, "shell.home.games")
         expectRoot(app, "今天")
     }
 
     @MainActor func testPauseChecksAndPreserveIndividualChoices() {
         let app = launch()
         expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        openHome(app)
         tap(app, "shell.checks")
         let books = app.switches["shell.checks.books"].firstMatch
         let games = app.switches["shell.checks.games"].firstMatch
@@ -443,14 +468,14 @@ final class NavigationUITests: XCTestCase {
         tap(app, "恢复")
         XCTAssertEqual(books.value as? String, original)
         back(app)
-        tap(app, "shell.done")
+        tap(app, "shell.home.games")
         expectRoot(app, "今天")
     }
 
     @MainActor func testBackgroundStatusDoesNotGrantPermission() {
         let app = launch()
         expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        openHome(app)
         tap(app, "shell.checks")
         let status = app.descendants(matching: .any).matching(identifier: "shell.background.books").firstMatch
         if !status.waitForExistence(timeout: 3) { app.swipeUp() }
@@ -462,14 +487,14 @@ final class NavigationUITests: XCTestCase {
         XCTAssertFalse(app.switches["shell.background.interval"].exists)
         evidence(app, "shell-background-status")
         back(app)
-        tap(app, "shell.done")
+        tap(app, "shell.home.games")
         expectRoot(app, "今天")
     }
 
     @MainActor func testDiscardModuleManagementDraft() {
         let app = launch()
         expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        openHome(app)
         tap(app, "shell.manage")
         let startup = app.descendants(matching: .any)["shell.startup"].firstMatch
         XCTAssertTrue(startup.waitForExistence(timeout: 10))
@@ -479,15 +504,14 @@ final class NavigationUITests: XCTestCase {
         tapNativeSwitch(film, hasReorderHandle: true)
         XCTAssertEqual(film.value as? String, "0")
         evidence(app, "shell-management-unsaved")
-        app.navigationBars["管理应用"].buttons.element(boundBy: 0).tap()
         tap(app, "shell.cancel")
         let discard = app.buttons["放弃更改"].firstMatch
         if discard.waitForExistence(timeout: 3) { discard.tap() }
         else { tap(app, "shell.discard") }
-        expectRoot(app, "今天")
-        tap(app, "shell.switch.games")
+        XCTAssertTrue(app.buttons["shell.home.film"].waitForExistence(timeout: 10))
+        tap(app, "shell.switch.home")
         XCTAssertTrue(app.buttons["shell.open.film"].waitForExistence(timeout: 10))
-        tap(app, "shell.cancel")
+        tap(app, "shell.open.games")
         expectRoot(app, "今天")
     }
 
@@ -529,7 +553,7 @@ final class NavigationUITests: XCTestCase {
     @MainActor func testTodaySettingsAndRecordingAcrossLaunch() {
         let app=launch()
         expectRoot(app,"今天")
-        expectHomeToolbar(app, switcher: "shell.switch.games", actions: ["today.edit", "today.record"])
+        expectHomeToolbar(app, switcher: "shell.switch.games", leading: ["today.edit"], trailing: ["today.record"])
         tap(app,"today.edit")
         expectPage(app,"首页组件")
         XCTAssertFalse(app.navigationBars.buttons["shell.switch.games"].exists)

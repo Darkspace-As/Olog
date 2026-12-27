@@ -3,24 +3,20 @@ import BookLogUI
 import FilmLogUI
 
 private enum GameSwitcherKey: EnvironmentKey {
-    static let defaultValue: (() -> Void)? = nil
+    static var defaultValue: AnyView? { nil }
 }
 
 extension EnvironmentValues {
-    var gameSwitcher: (() -> Void)? {
+    var gameSwitcher: AnyView? {
         get { self[GameSwitcherKey.self] }
         set { self[GameSwitcherKey.self] = newValue }
     }
 }
 
 struct GameSwitcherButton: View {
-    @Environment(\.gameSwitcher) private var present
+    @Environment(\.gameSwitcher) private var switcher
     var body: some View {
-        if let present {
-            Button(action: present) {
-                Label("切换应用", systemImage: "square.grid.2x2")
-            }.accessibilityIdentifier("shell.switch.games")
-        }
+        if let switcher { switcher }
     }
 }
 
@@ -52,10 +48,10 @@ enum HostFileProtection {
 @MainActor
 struct PlayLogHost: View {
     var body: some View {
-        MultiAppShell(automatic: .shared) { id, permitted, interactive, present in
+        MultiAppShell(automatic: .shared) { id, permitted, interactive, switcher in
             switch id {
             case .games:
-                Home().environment(\.gameSwitcher, present)
+                Home().environment(\.gameSwitcher, switcher)
                     .environment(\.gameAutomaticRefreshAllowed, permitted)
                     .environment(\.gameRelayProtection, HostFileProtection.gameFiles)
                     .task(id: permitted) {
@@ -64,9 +60,9 @@ struct PlayLogHost: View {
             case .books:
                 BookLogRoot(
                     databaseURL: BookWakeBridge.database,
-                    readingDigestChannel: BookLogSummary.channel(in: .applicationSupportDirectory),
-                    presentSwitcher: present
+                    readingDigestChannel: BookLogSummary.channel(in: .applicationSupportDirectory)
                 )
+                .environment(\.bookLogSwitcher, switcher)
                 .environment(\.bookLogAutomaticRefreshAllowed, permitted)
                 .environment(\.bookLogCloudSupported, true)
                 .environment(\.bookLogBackupProtection, HostFileProtection.bookBackup)
@@ -76,7 +72,8 @@ struct PlayLogHost: View {
                 .environment(\.bookLogExchangeProtection, HostFileProtection.bookFiles)
                 .environment(\.bookLogBackgroundRefreshSupported, BookWakeBridge.shared.registered)
             case .film:
-                FilmLogRoot(presentSwitcher: present)
+                FilmLogRoot()
+                    .environment(\.filmLogSwitcher, switcher)
                     .environment(\.filmLogAutomaticRefreshAllowed, permitted)
                     .environment(\.filmLogCloudSupported, true)
                     .environment(\.filmLogBackupProtection, HostFileProtection.filmBackup)
@@ -89,7 +86,7 @@ struct PlayLogHost: View {
                 // Not registered. Keep a recovery path if a future entry has no factory.
                 VStack(spacing: 16) {
                     Label("此应用尚不可用", systemImage: "square.dashed")
-                    Button("切换应用", action: present)
+                    switcher
                 }
             }
         }
