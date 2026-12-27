@@ -130,7 +130,7 @@ private func exchangeMessage(_ error: Error) -> String {
                         Text("先手动发送并接收一次回传，完成两台设备的配对。")
                     } else {
                         cloudStorageSection
-                        Text("从应用切换器进入“加密云同步”。出现冲突时可取回文件，在此核对。手动收发新轮次后需重新授权。")
+                        Text("从 OneLog 首页进入“加密云同步”。出现冲突时可取回文件，在此核对。手动收发新轮次后需重新授权。")
                     }
                 }
                 .accessibilityIdentifier("book.exchange.cloud")
@@ -321,7 +321,7 @@ private func exchangeMessage(_ error: Error) -> String {
             Label(storageWarning == .insufficient ? "空间不足，已暂停自动合并" : "无法确认可用空间，已暂停自动合并",
                   systemImage: "exclamationmark.triangle")
                 .accessibilityIdentifier("book.exchange.cloud.storage")
-            Text("请在系统设置中检查并释放设备储存空间，再从应用切换器重试。所有已存副本仍保留。")
+            Text("请在系统设置中检查并释放设备储存空间，再从 OneLog 首页重试。所有已存副本仍保留。")
                 .foregroundStyle(.secondary)
             Button("重新检查空间") { Task { await refresh() } }
         }
