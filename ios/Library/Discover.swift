@@ -490,7 +490,7 @@ struct SteamDetail: View {
     private var gateway: SteamStore.Gateway? {base.map {SteamStore.Gateway(base:$0,key:key,archive:archive,proof:proof)}}
     private var confirmedDetail: StoreItem? { detailScope == deckScope ? detail : nil }
     private var game:StoreItem {
-        if let confirmedDetail { return confirmedDetail }
+        if let confirmedDetail { return confirmedDetail.activeQuote(at:.now) }
         // The seed may contain a quote from a previous region. Retain its
         // identity/artwork, but never present that quote as the current region.
         var preview = seed
@@ -577,7 +577,7 @@ struct SteamDetail: View {
             var result = try await SteamStore.details(seed.id,region:region,gateway:gateway)
             guard !Task.isCancelled,request.accepts(detailRequest,scope:deckScope) else { return }
             guard result.id==seed.id else {throw SteamStore.Failure.invalid}
-            detail=result;failed=false
+            detail=result.activeQuote(at:.now);failed=false
             if !result.genres.isEmpty { receiveGenres?(result.genres) }
             // Do not borrow a sale window from a different market, currency or edition.
             if result.displayDiscount != nil,result.saleEnd==nil {
@@ -586,7 +586,7 @@ struct SteamDetail: View {
                     result.saleEnd=groups["特惠"]?.compactMap{result.matchingExpiry($0)}.first
                 }
                 guard !Task.isCancelled,request.accepts(detailRequest,scope:deckScope) else {return}
-                detail=result
+                detail=result.activeQuote(at:.now)
             }
         } catch {
             guard !Task.isCancelled,request.accepts(detailRequest,scope:deckScope) else { return }
@@ -1046,7 +1046,7 @@ struct SteamDetail: View {
         VStack(alignment:.leading,spacing:14) {
             contentPanel {
                 NavigationLink {
-                    SteamPublicAchievementsPage(appID:game.id,initial:game.achievementSamples)
+                    SteamPublicAchievementsPage(appID:game.id,initial:game.achievementSamples,gateway:gateway)
                 } label:{
                     VStack(alignment:.leading,spacing:4) {
                         nextLabel(game.achievementTotal.map{"游戏成就 · \($0) 项"} ?? "游戏成就","trophy")

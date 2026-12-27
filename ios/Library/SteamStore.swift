@@ -46,6 +46,12 @@ struct StoreItem: Identifiable {
         if languages.isEmpty {return nil}
         return ["中文","chinese","简体","繁体"].contains {languages.localizedCaseInsensitiveContains($0)}
     }
+    func activeQuote(at date:Date) -> StoreItem {
+        guard displayDiscount != nil,let saleEnd,saleEnd>0,TimeInterval(saleEnd)<=date.timeIntervalSince1970 else {return self}
+        var expired=self
+        expired.price=nil;expired.original=nil;expired.discount=0;expired.amount=nil;expired.saleEnd=nil
+        return expired
+    }
     var featureLabels:[String] {
         [chineseSupport.map{$0 ? "支持中文":"未列中文"} ?? "中文待确认",
          capabilities.contains("多人") ? "支持多人":"多人未标注",
@@ -54,7 +60,8 @@ struct StoreItem: Identifiable {
     func matchingExpiry(_ quote:StoreItem)->Int? {
         guard quote.id==id,amount != nil,amount==quote.amount,currency != nil,currency==quote.currency,
               displayDiscount != nil,displayDiscount==quote.displayDiscount else {return nil}
-        return quote.saleEnd
+        guard let end=quote.saleEnd,end>0,end<253402300800 else {return nil}
+        return end
     }
     /// Show discount only when a current price and a valid provider discount exist.
     var displayDiscount: Int? {
@@ -512,7 +519,8 @@ enum StoreArticle:Equatable {
         }
     }
     static func parse(_ raw:SteamStore.Object) -> [Self] {
-        let html=String(((raw["about_the_game"] ?? raw["detailed_description"]) as? String ?? "").prefix(120000))
+        let about=(raw["about_the_game"] as? String).flatMap(StoreSearch.nonemptyQuery)
+        let html=String((about ?? (raw["detailed_description"] as? String) ?? "").prefix(120000))
         var blocks=[Self]()
         var cursor=html.startIndex
         func paragraph(_ part:Substring) {

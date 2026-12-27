@@ -40,6 +40,8 @@ final class TodayTests:XCTestCase {
         let quote=StoreItem(id:73,name:"One",price:"$5",amount:500,currency:"USD",discount:50,saleEnd:10000)
         var other=quote
         XCTAssertEqual(quote.matchingExpiry(other),10000)
+        XCTAssertEqual(quote.activeQuote(at:Date(timeIntervalSince1970:9999)).displayDiscount,50)
+        XCTAssertNil(quote.activeQuote(at:Date(timeIntervalSince1970:10000)).price)
         other.currency="CAD"
         XCTAssertNil(quote.matchingExpiry(other))
         other=quote;other.amount=550

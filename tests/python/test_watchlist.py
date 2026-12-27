@@ -59,12 +59,16 @@ class WatchTests(unittest.TestCase):
         watchlist.refresh_one(server.DB)
         self.assertIsNone(watchlist.get(server.DB,10,'cn'))
     def test_route_auth_and_validation(self):
-        for path in ('/watch/list','/store/browse'):
+        for path in ('/watch/list','/store/browse','/store/title?id=55','/store/achievements?id=55'):
             with self.assertRaises(HTTPError) as error:self.call(path,auth=False)
             self.assertEqual(error.exception.code,401)
-        for path in ('/store/details?id=abc','/store/browse?region=zz','/store/reviews?id=12&language=bad','/watch/item?id=0&region=cn','/store/browse?q=a&q=b'):
+        for path in ('/store/title?id=-3','/store/achievements?id=0','/store/details?id=abc','/store/browse?region=zz','/store/reviews?id=12&language=bad','/watch/item?id=0&region=cn','/store/browse?q=a&q=b'):
             with self.assertRaises(HTTPError) as error:self.call(path)
             self.assertEqual(error.exception.code,400)
+    def test_public_catalogue_returns_bound_product(self):
+        with patch.object(server.steam_achievements,'public_catalogue',return_value=[dict(name='Sample')]):
+            self.assertEqual(self.call('/store/achievements?id=55'),dict(id=55,entries=[dict(name='Sample')]))
+
     def test_catalog_parser(self):
         raw=dict(steam_appid=10,name='Fixture',type='game',short_description='<b>Hello</b>&amp; World',price_overview=dict(currency='CNY',final=2500,initial=5000,final_formatted='¥25'))
         parsed=catalog.item(raw)

@@ -293,6 +293,7 @@ struct SteamAchievements: View {
 struct SteamPublicAchievementsPage:View {
     let appID:Int
     var initial:[StoreSearch.PublicAchievement]=[]
+    var gateway:SteamStore.Gateway?=nil
     @State private var rows:[StoreSearch.PublicAchievement]=[]
     @State private var loadedApp:Int?
     @State private var query=""
@@ -305,12 +306,32 @@ struct SteamPublicAchievementsPage:View {
     @State private var loading=false
     @State private var failed=false
     @State private var ticket=UUID()
+    private func schema(_ source:SteamStore.Gateway) async throws -> [StoreSearch.PublicAchievement] {
+        let response=try await source.read("store/achievements",["id":String(appID)])
+        guard response["id"] as? Int==appID,let items=response["entries"] as? [SteamStore.Object],
+              !items.isEmpty,items.count<=5000 else {throw SteamStore.Failure.invalid}
+        return items.enumerated().compactMap { index,item in
+            guard let name=item["name"] as? String,!name.isEmpty else {return nil}
+            let rate=(item["percent"] as? Double).flatMap{(0...100).contains($0) ? $0:nil}
+            let icon=StoreArticle.asset(item["icon"] as? String ?? "").flatMap{
+                $0.path.contains("/apps/\(appID)/") ? $0.absoluteString:nil
+            }
+            return StoreSearch.PublicAchievement(id:index,name:name,description:item["description"] as? String ?? "",
+                                                 icon:icon,percent:rate)
+        }
+    }
     @MainActor private func load() async {
         let active=UUID()
         ticket=active;loading=true;failed=false
         if loadedApp != appID {rows=initial;loadedApp=appID;query="";rate = .all}
         defer {if ticket==active {loading=false}}
         do {
+            if let gateway,let result=try? await schema(gateway),!result.isEmpty {
+                guard !Task.isCancelled,ticket==active else {return}
+                rows=result
+                return
+            }
+            try Task.checkCancellation()
             let result=try await StoreSearch.publicAchievements(appID)
             guard !Task.isCancelled,ticket==active else {return}
             rows=result
@@ -335,7 +356,9 @@ struct SteamPublicAchievementsPage:View {
                 }
                 if loading {ProgressView("读取 Steam 成就目录")}
                 if failed || rows.first?.apiOnly==true {
-                    if !rows.isEmpty && failed {Text("仅显示 Steam 商店提供的部分成就").font(.caption)}
+                    if !rows.isEmpty && failed {
+                        Text(rows==initial ? "仅显示 Steam 商店提供的部分成就":"暂时无法刷新，已保留上次读取的成就").font(.caption)
+                    }
                     Button("重新加载完整目录"){Task{await load()}}
                     if let url=URL(string:"https://steamcommunity.com/stats/\(appID)/achievements/") {
                         NavigationLink("Steam 官方成就页面") { DetailBrowser(title:"Steam 成就",url:url) }

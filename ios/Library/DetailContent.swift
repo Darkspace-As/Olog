@@ -56,7 +56,13 @@ struct GameArticle:View {
     }
     private func media(_ url:URL,video:Bool)->some View {
         Color.secondary.opacity(0.06).aspectRatio(16.0/9.0,contentMode:.fit)
-            .overlay {InlineStoreMedia(url:url,movie:video).id(url)}
+            .overlay {
+                if video || ["gif","webp"].contains(url.pathExtension.lowercased()) {
+                    InlineStoreMedia(url:url,movie:video).id(url)
+                } else {
+                    PublicArtwork(url:url,fit:true,resolution:.hero) {Image(systemName:"photo").foregroundStyle(.secondary)}
+                }
+            }
             .clipShape(.rect(cornerRadius:12)).accessibilityLabel(video ? "游戏视频":"游戏介绍图")
     }
 }

@@ -211,7 +211,7 @@ private struct GamePlayerPanel:View {
             }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"全部成就"))
         } else {publicCatalogue}
     }
-    private var publicCatalogue:some View {SteamPublicAchievementsPage(appID:game.id,initial:game.achievementSamples)}
+    private var publicCatalogue:some View {SteamPublicAchievementsPage(appID:game.id,initial:game.achievementSamples,gateway:context.gateway(proof))}
     private var achievements:some View {
         VStack(alignment:.leading,spacing:12) {
             NavigationLink {allAchievements} label:{
@@ -373,10 +373,13 @@ private struct DetailCollectibles:View {
     let profile:BrowserProfile?
     let ownerID:UUID?
     @State private var saved=[String:Int]()
-    private var scopeKey:String? {
+    private let pointsName="Steam 点数余额"
+    private var scopeKey:String? {key(gameID:String(game.id))}
+    private var balanceKey:String? {key(gameID:"balance")}
+    private func key(gameID:String)->String? {
         if context.base != nil && context.archive==nil {return nil}
         let location=context.base.map{Archive.scope($0.absoluteString,context.archive ?? "")} ?? "local"
-        let parts=[location,ownerID?.uuidString ?? account,String(game.id)]
+        let parts=[location,ownerID?.uuidString ?? account,gameID]
         let token=parts.map{"\($0.utf8.count):\($0)"}.joined()
         return "playlog.steam.collections."+SHA256.hash(data:Data(token.utf8)).map{String(format:"%02x",$0)}.joined()
     }
@@ -421,8 +424,11 @@ private struct DetailCollectibles:View {
                     NavigationLink {
                         ManualCollectionCounts(values:saved) { value in
                             saved=value
-                            if value.isEmpty {UserDefaults.standard.removeObject(forKey:scopeKey)}
-                            else {UserDefaults.standard.set(value,forKey:scopeKey)}
+                            var here=value
+                            let balance=here.removeValue(forKey:pointsName)
+                            if let balanceKey {UserDefaults.standard.set(balance,forKey:balanceKey)}
+                            if here.isEmpty {UserDefaults.standard.removeObject(forKey:scopeKey)}
+                            else {UserDefaults.standard.set(here,forKey:scopeKey)}
                         }
                     } label:{Label("补录",systemImage:"pencil").font(.caption.bold()).frame(minHeight:32)}
                         .buttonStyle(.plain)
@@ -460,8 +466,14 @@ private struct DetailCollectibles:View {
                 entry("游戏徽章","medal",URL(string:"https://steamcommunity.com/my/gamecards/\(game.id)/")!)
                 entry("Steam 点数物品","sparkles",URL(string:"https://store.steampowered.com/points/shop/app/\(game.id)")!)
             }
+            HStack {
+                Text(pointsName)
+                Spacer()
+                Text(saved[pointsName].map{"\($0) · 自填"} ?? "—").monospacedDigit()
+            }.font(.caption).foregroundStyle(.secondary)
         }.modifier(PlayLogCard()).task(id:scopeKey) {
             saved=scopeKey.flatMap{UserDefaults.standard.dictionary(forKey:$0) as? [String:Int]} ?? [:]
+            if let balanceKey {saved[pointsName]=UserDefaults.standard.object(forKey:balanceKey) as? Int}
         }
     }
 }
@@ -470,7 +482,7 @@ private struct ManualCollectionCounts:View {
     @State private var draft:[String:String]
     let save:([String:Int])->Void
     @Environment(\.dismiss) private var dismiss
-    private let fields=["DLC","游戏徽章","Steam 点数物品"]
+    private let fields=["DLC","游戏徽章","Steam 点数物品","Steam 点数余额"]
     init(values:[String:Int],save:@escaping ([String:Int])->Void) {
         _draft=State(initialValue:values.mapValues{String($0)})
         self.save=save
@@ -485,12 +497,12 @@ private struct ManualCollectionCounts:View {
                             .multilineTextAlignment(.trailing).keyboardType(.numberPad)
                     }
                 }
-            } footer:{Text("按当前账号和游戏保存在本机。留空清除补录，不更改 Steam 账号。")}
+            } footer:{Text("点数余额按账号保存，其他数量按游戏保存。仅保存在本机，留空可清除。")}
         }.modifier(PlayLogPageChrome(title:"拥有数量"))
             .toolbar {
                 ToolbarItem(placement:.confirmationAction) {
                     Button("保存"){save(draft.compactMapValues{Int($0)});dismiss()}
-                        .disabled(draft.values.contains{!$0.isEmpty && !(0...1_000_000).contains(Int($0) ?? -1)})
+                        .disabled(draft.values.contains{!$0.isEmpty && !(0...1_000_000_000).contains(Int($0) ?? -1)})
                 }
             }
     }
