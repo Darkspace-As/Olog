@@ -1,6 +1,6 @@
-# Olog · 移动端安装与版本选择
+# OneLog · 移动端安装与版本选择
 
-**iPhone / iPad 三应用整合版**　使用 [Build 9 的下载、校验与签名说明](../releases/ios-build9.md)。下方的 Android、旧版游戏端和五件套校验说明对应 2026-12-22 的 Build 7。
+**iPhone / iPad 三应用整合版**　OneLog 名称和[新图标](../branding/README.md)仅在当前源码中。现有安装包仍显示 PlayLog，参阅 [Build 9 的下载、校验与签名说明](../releases/ios-build9.md)。下方的 Android、旧版游戏端和五件套校验说明对应 2026-12-22 的 Build 7。
 
 [Build 7 游戏版下载与校验](../builds/3f7898f/README.md) · [历史预发布 v0.4.0-rc.2](https://github.com/Darkspace-As/Olog/releases/tag/v0.4.0-rc.2) · [同步与备份](MOBILE_SYNC.md) · [账号说明](IOS_ACCOUNTS.md)
 

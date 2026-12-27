@@ -351,3 +351,9 @@ Games 继承 work/ios-recovery。feat/agent-a1 已在 main 历史中。ci/runner
 - [目录与分支归属](../development/REPOSITORY_LAYOUT.md)记录了历史分支与根目录依赖。Windows 0.7.1 和运行器诊断有主线以外的提交，分别保留。
 - [文档中心](../README.md)区分整合版、独立工具和历史资料。[Build 9 说明](../releases/ios-build9.md)替换早期游戏版发布草稿。两份旧首页及其配图、首次接入提示词使用整理前的提交保留。
 - 整理前后各运行一次 `python3 verify_source.py --integration --recorder`。每次通过 145 项 Python 测试、31 个 Node.js 脚本及本机进程、HTTP 队列和恢复检查。另核对文档相对链接、三个 XcodeGen 工程的源路径和主线工作流过滤条件。未执行远端构建、签名、iOS 真机或模拟器测试。
+
+## 2026-12-28 · OneLog 名称与图标
+
+- [名称更新](https://github.com/Darkspace-As/Olog/commit/e1b1ef56a15b90abf717adb010252989cdfbe2b5)调整 iOS 桌面名称、隐私遮罩与组合备份建议文件名。保留应用标识、各模块名称、备份格式和数据路径。
+- [图标更新](https://github.com/Darkspace-As/Olog/commit/f511d17d624045588c532e67a18b9cf17483fbe3)保留六张原图，暂用 01 薄荷书环。应用资源目录仅包含当前选用的图标。默认图标选定后按[图标画廊](../branding/README.md)更新。
+- `python3 -m unittest tests.python.test_source_layout tests.python.test_native_evidence` 通过 11 项检查。未执行原生构建、签名、模拟器测试或发布。Build 9 保持原状。

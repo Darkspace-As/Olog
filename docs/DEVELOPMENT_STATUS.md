@@ -1,5 +1,7 @@
 # 开发状态与成果记录
 
+> **2026-12-28 · OneLog 源码更新**　整合版的桌面名称和[图标](branding/README.md)已更新，尚未构建或发布。下文的原生验收、IPA 和版本号均对应改名前的 Build 9。
+
 **2026-12-26（UTC+8） · 暂时冻结 · iOS 0.4（Build 9）未签名候选**
 
 [项目首页](../README.md) · [恢复路线图](ROADMAP.md) · [文档索引](README.md) · [归属约定](integration/OWNERSHIP.md)

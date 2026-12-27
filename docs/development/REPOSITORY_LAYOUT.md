@@ -1,4 +1,4 @@
-# Olog 仓库导航
+# OneLog 仓库导航
 
 [文档中心](../README.md) · [模块归属](../integration/OWNERSHIP.md) · [Build 9 基线](../DEVELOPMENT_STATUS.md) · [维护计划](../ROADMAP.md)
 
@@ -7,7 +7,7 @@
 | 工作范围 | 分支 | 入口 |
 | --- | --- | --- |
 | 默认首页和整合结果 | `main` | [首页](../../README.md) · [文档](../README.md) |
-| 启动、切换、备份和跨模块协作 | `integration/multi-app` | [工程清单](../../ios/project.yml) · [宿主](../../ios/AppShell) |
+| 启动、切换、备份和跨模块协作 | `integration/multi-app` | [工程清单](../../ios/project.yml) · [宿主](../../ios/AppShell) · [图标](../branding/README.md) |
 | 游戏业务 | `Games`（区分大小写） | [首页](../../ios/App/PlayLog.swift) · [游戏库](../../ios/Library) · [足迹](../../ios/Journal) |
 | 书籍业务 | `feat/book-prototype` | [BookLog](../../ios/Modules/BookLog) · [开发资料](../book) |
 | 影视业务 | `feat/film-prototype` | [FilmLog](../../ios/Modules/FilmLog) · [开发资料](../film) |

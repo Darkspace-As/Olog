@@ -1,4 +1,6 @@
-# Olog 0.4 · iOS Build 9
+# PlayLog 0.4 · iOS Build 9 · 三应用整合版
+
+> 本页记录改名前的安装包，桌面显示 PlayLog。当前源码中的 OneLog 名称和[新图标](../branding/README.md)未包含在该 IPA 中。
 
 [项目首页](../../README.md) · [下载未签名包](https://github.com/Darkspace-As/Olog/actions/runs/51807586036/artifacts/17874215454) · [构建记录](https://github.com/Darkspace-As/Olog/actions/runs/51807586036) · [测试范围](../DEVELOPMENT_STATUS.md)
 
