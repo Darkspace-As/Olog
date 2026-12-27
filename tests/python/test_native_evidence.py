@@ -23,7 +23,7 @@ class NativeEvidenceTests(unittest.TestCase):
                                    "platform": "ios", "size": "1024x1024"}])
         originals = ROOT / "docs/branding/icons"
         self.assertEqual((catalog / images[0]["filename"]).read_bytes(),
-                         (originals / "01-mint-loop.png").read_bytes())
+                         (originals / "04-glass-cards.png").read_bytes())
         icons = sorted(originals.glob("*.png"))
         self.assertEqual([icon.name[:3] for icon in icons], [f"{n:02}-" for n in range(1, 7)])
         for icon in icons:
