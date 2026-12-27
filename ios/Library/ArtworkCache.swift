@@ -119,12 +119,13 @@ enum GameImages {
         // explicit AppID. Non-Steam metadata may intentionally use a matched
         // Steam image; only reject when both identities are explicitly known.
         let supplied=(steam != nil && derived != nil && steam != derived) ? nil:URL(string:address)
+        let nativeEpic = steam != nil && Candidate.epicArtworkURL(address) != nil
         if let id=steam ?? derived,id>0,id<=Int(UInt32.max) {
             let base="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/\(id)/"
             let legacy="https://cdn.akamai.steamstatic.com/steam/apps/\(id)/"
             let preferred=shape == .hero ? "library_hero.jpg" : shape == .poster ? "library_600x900.jpg" : "header.jpg"
             if supplied?.host=="cdn.cloudflare.steamstatic.com" {add(URL(string:base+preferred))}
-            if derived==nil || address.contains(preferred) || (shape == .wide && !address.contains("600x900") && !address.contains("library_hero")) {add(supplied)}
+            if !nativeEpic && (derived==nil || address.contains(preferred) || (shape == .wide && !address.contains("600x900") && !address.contains("library_hero"))) {add(supplied)}
             // Modern Steam artwork often has a versioned hash directory.
             // A sibling asset may be available there even if the bare URL 404s.
             if let supplied,derived==id,supplied.query==nil,
@@ -136,9 +137,10 @@ enum GameImages {
             if shape == .hero, derived == id { add(supplied) }
             add(URL(string:base+preferred))
             add(URL(string:legacy+preferred))
-            add(supplied)
+            if !nativeEpic {add(supplied)}
             add(URL(string:base+"header.jpg"))
             add(URL(string:legacy+"header.jpg"))
+            if nativeEpic {add(supplied)}
         } else {
             add(supplied)
             if let url=supplied,url.host?.hasSuffix(".gog-statics.com")==true,url.pathExtension.isEmpty {add(url.appendingPathExtension("jpg"))}
@@ -192,7 +194,8 @@ struct PublicArtwork<Placeholder:View>: View {
             } else {placeholder()}
         }.task(id:ArtworkRequest(paths:choices,retry:retry,resolution:resolution)) {
             if let loaded,loaded.0 == choices.first,loaded.1==resolution {return}
-            if retry == .distantPast, let loaded,choices.contains(loaded.0),loaded.1==resolution {return}
+            // A previously visible fallback must yield when a catalogue
+            // match adds a better first choice to an existing tile.
             if let loaded, !choices.contains(loaded.0) || loaded.1 != resolution {self.loaded=nil}
             for candidate in choices where PublicArtworkSession.allows(candidate) {
                 guard !Task.isCancelled else {return}

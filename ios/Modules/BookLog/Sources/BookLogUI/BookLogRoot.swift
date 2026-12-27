@@ -135,7 +135,7 @@ public extension EnvironmentValues {
         self.presentSwitcher = presentSwitcher
         _model=StateObject(wrappedValue:BookModel(url:databaseURL,allowExternalConnections:allowExternalConnections,digestChannel:readingDigestChannel,onDigestChange:onReadingDigestChange,session:session,window:generation))
     }
-    var body:some View {
+    private var pages:some View {
         Group {
             if model.visibility == .checking { ProgressView() }
             else if model.visibility == .held { HeldArchivePage(model:model,presentSwitcher:presentSwitcher) }
@@ -149,7 +149,9 @@ public extension EnvironmentValues {
         }
             } // available tab navigation
         }
-        .onAppear {
+    }
+    private var observedPages: some View {
+        pages.onAppear {
             model.setScene(active: scenePhase == .active)
             model.setHostPermission(hostAllowed)
         }
@@ -170,7 +172,9 @@ public extension EnvironmentValues {
         .onReceive(NotificationCenter.default.publisher(for: summaryChanged)) { _ in
             model.readDigestState()
         }
-        .tint(BookPalette.color(palette)).accentColor(BookPalette.color(palette))
+    }
+    private var refreshedPages: some View {
+        observedPages.tint(BookPalette.color(palette)).accentColor(BookPalette.color(palette))
         .environment(\.colorScheme, theme=="dark" ? .dark:theme=="light" ? .light:systemScheme)
         .task(id: scenePhase) {
             guard scenePhase == .active, !Task.isCancelled else { return }
@@ -187,7 +191,9 @@ public extension EnvironmentValues {
             }
         }
         .onChange(of: scenePhase) { _, phase in model.setScene(active: phase == .active) }
-        .fileImporter(isPresented:$importFile,allowedContentTypes:[UTType(filenameExtension:"red") ?? .data,.zip],allowsMultipleSelection:false){result in
+    }
+    var body:some View {
+        refreshedPages.fileImporter(isPresented:$importFile,allowedContentTypes:[UTType(filenameExtension:"red") ?? .data,.zip],allowsMultipleSelection:false){result in
             switch result{case .success(let urls):if let url=urls.first{Task{await model.prepare(url)}};case .failure:Task{await model.fail("IMPORT_READ_FAILED")}}
         }
         .sheet(item: Binding<ReedenImportPlan?>(

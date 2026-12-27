@@ -1,5 +1,7 @@
 # OneLog 文档中心
 
+> **游戏库和账号**　[游戏库](../ios/Library/Library.swift) · [账号读取](../ios/AccountRead.js) · [数据边界](development/AI_HANDOFF.md) · [界面规范](architecture/UI_SPEC.md)
+
 > **2026-12-28 · 游戏详情**　[游戏资料与统计](../ios/Library/Discover.swift) · [个人时间轴](../ios/Library/GameStatistics.swift) · [接手说明](development/AI_HANDOFF.md)。本轮只更新源码。
 
 **发现页**　[界面约定](architecture/UI_SPEC.md) · [入口及数据边界](development/AI_HANDOFF.md) · [待验证项](development/TASK_BOARD.md)

@@ -55,7 +55,10 @@ extension Candidate {
         return GameImages.steamID(source) ?? catalogueID(for:site)
     }
     func artwork(_ site:LibrarySite,_ shape:ArtShape = .wide,resolution:ArtworkResolution?=nil)->GameCover {
-        GameCover(title:displayTitle,source:cover,steam:artworkSteamID(site,source:cover),shape:shape,resolution:resolution)
+        let id=artworkSteamID(site,source:cover)
+        let preferred=site == .epic && GameImages.steamID(cover)==nil ? validatedSteamArtwork:nil
+        return GameCover(title:displayTitle,source:preferred ?? cover,steam:id,shape:shape,
+                         extra:preferred == nil ? nil:URL(string:cover),resolution:resolution)
     }
     var timeLabel:String {
         guard let minutes,minutes>=0 else {return "未提供"}
@@ -338,7 +341,7 @@ struct PlayerBanner:View {
     }
     private func stat(_ value:String,_ caption:String)->some View {
         VStack(alignment:.leading,spacing:4){
-            Text(value).font(.title3.weight(.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
+            Text(value).font(.system(.title2,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(caption).font(.caption2).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -347,7 +350,7 @@ struct PlayerBanner:View {
             HStack(spacing:12) {
                 AccountBadge(profile:profile).background(.white,in:.circle)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(profile.bannerTitle).font(.headline).lineLimit(type.isAccessibilitySize ? nil:2)
+                    Text(profile.bannerTitle).font(.title3.bold()).lineLimit(type.isAccessibilitySize ? nil:2)
                     if profile.bannerTitle != profile.alias {
                         Text(profile.alias).font(.caption.weight(.medium)).opacity(0.82).lineLimit(type.isAccessibilitySize ? nil:2)
                     }
@@ -362,7 +365,7 @@ struct PlayerBanner:View {
                 stat(stats.minutes.map{(Double($0)/60).formatted(.number.precision(.fractionLength(0...1)))} ?? "—",stats.timeKnown < stats.count ? "已知小时":"累计小时")
                 stat(stats.earned.map{String($0)} ?? "—",profile.site == .psn ? "已知奖杯":"已知成就")
             }
-            if stats.count>0 && (stats.timeKnown<stats.count || stats.achievementsKnown<stats.count) {
+            if !compact && stats.count>0 && (stats.timeKnown<stats.count || stats.achievementsKnown<stats.count) {
                 Text("时长覆盖 \(stats.timeKnown)/\(stats.count) · 成就覆盖 \(stats.achievementsKnown)/\(stats.count)")
                     .font(.caption2).opacity(0.84).fixedSize(horizontal:false,vertical:true)
             }
@@ -394,7 +397,7 @@ struct PlayerBanner:View {
          .background {
             ZStack {
                 profile.site.ink
-                if let game=stats.top.first, !game.cover.isEmpty || (profile.site == .steam && Int(game.appId) != nil) {
+                if let game=stats.top.first, !game.cover.isEmpty || game.catalogueID(for:profile.site) != nil {
                     game.artwork(profile.site,.hero)
                 } else {
                     PlatformMark(site:profile.site,size:130).opacity(0.18).offset(x:90)
@@ -414,7 +417,7 @@ struct AccountDeck:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var retryButton:some View {
         Button { retryArt = Date() } label: {
-            Label("重试图片",systemImage:"arrow.clockwise").foregroundStyle(Color.accentColor)
+            Label("重试图片",systemImage:"arrow.clockwise").font(.caption.weight(.medium)).padding(.horizontal,10).padding(.vertical,6).background(.quaternary,in:Capsule())
         }.frame(minHeight:44)
     }
     var body:some View {
@@ -447,18 +450,20 @@ struct AccountDeck:View {
                 })
             }
             if let current, !current.library.isEmpty {
-                let empty = current.library.filter { $0.cover.isEmpty && !(current.site == .steam && (Int($0.appId) ?? 0)>0) }.count
+                let empty = current.library.filter { $0.cover.isEmpty && $0.catalogueID(for:current.site)==nil }.count
+                if empty>0 {
                 ViewThatFits(in:.horizontal) {
                     HStack(spacing:12) {
-                        Text(empty == 0 ? "点卡片查看游戏" : "\(empty) 款缺少封面").fixedSize(horizontal:true,vertical:false)
+                        Text("\(empty) 款缺少封面").fixedSize(horizontal:true,vertical:false)
                         Spacer(minLength:4)
                         retryButton.fixedSize()
                     }
                     VStack(alignment:.leading,spacing:6) {
-                        Text(empty == 0 ? "点卡片查看游戏" : "\(empty) 款缺少封面")
+                        Text("\(empty) 款缺少封面")
                         retryButton
                     }
                 }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
+            }
             }
         }.buttonStyle(.plain).environment(\.artworkRetry,retryArt)
     }
@@ -659,7 +664,47 @@ struct AccountGameTile:View {
     }
 }
 
+/// Keep original-platform actions reachable without a second detour to the store.
 struct PlayerGamePage:View {
+    let profile:BrowserProfile
+    let game:Candidate
+    let local:Bool
+    let update:(Candidate)->Bool
+    @State private var resolved:StoreItem?
+    @State private var readings=[Session]()
+    @State private var loading=true
+
+    private var original:some View {
+        PlayerProductRecord(profile:profile,game:game,local:local,update:update)
+    }
+    var body:some View {
+        Group {
+            if let resolved {
+                SteamDetail(seed:resolved,entries:readings,catalogPlatform:profile.site.rawValue,
+                            sourceAccount:profile,sourceProduct:game)
+                    .toolbar {
+                        ToolbarItem(placement:.topBarTrailing) {
+                            NavigationLink {original} label: {Label("平台档案",systemImage:"person.crop.circle")}
+                        }
+                    }
+            } else if loading {ProgressView("正在打开游戏详情")}
+            else {original}
+        }.task(id:game.id) {
+            defer {loading=false}
+            if local {
+                readings=await Task.detached { (try? LocalJournal.read()) ?? [] }.value
+            }
+            if let id=game.catalogueID(for:profile.site) {
+                resolved=StoreItem(id:id,name:game.displayTitle)
+            } else if profile.site == .epic,game.canMatchBaseGame,
+                      let match=try? await StoreSearch.catalogueMatch(game.title),!Task.isCancelled {
+                resolved=SteamStore.searchItem(match)
+            }
+        }
+    }
+}
+
+private struct PlayerProductRecord:View {
     let profile:BrowserProfile
     let game:Candidate
     let rows:[Session]
@@ -962,5 +1007,40 @@ struct CoverBatch:View {
             }
             .task(id:running){await lookup()}
         }
+    }
+}
+
+struct PlayerShortcut:View {
+    let title,detail,symbol:String
+    let tint:Color
+    @Environment(\.playlogLayout) private var layout
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack {
+                Image(systemName:symbol).font(.body.weight(.semibold)).foregroundStyle(tint)
+                    .frame(width:34,height:34).background(tint.opacity(0.13),in:.rect(cornerRadius:11))
+                Spacer()
+                Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+            }.padding(.bottom,4).accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
+         .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:layout.radius))
+         .contentShape(Rectangle()).accessibilityElement(children:.combine)
+    }
+}
+
+struct PlayerSetting:View {
+    let title,symbol,detail:String
+    @Environment(\.playlogAccent) private var accent
+    var body:some View {
+        HStack(spacing:12) {
+            Image(systemName:symbol).foregroundStyle(accent).frame(width:34,height:34)
+                .background(accent.opacity(0.1),in:.rect(cornerRadius:10)).accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.medium))
+            Spacer(minLength:2)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+            Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+        }.padding(.vertical,10).contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
 }
