@@ -1,4 +1,38 @@
-# 仓库目录整理 · 2026-12-23
+# Olog 仓库导航
+
+[文档中心](../README.md) · [模块归属](../integration/OWNERSHIP.md) · [Build 9 基线](../DEVELOPMENT_STATUS.md) · [维护计划](../ROADMAP.md)
+
+## 当前维护入口
+
+| 工作范围 | 分支 | 入口 |
+| --- | --- | --- |
+| 默认首页和整合结果 | `main` | [首页](../../README.md) · [文档](../README.md) |
+| 启动、切换、备份和跨模块协作 | `integration/multi-app` | [工程清单](../../ios/project.yml) · [宿主](../../ios/AppShell) |
+| 游戏业务 | `Games`（区分大小写） | [首页](../../ios/App/PlayLog.swift) · [游戏库](../../ios/Library) · [足迹](../../ios/Journal) |
+| 书籍业务 | `feat/book-prototype` | [BookLog](../../ios/Modules/BookLog) · [开发资料](../book) |
+| 影视业务 | `feat/film-prototype` | [FilmLog](../../ios/Modules/FilmLog) · [开发资料](../film) |
+| 独立 Windows 采集器 | `feat/agent-windows-ready` | [PR #17](https://github.com/Darkspace-As/Olog/pull/17) · [候选说明](https://github.com/Darkspace-As/Olog/blob/261a3a4e703f1734eb71b50fb0913dfbd7a7301e/agent/README.md) |
+| 独立运行器诊断 | `ci/runner-diagnostic` | [诊断提交](https://github.com/Darkspace-As/Olog/commit/0a130bd813fcf93591bcb76b1b91eb40db4c229c) |
+
+业务分支保存各自的开发历史，完整三应用工程以整合结果为准。开始调整前先检查分支差异。不能用较早的模块分支整树替换主线。
+
+## 根目录依赖
+
+| 文件 | 为什么留在根目录 |
+| --- | --- |
+| `ios-*.swift`、`*-browser.smoke.js` | 原生验证和浏览器测试按文件名调用。[验证脚本](../../verify_source.py)与[工作流](../../.github/workflows)都使用这些路径 |
+| `desktop.pyw`、`tracker*.py`、`steam.py`、`heroic_library.py`、示例 JSON / CSV | 桌面入口和可移植压缩包需要在同一工作目录找到这些文件 |
+| `server.py`、`web_shell.py`、`backup.py`、同步与档案模块 | [容器挂载](../../compose.yaml)和桌面、服务端打包共用部分模块 |
+| `build_release.py`、`verify_*.py`、`RELEASE_*.md` | [构建脚本](../../build_release.py)按固定路径收集输入，根目录发行说明对应历史游戏版 |
+
+## 2026-12-28 整理记录
+
+以 [`297c498b`](https://github.com/Darkspace-As/Olog/commit/297c498bfb3805c7972cbd7b7d1bb1a84b35b82e) 盘点。25 个远端分支中，只有 Windows 候选和运行器诊断各自还有 48、1 个提交未进入当时的主线。其余分支中，上表保留 5 个默认、整合和业务入口。18 个历史分支的提交均已在主线中。旧版验证及发布配置仍引用部分旧分支名，清理引用不会迁移这些工作流到新分支。
+
+两份历史首页、两张早期配图和首次整合提示词可通过[历史快照](../README.md)找回。构建依赖、原生入口、备份路径、测试夹具、工作流、版本号与标签保持原样。生成的 Xcode 工程、设备包和签名材料在仓库外管理。
+
+<details>
+<summary>2026-12-23 至 24 日的目录迁移记录</summary>
 
 ## LAYOUT-01：无干扰第一阶段
 
@@ -57,3 +91,5 @@
 iOS 文件按原文件名移动，`ios/project.yml` 显式更新所有源路径。Swift 契约用 Session、PlayDays、ToolManifest、StoreSearch、AccountLedger 保持原路径，JS 资源、原生项目、资产、测试工程不移动，保证现有工作流的固定输入。Python 服务模块 import 使用 `playlog_core`；Compose 挂载与 portable 打包清单同步更新，根 `server.py`、`desktop.pyw`、`tracker.py`、`backup.py`、共享 schema、校验与构建入口依旧有效。内部 Python import 路径不是公共 API；已有外部脚本若直接 import 内部模块须适配新包路径。保留 Web 资源平面路径及 Agent/Rust、Android 已有工程边界，不为视觉整齐迁移固定契约。
 
 当前状态及恢复门槛见 [封存与交接](FROZEN_STATUS.md)。
+
+</details>

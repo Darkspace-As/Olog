@@ -1,4 +1,6 @@
-# 游迹 · 构建 5 跨设备同步
+# PlayLog · 游戏档案互传与恢复
+
+> 本页保留从 Build 5 开始的游戏端互传记录。三应用整合版请参阅[组合备份](../../README.md#数据与备份)和 [Build 9 的配对步骤](https://github.com/Darkspace-As/Olog/blob/10f6d8266dc03a55c851e128ad501b310aff68b2/README.md#配对后的自动云同步)。
 
 ## Games · 第十一批目录恢复
 

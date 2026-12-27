@@ -1,6 +1,8 @@
-# 游迹 · 测试构建与安装
+# Olog · 移动端安装与版本选择
 
-[当前候选下载与校验](../builds/3f7898f/README.md) · [历史预发布 v0.4.0-rc.2](https://github.com/Darkspace-As/PlayLog/releases/tag/v0.4.0-rc.2) · [同步与备份](MOBILE_SYNC.md) · [账号说明](IOS_ACCOUNTS.md)
+**iPhone / iPad 三应用整合版**　使用 [Build 9 的下载、校验与签名说明](../releases/ios-build9.md)。下方的 Android、旧版游戏端和五件套校验说明对应 2026-12-22 的 Build 7。
+
+[Build 7 游戏版下载与校验](../builds/3f7898f/README.md) · [历史预发布 v0.4.0-rc.2](https://github.com/Darkspace-As/Olog/releases/tag/v0.4.0-rc.2) · [同步与备份](MOBILE_SYNC.md) · [账号说明](IOS_ACCOUNTS.md)
 
 升级前从旧版手动导出一份跨设备文件，到隔离环境核对账号数、场次和个人档案。保留原应用和备份。iPhone 包需要签名，Android 使用临时签名。
 
@@ -8,7 +10,7 @@
 
 ## Android 9 及以上
 
-> 当前候选新增原生游戏库搜索、六平台本机账号和目录写入中断恢复。历史预发布包不含本轮更新，按 BUILD_INFO.txt 中的源代码提交识别候选。
+> Build 7 测试候选新增原生游戏库搜索、六平台本机账号和目录写入中断恢复。历史预发布包不含本轮更新，按 BUILD_INFO.txt 中的源代码提交识别候选。
 
 下载 **PlayLog-Android-preview.apk**，在系统文件管理器中打开并按系统提示安装。建议更新 Android System WebView。首次打开可直接在本机添加游玩记录，无需电脑或 Python。
 
@@ -16,7 +18,7 @@
 
 主界面继续使用内置 WebView，支持本地档案、组件、JSON 小程序和文件导入导出。暂未提供服务器同步、平台登录或电脑进程计时。链接导入需要网络。请先用测试数据验证保存、重启和导出。使用临时测试签名，后续版本可能需要卸载重装，卸载会清空本机数据，务必提前导出并核对备份。
 
-## iPhone · iOS 17 及以上
+## iPhone · 历史游戏版 Build 7
 
 **PlayLog-iOS-unsigned.ipa** 是 SwiftUI 真机架构的未签名包，不能在 iPhone 上点击直接安装。没有 TestFlight 或 App Store 链接。开发者可在 Mac 上解压本版源码，安装 XcodeGen，进入 ios 目录执行以下命令。
 
@@ -44,6 +46,6 @@ CI APK 使用临时签名，不会请求或存储个人密钥。已有安装若�
 
 四项同时配置，缺少任何一项会停止，而非回落为临时签名。密码与密钥不写入 Git。CI 仍验证临时测试包。若使用 Apple 开发团队，保持已有 Team、Bundle ID、签名身份及配置；不要先卸载旧应用。
 
-## 核对下载文件
+## 核对 Build 7 下载文件
 
-如统一汇总作业成功，从 Actions 下载 `PlayLog-validated-preview`；当前 3f7898f 候选请按 [构建记录](../builds/3f7898f/README.md) 下载独立产物并取完整校验文件，或使用交付给用户的已核验总包。解压后先读 BUILD_INFO.txt，确认源代码提交，再执行 `sha256sum --check SHA256SUMS`（macOS 可用 `shasum -a 256 -c SHA256SUMS`）。五个文件全部列入校验。Windows 可使用 `Get-FileHash -Algorithm SHA256` 逐个比较。此验证只证明包内容一致，正式签名和真机恢复仍须另验。
+如统一汇总作业成功，从 Actions 下载 `PlayLog-validated-preview`；历史 3f7898f 候选请按 [构建记录](../builds/3f7898f/README.md) 下载独立产物并取完整校验文件，或使用交付给用户的已核验总包。解压后先读 BUILD_INFO.txt，确认源代码提交，再执行 `sha256sum --check SHA256SUMS`（macOS 可用 `shasum -a 256 -c SHA256SUMS`）。五个文件全部列入校验。Windows 可使用 `Get-FileHash -Algorithm SHA256` 逐个比较。此验证只证明包内容一致，正式签名和真机恢复仍须另验。

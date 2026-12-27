@@ -43,4 +43,4 @@ A8 的 PC vault 暂不包含在既有 MobileTransfer 备份；请保留原始交
 - [PlayLog 任务看板](TASK_BOARD.md) · [iOS V4 计划](../mobile/IOS_REDESIGN_PLAN.md) · [长期规划](FUTURE_PLAN.md)
 - [PlayLog 开发日志](DEVELOPMENT_LOG.md) · [历史交接](AI_HANDOFF.md)
 - [Agent 计划](../../agent/PLAN.md) · [Agent 日志](../../agent/DEVELOPMENT_LOG.md) · [交换合同](../../agent/CONTRACT.md)
-- [历史协作授权](../archive/AGENTS_HISTORY.md) · [封存前 README](../archive/README_BEFORE_FREEZE.md)
+- [历史协作授权](../archive/AGENTS_HISTORY.md) · [封存前 README](https://github.com/Darkspace-As/Olog/blob/297c498bfb3805c7972cbd7b7d1bb1a84b35b82e/docs/archive/README_BEFORE_FREEZE.md)

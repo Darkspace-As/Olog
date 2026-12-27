@@ -26,3 +26,14 @@ recorder.lock
 *.filmlogbackup
 *.filmlog
 *.playlogset
+
+# Generated XcodeGen projects and local build products
+/ios/PlayLog.xcodeproj/
+/ios/Modules/BookLog/DevHost/BookLogDev.xcodeproj/
+DerivedData/
+xcuserdata/
+*.xcarchive/
+*.ipa
+*.dSYM/
+*.mobileprovision
+*.p12

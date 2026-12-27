@@ -343,3 +343,11 @@ Games 继承 work/ios-recovery。feat/agent-a1 已在 main 历史中。ci/runner
 | feat/film-prototype | d5b49783341690e9db1330c37da2c8981b3e651a | Document FilmLog capacity evidence, idle measurements and recovery review |
 
 [回归基线](https://github.com/Darkspace-As/PlayLog/commit/bd964cf0a7f22077940d826bd2c7e88f158f51af)包含全部运行时代码和测试。后续书籍分支合并与总控提交只更新文档。合并完毕的实际 SHA 以 Git 与最终验收报告为准。详见[矩阵](TEST_MATRIX.md)、[交接](HANDOFF.md)和[文件归属](OWNERSHIP.md)。
+
+## 2026-12-28 · 目录与文档核对
+
+整理基准为 `297c498bfb3805c7972cbd7b7d1bb1a84b35b82e`。本次没有合并应用代码。候选源码仍为 `10f6d8266dc03a55c851e128ad501b310aff68b2`，当前首页沿用仓库名称 Olog、原图标与三张 iPhone 模拟器截图。
+
+- [目录与分支归属](../development/REPOSITORY_LAYOUT.md)记录了历史分支与根目录依赖。Windows 0.7.1 和运行器诊断有主线以外的提交，分别保留。
+- [文档中心](../README.md)区分整合版、独立工具和历史资料。[Build 9 说明](../releases/ios-build9.md)替换早期游戏版发布草稿。两份旧首页及其配图、首次接入提示词使用整理前的提交保留。
+- 整理前后各运行一次 `python3 verify_source.py --integration --recorder`。每次通过 145 项 Python 测试、31 个 Node.js 脚本及本机进程、HTTP 队列和恢复检查。另核对文档相对链接、三个 XcodeGen 工程的源路径和主线工作流过滤条件。未执行远端构建、签名、iOS 真机或模拟器测试。

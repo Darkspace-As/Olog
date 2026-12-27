@@ -1,4 +1,8 @@
-# PlayLog 未来开发路线图
+# Olog 开发路线图
+
+> **2026-12-28**　现阶段优先按三应用整合版的真机使用反馈逐项调整。已有安装体验，完整验收范围见[开发状态](DEVELOPMENT_STATUS.md)。先核对反馈对应的版本、页面和操作，再关联下方任务。仓库整理不改变候选版本，Windows Agent 继续独立维护。
+
+## Build 9 封存时的计划
 
 **2026-12-26 · Frozen / Development Paused**　[冻结状态与 SHA](DEVELOPMENT_STATUS.md) · [项目首页](../README.md)
 
