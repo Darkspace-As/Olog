@@ -1,5 +1,13 @@
 # PlayLog 开发日志与执行计划
 
+## 2026-12-28 · OneLog 0.4 Build 10 真机预览
+
+[真机打包任务](https://github.com/Darkspace-As/Olog/actions/runs/52170766085/job/161331973186) 使用提交 [34ae175](https://github.com/Darkspace-As/Olog/commit/34ae17524dc9c7e42503d5848e0264cc1a8b0a24)，与整合提交 43ab2c0 的文件树一致。修复 BookLog 根视图与游戏详情表达式的类型检查超时。另在预览分支为排队拥堵准备了 Intel 构建机与经校验的 XcodeGen 2.46.0。
+
+- 验证通过的未签名 IPA 为 iphoneos arm64，最低 iOS 17，应用名 OneLog，标识符 app.darkspace.playlog。已检查资源、版本、压缩包完整性和读取脚本与源码一致性。
+- 本次交付的 IPA 文件大小为 12,873,577 字节，SHA-256 为 `bc0da4e2d270751ef995f1535e6bf7cb6f2ac5f26e77cc8857a77ee38d31cc02`。本行仅对应上述任务内的 IPA，外层 ZIP 的校验值不同。
+- [独立浏览器测试](https://github.com/Darkspace-As/Olog/actions/runs/52170766060)通过。[模拟器与导航测试](https://github.com/Darkspace-As/Olog/actions/runs/52170766227)独立记录。真机安装与实际账号尚待验证，未签名、未发行。
+
 ## 2026-12-28 · 游戏库、我的与足迹
 
 调整游戏库的封面、筛选、账号选择和数据概览，重排我的与足迹。优先使用已确认的 Steam 图源，保留 Epic 源图作回退。网页读取增加 Steam 小屏长列表续读，兼容嵌套 Epic 订单，核对 GOG 页码并显示可用总数。合成数据测试覆盖 1,200 个 Steam 商品、跨页去重、中断恢复及总数变化。未使用个人账户作测试。
