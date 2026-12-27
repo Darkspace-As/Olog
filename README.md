@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="ios/PlatformMarks.xcassets/AppIcon.appiconset/PlayLog.png" width="84" height="84" alt="Olog 应用图标">
+  <img src="ios/PlatformMarks.xcassets/AppIcon.appiconset/OneLog.png" width="84" height="84" alt="OneLog 薄荷书环图标">
 </p>
-<h1 align="center">Olog</h1>
+<h1 align="center">OneLog</h1>
 <p align="center">
   <strong>上次玩到哪一关，读到哪一页，看到哪一集？</strong><br>
   在 iPhone 和 iPad 上，把游戏、阅读和观影的进度与回忆留在自己手里。
 </p>
 <p align="center">
-  <strong>iOS 17+</strong>　·　SwiftUI　·　本地优先　·　<a href="docs/releases/ios-build9.md">0.4 · Build 9 测试版</a>
+  <strong>iOS 17+</strong>　·　SwiftUI　·　本地优先　·　<a href="docs/releases/ios-build9.md">Build 9 · 旧版安装包</a>
 </p>
 <p align="center">
-  <a href="#三种记录方式">功能</a>　·　<a href="#安装与运行">安装</a>　·　<a href="#数据与备份">备份</a>　·　<a href="#技术栈与源码">源码</a>　·　<a href="docs/README.md">文档</a>
+  <a href="docs/branding/README.md">六款图标</a>　·　<a href="#三种记录方式">功能</a>　·　<a href="#安装与运行">安装</a>　·　<a href="#数据与备份">备份</a>　·　<a href="#技术栈与源码">源码</a>　·　<a href="docs/README.md">文档</a>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 ## 三种记录方式
 
-Olog 把三个应用装在同一个安装包里。游戏有自己的时间线，书籍按版本管理，剧集按季追踪。每个应用都有独立的导航、搜索、主题和本地档案。不登录第三方账号也可以开始记录。
+OneLog 把三个应用装在同一个安装包里。游戏有自己的时间线，书籍按版本管理，剧集按季追踪。每个应用都有独立的导航、搜索、主题和本地档案。不登录第三方账号也可以开始记录。
 
 | 应用 | 先试一条记录 | 以后可以回看什么 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Steam 里显示的 120 小时是平台累计值。今晚单独记录的 45 分�
 
 **iPhone / iPad**　[获取 Build 9 未签名 IPA](https://github.com/Darkspace-As/Olog/actions/runs/51807586036/artifacts/17874215454) · [文件校验与安装说明](docs/releases/ios-build9.md) · [构建记录](https://github.com/Darkspace-As/Olog/actions/runs/51807586036)
 
-这是包含三个应用的测试候选。GitHub Actions 附件有保留期限，下载可能需要登录。IPA 需要有效签名才能安装。历史预发行版 [Build 7](https://github.com/Darkspace-As/Olog/releases/tag/v0.4.0-rc.2) 仅包含游戏端。已有档案请先备份，保留旧安装。
+Build 9 包含三个应用，仍显示 PlayLog 和旧图标。OneLog 名称和新图标仅在当前源码中。GitHub Actions 附件有保留期限，下载可能需要登录。IPA 需要有效签名才能安装。历史预发行版 [Build 7](https://github.com/Darkspace-As/Olog/releases/tag/v0.4.0-rc.2) 仅包含游戏端。已有档案请先备份，保留旧安装。
 
 **在 Mac 上运行**　准备 Xcode、XcodeGen 和 iPhone 模拟器。Build 9 使用 Xcode 26.3、XcodeGen 2.46.0 和 iOS 26 系列模拟器。以下命令打开默认分支的工程。
 

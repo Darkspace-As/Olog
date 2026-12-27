@@ -1,5 +1,7 @@
 """Synthetic logs exercise the checker, never count as simulator evidence."""
+import json
 import plistlib
+import struct
 import tempfile
 from pathlib import Path
 from tests.integration.native_evidence import verify_privacy
@@ -13,6 +15,31 @@ class NativeEvidenceTests(unittest.TestCase):
             methods = discover(ROOT, scheme)
             for target, _ in targets:
                 self.assertTrue(any(case.startswith(target + ".") for case in methods))
+
+    def test_onelog_icon_and_theme_artwork(self):
+        catalog = ROOT / "ios/PlatformMarks.xcassets/AppIcon.appiconset"
+        images = json.loads((catalog / "Contents.json").read_text(encoding="utf8"))["images"]
+        self.assertEqual(images, [{"filename": "OneLog.png", "idiom": "universal",
+                                   "platform": "ios", "size": "1024x1024"}])
+        originals = ROOT / "docs/branding/icons"
+        self.assertEqual((catalog / images[0]["filename"]).read_bytes(),
+                         (originals / "01-mint-loop.png").read_bytes())
+        icons = sorted(originals.glob("*.png"))
+        self.assertEqual([icon.name[:3] for icon in icons], [f"{n:02}-" for n in range(1, 7)])
+        for icon in icons:
+            with self.subTest(icon=icon.name):
+                data = icon.read_bytes()
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                # IHDR: single-size 8-bit RGB artwork without an alpha channel.
+                self.assertEqual(struct.unpack_from(">4sIIBB", data, 12),
+                                 (b"IHDR", 1024, 1024, 8, 2))
+                offset = 8
+                while offset < len(data):
+                    size, kind = struct.unpack_from(">I4s", data, offset)
+                    self.assertNotEqual(kind, b"tRNS")
+                    offset += size + 12
+                self.assertEqual(offset, len(data))
+                self.assertEqual(data[-8:-4], b"IEND")
 
     def test_manifest_is_checked_against_release_identity(self):
         project = (ROOT / "ios/project.yml").read_text(encoding="utf8")
