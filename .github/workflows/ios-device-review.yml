@@ -9,7 +9,7 @@ permissions:
 jobs:
   iphone-preview:
     if: github.ref != 'refs/heads/fix/ios-v4-ui-foundation'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
