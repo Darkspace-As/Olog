@@ -16,6 +16,7 @@ struct CataloguePage<Personal: View>: View {
     let versions: [Session]
     let context: GameContext
     @ViewBuilder let personal: () -> Personal
+    @EnvironmentObject private var journal: PlayerJournalModel
     @Environment(\.playlogProof) private var proof
     @AppStorage("steamRegion") private var region = "cn"
     @State private var item: StoreItem?
@@ -27,7 +28,10 @@ struct CataloguePage<Personal: View>: View {
         Group {
             if let item {
                 SteamDetail(seed: item, entries: context.rows, base: context.base, key: context.key,
-                            catalogPlatform: versions.first?.platform ?? "Steam")
+                            catalogPlatform: versions.first?.platform ?? "Steam",
+                            receiveGenres: { names in
+                                if let row = versions.first { journal.rememberGenres(names, for: row, expected: context.scope) }
+                            })
             } else if loading {
                 ProgressView("正在打开游戏详情")
             } else {
@@ -160,6 +164,8 @@ struct GameRail: View {
                 }.clipShape(.rect(cornerRadius: layout.radius))
                 .frame(width: size.isAccessibilitySize ? 304 : (large ? 278 : 222))
                 .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(game.row.title + "，" + game.subtitle)
         }.buttonStyle(.plain)
     }
 

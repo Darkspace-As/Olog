@@ -199,6 +199,16 @@ struct CachedAchievement: Decodable, Identifiable {
     @Published private(set) var profiles = [PersonalProfile]()
     @Published private(set) var shelves = SmartShelfSnapshot()
     @Published private(set) var metadata = [PersonalIdentity:GameMetadata]()
+    @Published private(set) var catalogueGenres = [PersonalIdentity: [String]]()
+    func rememberGenres(_ names: [String], for row: Session, expected: ActivityScope) {
+        guard expected == ActivityScope(base: base, key: secret, archive: archive), !names.isEmpty else { return }
+        let id = PersonalIdentity(row)
+        guard catalogueGenres[id] != names else { return }
+        catalogueGenres[id] = names
+        if catalogueGenres.count > 500, let other = catalogueGenres.keys.first(where: { $0 != id }) {
+            catalogueGenres[other] = nil
+        }
+    }
     @Published private(set) var error = ""
     @Published private(set) var busy = false
     private var base: URL?
@@ -271,7 +281,7 @@ struct CachedAchievement: Decodable, Identifiable {
         configured = true; generation = UUID(); self.scope = scope
         self.base = base; self.secret = key; self.archive = archive
         busy = false; error = ""
-        metadata=[:]
+        metadata=[:]; catalogueGenres=[:]
         profiles=[];shelves=SmartShelfSnapshot()
         reloadCache()
     }

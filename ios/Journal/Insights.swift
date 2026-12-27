@@ -382,18 +382,18 @@ struct AnnualReportInput:Equatable {
         let streak=days.reduce((current:0,best:0)){acc,day in let current=day.seconds>0 ? acc.current+1:0;return (current,max(acc.best,current))}.best
         let prior = Set(rows.filter { $0.countsAsPlay && $0.start < a }.map { identity.key($0) })
         let first = ranking.filter { !prior.contains($0.id) }.count
-        let abandoned = Set(profiles.filter { $0.status == "放弃" }.map(\.identity))
-        let dropped = ranking.filter { rank in rank.rows.contains { abandoned.contains(PersonalIdentity($0)) } }.count
+        let statuses = YearStatus(plays: rows, catalogue: RecordingChoice.catalog(identityRows),
+                                  profiles: profiles, identity: identity, start: a, end: b)
         return AnnualReportResult(days:days,months:months,ranking:ranking,seconds:days.reduce(0){$0+$1.seconds},
             active:days.filter{$0.seconds>0}.count,sessions:clipped.count,completions:completions,
             streak:streak,longest:clipped.map{$0.end-$0.start}.max() ?? 0,
-            first: first, dropped: dropped, breakdown: ReportBreakdown(clipped, calendar: calendar))
+            first: first, dropped: statuses.dropped.count, finished: statuses.finished.count, breakdown: ReportBreakdown(clipped, calendar: calendar))
     }
 }
 struct AnnualReportResult {
     let days:[PlayDay],months:[Int],ranking:[ReportRanking]
     let seconds:Int,active:Int,sessions:Int,completions:Int,streak:Int,longest:Int
-    let first, dropped: Int
+    let first, dropped, finished: Int
     let breakdown: ReportBreakdown
 }
 
@@ -482,7 +482,7 @@ struct AnnualPlayReport: View {
                 }
             }
             StatGrid(metrics: [("活跃天数", "\(value.active) 天"), ("游戏", "\(value.ranking.count) 款"), ("场次", "\(value.sessions) 场"),
-                               ("首次记录", "\(value.first) 款"), ("老游戏", "\(value.ranking.count - value.first) 款"), ("通关", "\(value.completions) 次"),
+                               ("首次记录", "\(value.first) 款"), ("老游戏", "\(value.ranking.count - value.first) 款"), ("通关", "\(value.finished) 款"),
                                ("最长连续", "\(value.streak) 天"), ("最长单场", shortTime(value.longest)), ("现已弃坑", "\(value.dropped) 款")])
         }.foregroundStyle(layout.heroInk).modifier(PlayLogCard(hero: true))
     }
@@ -504,7 +504,10 @@ struct AnnualPlayReport: View {
     @ViewBuilder private func sections(_ value: AnnualReportResult) -> some View {
         highlights(value).modifier(PlayLogModuleRow())
         if !value.ranking.isEmpty { Section("年度游戏拼图") { wall(value.ranking) } }
-        Section { AchievementPanel(rows: identityRows, scope: scope, year: year) }
+        Section {
+            AchievementPanel(rows: identityRows, scope: scope, year: year)
+            LabeledContent("个人档案通关次数", value: "\(value.completions) 次")
+        }
         Section("年度游戏排行 · \(value.ranking.count) 款") {
             if value.ranking.isEmpty { Text("今年没有游玩记录").foregroundStyle(.secondary) }
             ForEach(value.ranking) { rank in
@@ -533,7 +536,7 @@ struct AnnualPlayReport: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         AnnualCard(year: year, active: value.active, games: value.ranking.count, months: value.months,
-                                   completions: value.completions, streak: value.streak)
+                                   completions: value.finished, streak: value.streak)
                     } label: { Label("预览年度分享卡", systemImage: "square.and.arrow.up") }
                     .accessibilityIdentifier("annual.share")
                 }

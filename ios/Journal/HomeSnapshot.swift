@@ -36,10 +36,10 @@ struct PlayBreakdown: Identifiable {
         return values.enumerated().map { Self(title: String(format: "%02d–%02d", $0.offset * 4, $0.offset * 4 + 4), value: $0.element) }
     }
 
-    static func genres(_ ranking: [ReportRanking], metadata: [PersonalIdentity: GameMetadata]) -> [Self] {
+    static func genres(_ ranking: [ReportRanking], metadata: [PersonalIdentity: GameMetadata], catalogue: [PersonalIdentity: [String]]) -> [Self] {
         var counts = [String: Int]()
         for rank in ranking {
-            let labels = Set(rank.rows.flatMap { metadata[PersonalIdentity($0)]?.genres ?? [] })
+            let labels = Set(rank.rows.flatMap { metadata[PersonalIdentity($0)]?.genres ?? catalogue[PersonalIdentity($0)] ?? [] })
             for label in labels where !label.isEmpty { counts[label, default: 0] += 1 }
         }
         return sorted(counts)
@@ -70,6 +70,43 @@ struct HomePeriod {
             return HomeGame(row: first, subtitle: shortTime(rank.seconds) + " · \(rank.rows.count) 场")
         }
         hours = split ? PlayBreakdown.times(clipped, calendar: calendar) : []
+    }
+}
+
+struct YearStatus {
+    let finished, dropped: [HomeGame]
+
+    init(plays: [Session], catalogue: [RecordingChoice], profiles: [PersonalProfile],
+         identity: GameIdentity, start: Int, end: Int) {
+        let saved = Dictionary(profiles.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
+        var dates = [PersonalIdentity: Int](), latest = [PersonalIdentity: (Int, String)]()
+        var active = Set<PersonalIdentity>()
+        for row in plays where row.countsAsPlay {
+            let key = PersonalIdentity(row)
+            if row.start < end && row.end > start { active.insert(key) }
+            guard let status = row.status, !status.isEmpty else { continue }
+            if row.end > (latest[key]?.0 ?? 0) { latest[key] = (row.end, status) }
+            if status == "通关", row.end >= start, row.end < end { dates[key] = max(dates[key] ?? 0, row.end) }
+        }
+        var cleared = [HomeGame](), quit = [HomeGame]()
+        var completeKeys = Set<String>(), quitKeys = Set<String>()
+        for choice in catalogue {
+            let row = choice.game, key = PersonalIdentity(row), group = identity.key(row)
+            let profile = saved[key]
+            let recorded = profile?.completionDates.last { $0 >= start && $0 < end }
+            let stamp = max(dates[key] ?? 0, recorded ?? 0)
+            if stamp > 0, completeKeys.insert(group).inserted {
+                let date = Date(timeIntervalSince1970: Double(stamp))
+                cleared.append(HomeGame(row: row, subtitle: date.formatted(.dateTime.month().day()) + " · 通关"))
+            }
+            let chosen = profile?.status ?? "未设置"
+            let status = chosen == "未设置" ? (latest[key]?.1 ?? "未设置") : chosen
+            if active.contains(key), status == "放弃", quitKeys.insert(group).inserted {
+                quit.append(HomeGame(row: row, subtitle: row.platform + " · 已弃坑"))
+            }
+        }
+        finished = cleared
+        dropped = quit
     }
 }
 
@@ -136,7 +173,9 @@ struct HomeSnapshot {
         let start = cal.dateInterval(of: .year, for: day)?.start ?? day
         let lower = Int(start.timeIntervalSince1970), upper = Int(end.timeIntervalSince1970)
         let profiles = Dictionary(input.profiles.map { ($0.identity, $0) }, uniquingKeysWith: { a, _ in a })
-        var completed = [HomeGame](), abandoned = [HomeGame](), near = [HomeGame]()
+        let statusFilter = YearStatus(plays: plays, catalogue: catalogue, profiles: input.profiles,
+                                      identity: id, start: lower, end: upper)
+        var near = [HomeGame]()
         var idle = [HomeGame](), shelf = [HomeGame](), collections = [String: [HomeGame]]()
         var seen = Set<String>()
         let last = Dictionary(plays.map { (id.key($0), $0.end) }, uniquingKeysWith: max)
@@ -153,11 +192,6 @@ struct HomeSnapshot {
                 idle.append(HomeGame(row: row, subtitle: "上次游玩 · " + date.formatted(date: .abbreviated, time: .omitted)))
             }
             guard let profile else { continue }
-            if let t = profile.completionDates.last(where: { $0 >= lower && $0 < upper }) {
-                let date = Date(timeIntervalSince1970: Double(t))
-                completed.append(HomeGame(row: row, subtitle: date.formatted(.dateTime.month().day()) + " · 通关"))
-            }
-            if status == "放弃", let t = last[key], t >= lower && t < upper { abandoned.append(game) }
             if profile.collections.contains("即将通关"), status != "通关", status != "放弃" { near.append(game) }
             for tag in profile.collections where tag.hasPrefix("系列·") && tag.count > 3 {
                 collections[String(tag.dropFirst(3)), default: []].append(HomeGame(row: row, subtitle: status))
@@ -175,8 +209,8 @@ struct HomeSnapshot {
         library = shelf
         close = distinct(near)
         dormant = idle
-        finished = distinct(completed)
-        dropped = distinct(abandoned)
+        finished = statusFilter.finished
+        dropped = statusFilter.dropped
         waiting = NextPlay.picks(live, profiles: input.profiles, identity: id).compactMap { pick in
             pick.versions.first.map { HomeGame(row: $0, subtitle: pick.reason) }
         }

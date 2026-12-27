@@ -511,6 +511,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                         .modifier(PlayLogCard(hero: true)).modifier(PlayLogModuleRow())
                 }
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"首页",root:true))
+            .onAppear { if path.wrappedValue.count == 0 { recordingFromHome = false } }
             .onChange(of: path.wrappedValue.count) { _, count in
                 if count == 0 { recordingFromHome = false }
             }

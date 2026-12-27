@@ -572,6 +572,7 @@ struct SteamDetail: View {
     var key = ""
     var shopRegion: String? = nil
     var catalogPlatform:String = "Steam"
+    var receiveGenres: (([String]) -> Void)? = nil
     @AppStorage("steamRegion") private var savedRegion = "cn"
     private var region: String { shopRegion ?? savedRegion }
     @Environment(\.scenePhase) private var scene
@@ -714,6 +715,7 @@ struct SteamDetail: View {
             guard !Task.isCancelled,request.accepts(detailRequest,scope:deckScope) else { return }
             guard result.id==seed.id else {throw SteamStore.Failure.invalid}
             detail=result;failed=false
+            if !result.genres.isEmpty { receiveGenres?(result.genres) }
         } catch {
             guard !Task.isCancelled,request.accepts(detailRequest,scope:deckScope) else { return }
             failed=true

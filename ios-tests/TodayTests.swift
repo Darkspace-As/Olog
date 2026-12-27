@@ -267,6 +267,14 @@ final class TodayTests:XCTestCase {
         let result = AnnualReportInput(rows: [library, play], identityRows: [library, play], links: [],
                                        profiles: [profile], year: 2026, calendar: cal).result()
         XCTAssertEqual(result.first, 0)
+        XCTAssertEqual(result.finished, 1)
+        play.status = "通关"
+        let both = YearStatus(plays: [play], catalogue: RecordingChoice.catalog([library, play]),
+                              profiles: [profile], identity: GameIdentity([library, play]), start: t, end: t + 3600)
+        XCTAssertEqual(both.finished.count, 1)
+        let manual = YearStatus(plays: [play], catalogue: RecordingChoice.catalog([library, play]),
+                                profiles: [], identity: GameIdentity([library, play]), start: t, end: t + 3600)
+        XCTAssertEqual(manual.finished.count, 1)
         XCTAssertEqual(result.breakdown.hours.reduce(0) { $0 + $1.value }, 100)
     }
 

@@ -169,7 +169,7 @@ struct GenreBars: View {
     @EnvironmentObject private var model: PlayerJournalModel
     let ranking: [ReportRanking]
     var body: some View {
-        let values = PlayBreakdown.genres(ranking, metadata: model.metadata)
+        let values = PlayBreakdown.genres(ranking, metadata: model.metadata, catalogue: model.catalogueGenres)
         if values.isEmpty { Text("暂无已获取的类型资料").font(.subheadline).foregroundStyle(.secondary) }
         else {
             PlayBars(values: values, time: false)
@@ -246,9 +246,9 @@ struct AchievementPanel: View {
                 Text("仅统计已同步且有解锁时间的近期 Steam 成就，按账号分别计数。").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .id(scope)
-        .task(id: retry) { await load() }
+        .task(id: Request(scope: scope, attempt: retry)) { await load() }
     }
+    private struct Request: Equatable { let scope: ActivityScope; let attempt: Int }
     @MainActor private func load() async {
         failed = false
         guard scope.base != nil else { return }

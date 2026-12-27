@@ -31,7 +31,7 @@ enum TodayModule: String, CaseIterable, Identifiable, Codable {
         case .releases: return ("新游上架", "sparkles", .tools)
         case .series: return ("系列进度", "books.vertical.fill", .achievements)
         case .streak: return ("连续天数", "flame.fill", .data)
-        case .hours: return ("游玩时段", "clock.badge.fill", .data)
+        case .hours: return ("游玩时段", "clock.fill", .data)
         case .monthly: return ("本月小结", "calendar.circle.fill", .review)
         case .genres: return ("类型分布", "chart.pie.fill", .data)
         case .milestones: return ("游玩里程碑", "medal.fill", .achievements)

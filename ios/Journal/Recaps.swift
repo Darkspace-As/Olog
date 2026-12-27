@@ -115,7 +115,7 @@ struct MonthlyRecapPage: View {
             Text("PLAYLOG  /  "+String(year)).font(.title3.bold()).foregroundStyle(.mint)
             Text(shortTime(months.reduce(0,+))).font(.system(size:44,weight:.bold)).lineLimit(1).minimumScaleFactor(0.55)
             Text("\(active) 天活跃  ·  \(games) 款游戏")
-            Text("通关 \(completions) 次  ·  最长连续 \(streak) 天").font(.subheadline)
+            Text("通关 \(completions) 款  ·  最长连续 \(streak) 天").font(.subheadline)
             HStack(alignment:.bottom,spacing:5) {
                 ForEach(0..<12,id:\.self) { i in
                     VStack {
