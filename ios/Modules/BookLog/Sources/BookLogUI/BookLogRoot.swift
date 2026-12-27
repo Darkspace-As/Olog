@@ -1033,6 +1033,7 @@ private struct ReadingHome:View {
             }
         }.padding(Design.spacing) }
         .background(Color(uiColor: .systemGroupedBackground)).navigationTitle("阅读")
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: model.generation) {
             do {
                 let active = try await model.activeReadings(limit: 3)
@@ -1045,10 +1046,14 @@ private struct ReadingHome:View {
             do { let books = try await model.continuingBooks(); try Task.checkCancellation(); continuing = books }
             catch { if !Task.isCancelled { continuing = [] } }
         }
-        .toolbar { ToolbarItem(placement: .topBarLeading) { BookAppButton(action: presentSwitcher) }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { BookAppButton(action: presentSwitcher) }
             ToolbarItem(placement: .topBarTrailing) {
-            Button(action: importFile) { Image(systemName: "square.and.arrow.down") }.accessibilityLabel("导入备份").disabled(model.busy)
-        } }
+                Button(action: importFile) { Image(systemName: "square.and.arrow.down") }
+                    .accessibilityLabel("导入备份")
+                    .disabled(model.busy)
+            }
+        }
     }
     @ViewBuilder private func homeSection(_ section: ReadingHomeSection) -> some View {
         switch section {

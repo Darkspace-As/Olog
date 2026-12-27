@@ -554,15 +554,16 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"今天",root:true))
             .toolbar {
                 ToolbarItem(placement:.topBarLeading) { GameSwitcherButton() }
-                ToolbarItem(placement:.topBarLeading) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     if let toolScope {
-                        PlayLogRootLink {TodaySettings(scope:toolScope).id(toolScope)} label: {
-                            Label("首页组件",systemImage:"slider.horizontal.3")
-                        }.accessibilityIdentifier("today.edit")
+                        PlayLogRootLink { TodaySettings(scope: toolScope).id(toolScope) } label: {
+                            Label("首页组件", systemImage: "slider.horizontal.3")
+                        }
+                        .accessibilityIdentifier("today.edit")
                     }
-                }
-                ToolbarItem(placement:.topBarTrailing) {
-                    Button { createEntry() } label: { Label("记录游玩",systemImage:"plus.circle.fill") }
+                    Button { createEntry() } label: {
+                        Label("记录游玩", systemImage: "plus.circle.fill")
+                    }
                     .accessibilityIdentifier("today.record")
                     .disabled(busy && !connected)
                 }

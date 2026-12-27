@@ -361,3 +361,9 @@ Games 继承 work/ios-recovery。feat/agent-a1 已在 main 历史中。ci/runner
 ## 2026-12-28 · 确定 OneLog 默认图标
 
 按所有者选择，将 [04 叠光](../branding/icons/04-glass-cards.png) 原图用于 iOS AppIcon 和仓库首页，更新图标检查与[画廊](../branding/README.md)。其余五款留在文档目录。本轮未更改页面、构建或发布。
+
+## 2026-12-28 · 首页切换入口
+
+- 三个首页统一使用左侧四格切换按钮和居中标题。PlayLog 将「首页组件」移到「记录游玩」左边。BookLog 保留右侧「导入备份」。FilmLog 把切换按钮从「我的片库」内容行移入导航栏，独立开发版继续显示 FilmLog 标题。
+- [导航测试](../../ios-ui-tests/NavigationUITests.swift)检查切换按钮属于导航栏、操作按钮从左到右的顺序，以及进入「首页组件」后让出返回位置。设置中的切换路径和各模块栈恢复测试继续保留。
+- 仅执行源码与文档检查。没有运行 Xcode、模拟器或设备测试，没有构建、签名或发行。用户截图未写入仓库。
