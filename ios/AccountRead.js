@@ -150,7 +150,7 @@ if(consolePage){
    }catch{}
   }
  }
- const totalLabel=/(?:总游玩时间|总游戏时间|总时长|總遊玩時間|總遊戲時間|累计游玩时间|累計遊玩時間|遊玩總時間|total playtime|total time played|hours played|playtime total)\s*[:：]?\s*([^\n]+)/i
+ const totalLabel=/(?:总计游戏时间|总计已玩|总游戏时数|總遊戲時數|总游玩时间|总游戏时间|总时长|總遊玩時間|總遊戲時間|累计游玩时间|累計遊玩時間|遊玩總時間|total playtime|total time played|hours played|playtime total)\s*[:：]?\s*([^\n]+)/i
  const scoreLabel=/(?:成就|achievements?)\s*[:：]?\s*(\d{1,5})\s*\/\s*(\d{1,5})/i
  function plausibleTitle(value){
   const title=(value||'').trim()
@@ -169,7 +169,7 @@ if(consolePage){
    const owner=card.getAttribute?.('data-appid')
    if((owner&&owner!==id)||ids.size!==1||!ids.has(id))break
    const body=card.innerText||card.textContent||''
-   if((totalLabel.test(body)||scoreLabel.test(body))&&body.length<=1200)return card
+   if((totalLabel.test(body)||scoreLabel.test(body)||/(?:hrs?|hours?)\s+on record/i.test(body))&&body.length<=1200)return card
   }
  }
  function capture(id,card,link,image,inferred=false){
@@ -185,7 +185,7 @@ if(consolePage){
   const name=title||plausibleTitle(fallback)
   if(!name||name.length>300)return
   const totalTime=body.match(totalLabel)
-  const duration=minutes(card?.querySelector(timeSelector)?.textContent)??minutes(totalTime?.[1])
+  const duration=minutes(totalTime?.[1])??minutes(card?.querySelector?.(timeSelector)?.textContent)??minutes(body.match(/([\d.,]+\s*(?:hrs?|hours?))\s+on record/i)?.[1])
   const score=body.match(scoreLabel)
   const earned=score&&+score[1]<=+score[2]?+score[1]:undefined
   const total=earned!=null?+score[2]:undefined
@@ -200,7 +200,35 @@ if(consolePage){
  }
  // Older community library pages include an explicit rgGames JSON array.
  // Read only inline, bounded JSON; never evaluate page script or export it.
+ function acceptRows(rows){
+    if(!Array.isArray(rows)||!rows.length||rows.length>10000)return false
+    const validated=new Map()
+    for(const row of rows){
+     const id=String(row?.appid??row?.nAppID??'')
+     const name=typeof (row?.name??row?.strName)==='string'?plausibleTitle(row.name??row.strName):''
+     if(!/^[1-9]\d{0,9}$/.test(id)||Number(id)>4294967295||!name||validated.has(id)){validated.clear();break}
+     // playtime_forever is explicitly minutes; formatted hours require units.
+     const raw=row.playtime_forever??row.nPlaytimeForever
+     const duration=Number.isSafeInteger(raw)&&raw>=0&&raw<=100000000?raw:minutes(typeof row.hours_forever==='string'&&/^[0-9]+(?:\.[0-9]+)?$/.test(row.hours_forever)?row.hours_forever+' hrs':'')
+     const earned=row.achievements_unlocked,total=row.achievements_total
+     const hasScore=Number.isInteger(earned)&&Number.isInteger(total)&&earned>=0&&earned<=total&&total<=100000
+     validated.set(id,{name,duration,quality:2,...(hasScore?{earned,total}:{})})
+    }
+    if(validated.size===rows.length){
+     for(const [id,row] of validated)if(!cards.has(id))cards.set(id,row)
+     return true
+    }
+ }
  function structured(){
+  // The community page may hydrate from a serialized game list. Accept
+  // only explicitly named game fields, never any generic app recommendations.
+  for(const node of Array.from(document.querySelectorAll('[data-profile-games], #games_list_root[data-games], #gameslist[data-games]')).slice(0,4)){
+   const json=node.getAttribute?.('data-profile-games')||node.getAttribute?.('data-games')
+   if(typeof json!=='string'||json.length>MAX_BYTES)continue
+   let data
+   try{data=JSON.parse(json)}catch{continue}
+   if(acceptRows(Array.isArray(data)?data:data?.rgGames??data?.games))return
+  }
   for(const node of Array.from(document.querySelectorAll('script:not([src])')).slice(0,128)){
    const script=node.textContent
    if(typeof script!=='string'||script.length>MAX_BYTES)continue
@@ -220,21 +248,7 @@ if(consolePage){
     if(end<0)continue
     let rows
     try{rows=JSON.parse(script.slice(start,end))}catch{continue}
-    if(!Array.isArray(rows)||!rows.length||rows.length>10000)continue
-    const validated=new Map()
-    for(const row of rows){
-     const id=String(row?.appid??'')
-     const name=typeof row?.name==='string'?plausibleTitle(row.name):''
-     if(!/^[1-9]\d{0,9}$/.test(id)||Number(id)>4294967295||!name||validated.has(id)){validated.clear();break}
-     // playtime_forever is explicitly minutes; formatted hours require units.
-     const raw=row.playtime_forever
-     const duration=Number.isSafeInteger(raw)&&raw>=0&&raw<=100000000?raw:minutes(typeof row.hours_forever==='string'&&/^[0-9]+(?:\.[0-9]+)?$/.test(row.hours_forever)?row.hours_forever+' hrs':'')
-     validated.set(id,{name,duration,quality:2})
-    }
-    if(validated.size===rows.length){
-     for(const [id,row] of validated)if(!cards.has(id))cards.set(id,row)
-     return
-    }
+    if(acceptRows(rows))return
    }
   }
  }
@@ -274,7 +288,7 @@ if(consolePage){
  // Modern Steam pages virtualize the game list. Collect each visible page,
  // including recycled rows. Stop on observed total, timeout, or no progress.
  const expectedText=document.body?.innerText||''
- const declared=expectedText.match(/(?:所有游戏|全部游戏|所有遊戲|全部遊戲|All Games)\s*[（(]([\d,]+)[）)]/i)
+ const declared=expectedText.normalize('NFKC').match(/(?:所有游戏|全部游戏|所有遊戲|全部遊戲|All Games)\s*(?:[:(]\s*)?(\d[\d,]*)/i)
  const expected=declared?Number(declared[1].replaceAll(',','')):null
  if(Number.isInteger(expected)&&expected>0&&expected<=10000)progress.expected=expected
  let scroll=document.scrollingElement
@@ -287,18 +301,41 @@ if(consolePage){
    }
   }
  }
- if(scroll&&(progress.expected>cards.size || (progress.expected==null&&scroll.scrollHeight>scroll.clientHeight+8))){
+ // This checkpoint lives only in the isolated world of this document.
+ // Never carry game rows across navigation, players, filters or changed totals.
+ const key=location.href||location.pathname
+ const prior=globalThis.playlogSteamCheckpoint
+ delete globalThis.playlogSteamCheckpoint
+ const resume=prior&&prior.key===key&&prior.document===document&&prior.expected===progress.expected&&
+    Date.now()-prior.time<300000&&prior.scroll===scroll&&cards.size<prior.rows.size&&
+    Array.from(cards.keys()).some(id=>prior.rows.has(id))
+ if(resume)for(const [id,row] of prior.rows)if(!cards.has(id))cards.set(id,row)
+ const incomplete=()=>progress.expected==null||cards.size<progress.expected
+ if(scroll&&incomplete()&&(progress.expected||scroll.scrollHeight>scroll.clientHeight+8)){
   const original=scroll.scrollTop
-  let stalled=0,noNew=0
+  let stalled=0,noNew=0,position=0
+  const wait=async ms=>{await new Promise(resolve=>setTimeout(resolve,ms));collect()}
   try{
-   for(let page=2;page<=150&&Date.now()+600<deadline&&(progress.expected==null||cards.size<progress.expected);page++){
-    const before=cards.size,position=scroll.scrollTop
-    scroll.scrollTop=Math.min(scroll.scrollHeight,position+Math.max(250,Math.floor(scroll.clientHeight*0.85)))
-    await new Promise(resolve=>setTimeout(resolve,350))
-    collect();progress.page=page
-    stalled=cards.size===before&&scroll.scrollTop===position?stalled+1:0
+   // Start at the top even if this tab was previously scrolled. Revisit
+   // the last screen on continuation to cover slow, recycled React rows.
+   const start=resume?Math.max(0,prior.position-scroll.clientHeight):0
+   if(original!==start){scroll.scrollTop=start;await wait(160)}
+   for(let page=2;page<=1800&&Date.now()+850<deadline&&incomplete();page++){
+    const before=cards.size,top=scroll.scrollTop,height=scroll.scrollHeight
+    scroll.scrollTop=Math.min(height,top+Math.max(1,Math.floor(scroll.clientHeight*0.85)))
+    await wait(top===scroll.scrollTop?350:85)
+    progress.page=page
+    if(cards.size===before&&cards.size>0&&top!==scroll.scrollTop&&incomplete())await wait(205)
+    position=scroll.scrollTop
+    stalled=cards.size===before&&top===position&&height===scroll.scrollHeight?stalled+1:0
     noNew=cards.size===before?noNew+1:0
-    if(stalled>=5||noNew>=(cards.size===0?4:10))break
+    if(stalled>=6||noNew>=(cards.size===0?4:16))break
+   }
+   checkCancelled()
+   if(cards.size&&incomplete()&&(progress.expected||stalled<6)){
+    // A short count at the bottom is a reason to rescan gaps from the top.
+    globalThis.playlogSteamCheckpoint={document,scroll,key,position:stalled>=6?0:position,
+      time:Date.now(),expected:progress.expected,rows:cards}
    }
   }finally{scroll.scrollTop=original}
  }
@@ -331,6 +368,8 @@ if(consolePage){
   if(page===1 && Number(data.totalPages)===0 && data.products?.length===0)break
   const pages=Number(data.totalPages)
   if(!Array.isArray(data.products)||!Number.isInteger(pages)||pages<1||pages>200||(total!==null&&total!==pages))throw Error('format')
+  const count=Number(data.totalProducts)
+  if(Number.isSafeInteger(count)&&count>0&&count<=10000)progress.expected=count
   total=pages
   if(total>1&&!data.products.length)throw Error('incomplete page')
   const signature=JSON.stringify(data.products.map(g=>String(g.id)).sort())
@@ -349,7 +388,9 @@ if(consolePage){
  for(let page=0;page<200;page++){
   progress.page=page+1
   const query=new URLSearchParams({pageSize:'40',sortBy:'DATE',sortDir:'DESC',nextPageToken:token})
-  const data=await read('/account/v2/payment/ajaxGetOrderHistory?'+query)
+  const envelope=await read('/account/v2/payment/ajaxGetOrderHistory?'+query)
+  const data=Array.isArray(envelope?.orders)?envelope:envelope?.data
+  if(!data)throw Error('format')
   if(!Array.isArray(data.orders))throw Error('format')
   for(const order of data.orders){
    if(!order||typeof order!=='object')throw Error('format')
@@ -384,10 +425,10 @@ if(consolePage){
     }
    }
   }
-  token=data.nextPageToken
+  token=data.nextPageToken??data.pagination?.nextPageToken??envelope.nextPageToken
   if(page>0&&!data.orders.length)throw Error('pagination')
   if(token==null||token===''){
-   if(data.hasMore===true)throw Error('pagination')
+   if(data.hasMore===true||data.pagination?.hasMore===true||envelope.hasMore===true)throw Error('pagination')
    break
   }
   if(typeof token!=='string'||token.length>4096||!data.orders.length)throw Error('pagination')
