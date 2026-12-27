@@ -728,7 +728,7 @@ private struct GameRelayPanel:View {
                         Text("旧版交换未记录游戏和挑战清单。若档案有变动，请先核对并手动回包，再开启云同步。")
                             .accessibilityIdentifier("games.relay.legacy")
                     }
-                    Text("完成一次手动往返后，可在应用切换器的“加密云同步”中管理授权。")
+                    Text("完成一次手动往返后，可在OneLog 首页的“加密云同步”中管理授权。")
                         .accessibilityIdentifier("games.relay.cloud")
                 }
             }
