@@ -282,6 +282,18 @@ final class NavigationUITests: XCTestCase {
     @MainActor func testDiscoverHasSeparateSearchAndFilters() {
         let app=launch()
         selectRoot(app,"发现")
+        tap(app,"discover.section.特惠")
+        expectPage(app,"特惠")
+        tap(app,"discover.filter")
+        XCTAssertTrue(app.staticTexts["全部筛选"].waitForExistence(timeout: 5))
+        app.buttons["重置"].firstMatch.tap()
+        app.buttons["确定"].firstMatch.tap()
+        back(app)
+        expectRoot(app,"发现")
+        tap(app,"discover.section.新品")
+        expectPage(app,"新品")
+        back(app)
+        expectRoot(app,"发现")
         tap(app,"discover.search")
         expectPage(app,"搜索游戏")
         let query=app.textFields["search.query"]

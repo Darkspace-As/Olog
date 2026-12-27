@@ -318,9 +318,9 @@ enum SteamStore {
         return item
     }
 
-    static func recommendationPages(region:String) async throws -> [String:[StoreItem]] {
+    static func recommendationPages(region:String, refresh:Bool=false) async throws -> [String:[StoreItem]] {
         func section(_ name:String) async -> [StoreItem] {
-            guard let page=try? await StoreSearch.page(board:name,query:"",region:region,start:0) else {return []}
+            guard let page=try? await StoreSearch.page(board:name,query:"",region:region,start:0,refresh:refresh) else {return []}
             return page.hits.map(searchItem)
         }
         async let hot=section("热销")

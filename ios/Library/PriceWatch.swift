@@ -9,7 +9,11 @@ struct PricePoint: Codable, Identifiable {
     var id: Int { stamp }
     var date: Date { Date(timeIntervalSince1970:Double(stamp)) }
 }
-struct PriceLow: Codable { let amount: Int; let label: String }
+struct PriceLow: Codable {
+    let amount: Int
+    let label: String
+    var samples: Int?
+}
 struct WatchedGame: Codable, Identifiable {
     let appid: Int
     let region: String
@@ -350,6 +354,16 @@ struct PriceWatchShelf: View {
     let entries: [Session]
     @State private var mode = "收藏"
     @State private var regionFilter = ""
+    @AppStorage("discovery.regions") private var savedRegions = DiscoveryPreferences.defaults
+    @AppStorage("steamRegion") private var currentRegion = "cn"
+    private var watchRegions: [String] {
+        let active = DiscoveryPreferences.regions(savedRegions, current: currentRegion)
+        var recorded = Set(visibleGames.map(\.region))
+        recorded.formUnion(visibleAlerts.entries.map(\.region))
+        recorded.formUnion((visibleAlerts.releases ?? []).map(\.region))
+        if !regionFilter.isEmpty { recorded.insert(regionFilter) }
+        return active + recorded.subtracting(active).sorted()
+    }
     @State private var games = [WatchedGame]()
     @State private var alerts = AlertPage(unread:0,entries:[])
     @State private var loading = false
@@ -398,7 +412,7 @@ struct PriceWatchShelf: View {
                     Menu {
                         Picker("商店地区", selection: $regionFilter) {
                             Text("不限地区").tag("")
-                            ForEach(SteamStore.regions.keys.sorted(), id: \.self) { code in
+                            ForEach(watchRegions, id: \.self) { code in
                                 Text(SteamStore.regions[code] ?? code).tag(code)
                             }
                         }
@@ -417,7 +431,7 @@ struct PriceWatchShelf: View {
                         if loading { ProgressView().frame(maxWidth:.infinity) }
                         if !failure.isEmpty { Button(failure+" · 重试") { Task { await load() } } }
                         if mode == "收藏" {
-                            if visibleGames.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView(visibleGames.isEmpty ? "还没有收藏":"此地区暂无收藏",systemImage:"bookmark",description:Text(visibleGames.isEmpty ? "打开 Steam 游戏详情，收藏感兴趣的游戏。":"切换地区查看其他收藏。" )).frame(maxWidth: .infinity, minHeight: 300) }
+                            if visibleGames.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView(visibleGames.isEmpty ? "还没有收藏":"此地区暂无收藏",systemImage:"bookmark",description:Text(visibleGames.isEmpty ? "打开 Steam 游戏详情，收藏感兴趣的游戏。":"切换地区查看其他收藏。")).frame(maxWidth: .infinity, minHeight: 300) }
                             ForEach(visibleGames.filter { regionFilter.isEmpty || $0.region == regionFilter }) { row in
                                 NavigationLink {
                                     SteamDetail(seed:StoreItem(id:row.appid,name:row.name,image:row.image),entries:entries,base:base,key:key,shopRegion:row.region)
@@ -439,7 +453,7 @@ struct PriceWatchShelf: View {
                             }
                         } else {
                             if visibleAlerts.totalUnread > 0 { Button("全部地区标为已读") { Task { await markSeen() } }.font(.subheadline).disabled(loading || marking) }
-                            if visibleAlerts.entries.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && (visibleAlerts.releases ?? []).filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView("此地区暂无追踪提醒",systemImage:"bell",description:Text("收藏的游戏发行或出现同币种降价时，将在此提醒。" )).frame(maxWidth: .infinity, minHeight: 300) }
+                            if visibleAlerts.entries.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && (visibleAlerts.releases ?? []).filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView("此地区暂无追踪提醒",systemImage:"bell",description:Text("收藏的游戏发行或出现同币种降价时，将在此提醒。")).frame(maxWidth: .infinity, minHeight: 300) }
                             ForEach((visibleAlerts.releases ?? []).filter{regionFilter.isEmpty || $0.region==regionFilter}) { alert in
                                 NavigationLink {
                                     SteamDetail(seed:StoreItem(id:alert.appid,name:alert.name),entries:entries,base:base,key:key,shopRegion:alert.region)
@@ -471,6 +485,7 @@ struct PriceWatchShelf: View {
                         }
                     }.padding(.horizontal)
                 }.refreshable { await load(refresh:true) }
+                    .onChange(of: regionFilter) { _, _ in proxy.scrollTo("watch.top", anchor: .top) }
             }
         }.modifier(PlayLogPageChrome(title:"收藏与发行提醒"))
          .task(id:scope) { await load(refresh:true) }
@@ -484,10 +499,10 @@ enum DiscoveryLows {
         for row in try await client.list(refresh: false) where row.region == region {
             guard let current = row.price else { continue }
             let history = (row.history ?? []).filter { $0.currency == current.currency }
-            guard history.count > 1, let lowest = history.min(by: { $0.amount < $1.amount }) else { continue }
-            if let prior = row.lowest, prior.amount < lowest.amount {
+            guard max(history.count, row.lowest?.samples ?? 0) > 1 else { continue }
+            if let prior = row.lowest {
                 points[row.appid] = PricePoint(stamp: current.stamp, currency: current.currency, amount: prior.amount, label: prior.label)
-            } else { points[row.appid] = lowest }
+            } else { points[row.appid] = history.min(by: { $0.amount < $1.amount }) }
         }
         return points
     }

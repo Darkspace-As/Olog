@@ -316,7 +316,27 @@ enum StoreSearch {
         return try parseAchievements(html,appID:appID)
     }
 
-    static func page(board:String,query:String,region:String,start:Int,tag:Int?=nil,language:String="schinese",chinese:Bool=false,freeOnly:Bool=false) async throws -> Page {
+    // Only share public first pages. No search terms, library IDs or server credentials.
+    private actor BoardCache {
+        private var pages = [String:(Date,Page)]()
+        private var pending = [String:Task<Page,Error>]()
+        func first(_ url: URL, refresh: Bool) async throws -> Page {
+            let key = url.absoluteString
+            if let task = pending[key] { return try await task.value }
+            if !refresh, let cached = pages[key], cached.0 > Date() { return cached.1 }
+            let task = Task { try await StoreSearch.fetchPage(url, start: 0) }
+            pending[key] = task
+            defer { pending[key] = nil }
+            let page = try await task.value
+            if pages.count >= 16, let oldest = pages.min(by: { $0.value.0 < $1.value.0 }) { pages[oldest.key] = nil }
+            if !page.hits.isEmpty { pages[key] = (Date().addingTimeInterval(120), page) }
+            else { pages[key] = nil }
+            return page
+        }
+    }
+    private static let boardCache = BoardCache()
+
+    static func page(board:String,query:String,region:String,start:Int,tag:Int?=nil,language:String="schinese",chinese:Bool=false,freeOnly:Bool=false,refresh:Bool=false) async throws -> Page {
         var parts=URLComponents(string:"https://store.steampowered.com/search/results/")!
         var params=["cc":region,"l":language,"start":String(start),"count":"25","infinite":"1","category1":"998","query":""]
         if let tag {params["tags"]=String(tag)}
@@ -330,9 +350,15 @@ enum StoreSearch {
             if board == "最新发布" { params["sort_by"] = "Released_DESC" }
             if board=="特惠" {params["specials"]="1"}
         }
-        parts.queryItems=params.map{URLQueryItem(name:$0.key,value:$0.value)}
+        parts.queryItems=params.keys.sorted().map { URLQueryItem(name:$0, value:params[$0]) }
         parts.percentEncodedQuery=parts.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
         guard let url=parts.url else { throw Issue.format }
+        try Task.checkCancellation()
+        if query.isEmpty && start == 0 { return try await boardCache.first(url, refresh: refresh) }
+        return try await fetchPage(url, start: start)
+    }
+
+    private static func fetchPage(_ url: URL, start: Int) async throws -> Page {
         var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:12)
         request.httpShouldHandleCookies=false
         let (data,response)=try await publicSession.data(for:request)

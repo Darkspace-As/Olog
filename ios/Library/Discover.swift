@@ -112,7 +112,7 @@ struct Discover: View {
         // Present either response immediately, then join by app ID within this region.
         await withTaskGroup(of: (Bool, [String:[StoreItem]]).self) { tasks in
             tasks.addTask { (true, (try? await SteamStore.browse("", region: shop, gateway: source)) ?? [:]) }
-            tasks.addTask { (false, (try? await SteamStore.recommendationPages(region: shop)) ?? [:]) }
+            tasks.addTask { (false, (try? await SteamStore.recommendationPages(region: shop, refresh: force)) ?? [:]) }
             var featured = [String:[StoreItem]](), pages = [String:[StoreItem]]()
             for await (isFeatured, result) in tasks {
                 guard token == ticket, requestKey == scope, !Task.isCancelled else { tasks.cancelAll(); return }
@@ -339,7 +339,7 @@ struct Discover: View {
                 }
              }
              .task(id:requestKey) { await load() }
-             .task(id: retry) { if retry > 0 { await load(force: true) } }
+             .onChange(of: retry) { _, _ in Task { await load(force: true) } }
              .onChange(of: scene) { _, phase in if phase == .active { date = .now } }
              .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in date = .now }
         }

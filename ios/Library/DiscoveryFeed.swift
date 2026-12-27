@@ -12,14 +12,20 @@ enum DiscoveryFeed {
             guard seen.insert(source.id).inserted else { return nil }
             var item = source
             if let other = byID[item.id] {
-                if item.price == nil || (item.price == other.price && item.amount == nil) {
-                    item.price = other.price ?? item.price
-                    item.amount = other.amount ?? item.amount
-                    item.currency = other.currency ?? item.currency
-                    item.original = other.original ?? item.original
-                    item.discount = max(other.discount, item.discount)
+                if item.price == nil, let quote = other.price {
+                    item.price = quote
+                    item.amount = other.amount
+                    item.currency = other.currency
+                    item.original = other.original
+                    item.discount = other.discount
                 }
-                if item.discount == other.discount || item.amount != nil && item.amount == other.amount {
+                let equalAmount = item.amount != nil && item.amount == other.amount
+                let equalQuote = item.price != nil && item.price == other.price
+                if equalQuote || equalAmount {
+                    item.amount = item.amount ?? other.amount
+                    item.currency = item.currency ?? other.currency
+                    item.original = item.original ?? other.original
+                    if item.discount == 0 { item.discount = other.discount }
                     item.saleStart = item.saleStart ?? other.saleStart
                     item.saleEnd = item.saleEnd ?? other.saleEnd
                 }

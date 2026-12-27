@@ -77,3 +77,18 @@ do {
     catch StoreSearch.Issue.format {}
     print("PASS: offline Steam product ID, alias, stable ranking, duplicate ownership and cursor bounds")
 }
+
+let discoveryPage = try StoreSearch.parse("""
+<a class="search_result_row" data-ds-appid="83" data-ds-tagids="[19,1774]">
+<span class="title">Sample Game</span>
+<div class="search_price_discount_combined" data-price-final="399" data-discount-expiration="1893456000"><div class="discount_pct">-60%</div>
+<div class="discount_final_price">$3.99</div></div>
+<span class="search_review_summary positive" data-tooltip-html="1,259 篇用户评测中有 93% 为好评"></span></a>
+<a class="search_result_row" data-ds-appid="84"><span class="title">Legacy</span><div class="col search_price">免费游玩</div></a>
+<a class="search_result_row" data-ds-appid="85"><span class="title">Pending</span><div class="discount_final_price"> </div></a>
+""", start: 0, total: 3)
+precondition(discoveryPage.hits.map(\.id) == [83,84,85])
+let deal = discoveryPage.hits[0]
+precondition(deal.reviews == 1259 && deal.positivePercent == 93 && deal.cents == 399)
+precondition(deal.discount == 60 && deal.expiry == 1893456000 && deal.tags == ["动作", "射击"])
+precondition(discoveryPage.hits[1].price == "免费游玩" && discoveryPage.hits[2].price == nil)

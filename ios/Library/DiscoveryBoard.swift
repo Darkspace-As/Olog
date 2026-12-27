@@ -84,7 +84,8 @@ struct DiscoveryBoard: View {
         let matches = merged.filter { game in
             var item = game
             if lowScope == scope, let point = lows[game.id], let amount = game.discoveryAmount {
-                item.trackedLow = amount <= point.amount && (game.currency == point.currency || (game.currency == nil && game.price == point.label))
+                let sameCurrency = game.currency == point.currency || (game.currency == nil && game.price == point.label)
+                item.trackedLow = amount <= point.amount && sameCurrency
             }
             return filter.matches(item, owned: owned, region: region)
         }
@@ -217,7 +218,7 @@ struct DiscoveryBoard: View {
                             }
                     }
                 }.padding(.bottom, 18)
-            }.refreshable { await load(); await loadLows() }
+            }.refreshable { await load(refresh: true); await loadLows() }
             .onChange(of: top) { _, _ in reader.scrollTo("discover.top", anchor: .top) }
         }
         .task(id: scope) { if loaded != scope || games.isEmpty { await load() } }
@@ -236,7 +237,7 @@ struct DiscoveryBoard: View {
         } catch { if scope == current && !Task.isCancelled { lowFailure = true } }
     }
 
-    @MainActor private func load(more: Bool = false) async {
+    @MainActor private func load(more: Bool = false, refresh: Bool = false) async {
         if more && (loading || loaded != scope || pages.next == nil) { return }
         let token = ScopedRequest(scope: scope)
         let start = more ? pages.next ?? 0 : 0
@@ -250,7 +251,7 @@ struct DiscoveryBoard: View {
         defer { if request == token { loading = false } }
         do {
             let page = try await StoreSearch.page(board: board, query: "", region: region, start: start, tag: tag,
-                                                  chinese: chinese, freeOnly: filter.status == "免费")
+                                                  chinese: chinese, freeOnly: filter.status == "免费", refresh: refresh)
             guard token.accepts(request, scope: scope), !Task.isCancelled else { return }
             let old = more ? games : []
             var ids = Set(old.map(\.id))
