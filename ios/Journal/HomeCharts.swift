@@ -1,0 +1,250 @@
+import SwiftUI
+import Charts
+
+struct StatGrid: View {
+    let metrics: [(String, String)]
+    var columns = 3
+    @Environment(\.dynamicTypeSize) private var size
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                 count: size.isAccessibilitySize ? 1 : columns), alignment: .leading, spacing: 14) {
+            ForEach(Array(metrics.enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.0).font(.caption).opacity(0.72)
+                    Text(item.1).font(.headline.monospacedDigit()).minimumScaleFactor(0.76)
+                }.accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+struct PlayBars: View {
+    let values: [PlayBreakdown]
+    var time = true
+    var body: some View {
+        let peak = max(1, values.map(\.value).max() ?? 0)
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(values) { item in
+                VStack(spacing: 5) {
+                    HStack {
+                        Text(item.title)
+                        Spacer()
+                        Text(time ? shortTime(item.value) : "\(item.value) 款").monospacedDigit()
+                    }.font(.caption)
+                    ProgressView(value: Double(item.value), total: Double(peak))
+                }.accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+struct ActivityHeatmap: View {
+    let days: [PlayDay]
+    @Environment(\.playlogAccent) private var accent
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
+    private let calendar = Calendar.current
+
+    var body: some View {
+        let offset = days.first.map { (calendar.component(.weekday, from: $0.id) - calendar.firstWeekday + 7) % 7 } ?? 0
+        let weeks = max(1, (days.count + offset + 6) / 7)
+        let peak = max(1, days.map(\.seconds).max() ?? 0)
+        VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 4) {
+                ForEach(0..<weeks, id: \.self) { week in
+                    VStack(spacing: 4) {
+                        ForEach(0..<7, id: \.self) { weekday in
+                            let i = week * 7 + weekday - offset
+                            if days.indices.contains(i) {
+                                let d = days[i]
+                                let depth = sqrt(Double(d.seconds) / Double(peak))
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(d.seconds == 0 ? Color.secondary.opacity(0.1) : accent.opacity(0.22 + depth * 0.78))
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .overlay {
+                                        if differentiate && d.seconds > 0 { Circle().fill(.primary).padding(4) }
+                                    }
+                                    .accessibilityLabel(d.id.formatted(date: .abbreviated, time: .omitted) + "，" + shortTime(d.seconds))
+                            } else {
+                                Color.clear.aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
+                            }
+                        }
+                    }
+                }
+            }
+            HStack(spacing: 4) {
+                if let first = days.first, let last = days.last {
+                    Text(first.id, format: .dateTime.month().day())
+                    Text("–")
+                    Text(last.id, format: .dateTime.month().day())
+                }
+                Spacer()
+                Text("少")
+                ForEach(1...4, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 2).fill(accent.opacity(Double(i) / 4)).frame(width: 10, height: 10)
+                }
+                Text("多")
+            }.font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct HomeHero: View {
+    enum Mode: String, CaseIterable { case number = "数字", vertical = "柱形图", horizontal = "条形图", pie = "饼图", ring = "环形图" }
+    @AppStorage private var mode: Mode
+    @AppStorage private var weekly: Bool
+    @Environment(\.playlogLayout) private var layout
+    @Environment(\.playlogAccent) private var accent
+    let data: HomeSnapshot
+    let message: String
+    init(data: HomeSnapshot, scope: String, message: String) {
+        self.data = data
+        self.message = message
+        _mode = AppStorage(wrappedValue: Mode.vertical, "playlog.hero.chart." + scope)
+        _weekly = AppStorage(wrappedValue: false, "playlog.hero.week." + scope)
+    }
+    private var period: HomePeriod { weekly ? data.week : data.today }
+    private var buckets: [PlayBreakdown] {
+        if !weekly { return data.today.hours }
+        let cal = Calendar.current
+        let anchor = data.days.last?.id ?? .now
+        guard let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start else { return [] }
+        return (0..<7).compactMap { i in
+            guard let d = cal.date(byAdding: .day, value: i, to: start) else { return nil }
+            return PlayBreakdown(title: d.formatted(.dateTime.weekday(.abbreviated)), value: data.days.first { $0.id == d }?.seconds ?? 0)
+        }
+    }
+    private var portions: [PlayBreakdown] {
+        let ranks = period.ranking
+        var parts = ranks.prefix(3).map { PlayBreakdown(title: $0.title, value: $0.seconds) }
+        if ranks.count > 3 { parts.append(PlayBreakdown(title: "其他", value: ranks.dropFirst(3).reduce(0) { $0 + $1.seconds })) }
+        return parts
+    }
+    private var bright: Color { layout.neutralHero ? accent : .mint }
+    private var colors: [Color] { [bright, .orange, .pink, .cyan] }
+    private var vertical: some View {
+        let bars = buckets
+        let peak = CGFloat(max(1, bars.map(\.value).max() ?? 0))
+        return HStack(alignment: .bottom, spacing: 10) {
+            ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
+                VStack(spacing: 6) {
+                    Capsule().fill(bar.value == 0 ? layout.heroInk.opacity(0.22) : bright)
+                        .frame(height: 4 + 52 * CGFloat(bar.value) / peak)
+                    Text(bar.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                }.accessibilityElement(children: .ignore).accessibilityLabel(bar.title + "，" + shortTime(bar.value))
+            }
+        }
+    }
+    private var wheel: some View {
+        let values = Array(portions.enumerated())
+        return HStack(spacing: 16) {
+            ZStack {
+                if values.isEmpty {
+                    Circle().strokeBorder(layout.heroInk.opacity(0.18), lineWidth: 14)
+                } else {
+                    Chart(values, id: \.offset) { pair in
+                        let (i, slice) = pair
+                        SectorMark(angle: .value("时长", slice.value), innerRadius: .ratio(mode == .pie ? 0 : 0.65), angularInset: 1)
+                            .foregroundStyle(colors[i]).accessibilityLabel(Text(slice.title)).accessibilityValue(Text(shortTime(slice.value)))
+                    }
+                }
+            }.frame(width: 104, height: 104)
+            VStack(alignment: .leading, spacing: 6) {
+                if values.isEmpty { Text("暂无游玩记录") }
+                ForEach(values, id: \.offset) { i, slice in
+                    HStack {
+                        Circle().fill(colors[i]).frame(width: 8, height: 8)
+                        Text(slice.title).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Text(shortTime(slice.value)).monospacedDigit()
+                    }
+                }
+            }.font(.caption)
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                ForEach([false, true], id: \.self) { isWeek in
+                    Button { weekly = isWeek } label: {
+                        Text(isWeek ? "本周" : "今日").font(.subheadline.bold()).padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(layout.heroInk.opacity(weekly == isWeek ? 0.2 : 0), in: Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(weekly == isWeek ? .isSelected : [])
+                }
+                Spacer()
+                Menu {
+                    Picker("表现形式", selection: $mode) {
+                        ForEach(Mode.allCases, id: \.self) { style in Text(style.rawValue).tag(style) }
+                    }
+                } label: { Label("表现形式", systemImage: "chart.bar.xaxis").labelStyle(.iconOnly).frame(width: 44, height: 44) }
+                .buttonStyle(.plain)
+            }
+            Text(shortTime(period.seconds)).font(.system(size: 34, weight: .bold, design: .rounded))
+                .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
+            Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场  ·  " + message)
+                .font(.caption).foregroundStyle(layout.heroSecondary)
+            switch mode {
+            case .vertical: vertical
+            case .horizontal: PlayBars(values: buckets).tint(bright)
+            case .pie, .ring: wheel
+            case .number: EmptyView()
+            }
+        }.foregroundStyle(layout.heroInk).modifier(PlayLogCard(hero: true))
+    }
+}
+
+struct GoalCard: View {
+    let seconds: Int
+    let scope: String
+    @AppStorage private var minutes: Int
+    init(seconds: Int, scope: String) {
+        self.seconds = seconds
+        self.scope = scope
+        _minutes = AppStorage(wrappedValue: 60, "playlog.goal." + scope)
+    }
+    var body: some View {
+        let target = min(1440, max(1, minutes)) * 60
+        PlayLogRootLink {
+            GoalEditor(scope: scope, initial: target / 60)
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("今日目标", systemImage: "target").font(.headline)
+                    Spacer()
+                    Text(seconds >= target ? "已达成" : "\(seconds * 100 / target)%").foregroundStyle(Color.accentColor)
+                    Image(systemName: "pencil").foregroundStyle(.secondary)
+                }
+                GeometryReader { box in
+                    Capsule().fill(Color.secondary.opacity(0.12)).overlay(alignment: .leading) {
+                        Capsule().fill(LinearGradient(colors: [.accentColor, .mint], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: box.size.width * min(1, CGFloat(seconds) / CGFloat(target)))
+                    }
+                }.frame(height: 10)
+                Text(shortTime(seconds) + " / " + shortTime(target)).font(.subheadline.monospacedDigit())
+            }.modifier(PlayLogCard())
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct GoalEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage private var minutes: Int
+    @State private var draft: Int
+    init(scope: String, initial: Int) {
+        _minutes = AppStorage(wrappedValue: 60, "playlog.goal." + scope)
+        _draft = State(initialValue: initial)
+    }
+    var body: some View {
+        Form {
+            Section("每日游玩时长") {
+                Stepper(shortTime(draft * 60), value: $draft, in: 1...1440, step: 5)
+                Picker("小时", selection: Binding(get: { draft / 60 }, set: { draft = min(1440, max(1, $0 * 60 + draft % 60)) })) {
+                    ForEach(0...24, id: \.self) { Text("\($0) 小时").tag($0) }
+                }
+                Picker("分钟", selection: Binding(get: { draft % 60 }, set: { draft = max(1, draft / 60 * 60 + $0) })) {
+                    ForEach(0..<60, id: \.self) { Text("\($0) 分").tag($0) }
+                }.disabled(draft == 1440)
+            }
+        }.modifier(PlayLogPageChrome(title: "今日目标"))
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("保存") { minutes = draft; dismiss() } } }
+    }
+}

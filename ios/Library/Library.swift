@@ -300,7 +300,12 @@ struct GameShelf: View {
     }
     private func gameLink(_ game:ShelfGame)->some View {
             PlayLogRootLink {
-                GameProfile(game:game,base:base,key:key,record:record,open:open,allEntries:entries)
+                CataloguePage(versions: game.versions + game.sessions,
+                              context: GameContext(rows: entries, base: base, key: key, archive: archive)) {
+                    NavigationLink {
+                        GameProfile(game:game,base:base,key:key,record:record,open:open,allEntries:entries)
+                    } label: { Label("游戏档案", systemImage: "person.crop.circle") }
+                }
             } label: {
                 if grid {
                     VStack(alignment:.leading,spacing:5) {

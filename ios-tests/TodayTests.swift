@@ -167,7 +167,7 @@ final class TodayTests:XCTestCase {
         for module in TodayModule.allCases {value.show(module,false)}
         XCTAssertEqual(value.visible.count,1)
         value.order=[.week,.week]
-        XCTAssertEqual(TodayLayout.read(try JSONEncoder().encode(value),dashboard:true).visible,TodayModule.allCases)
+        XCTAssertEqual(TodayLayout.read(try JSONEncoder().encode(value),dashboard:true).visible,TodayLayout.standard(dashboard:true).visible)
     }
 
     func testResumeAndLibraryUseConfirmedCoverWithoutChangingPlays() throws {
@@ -177,7 +177,8 @@ final class TodayTests:XCTestCase {
         play.id="event";play.kind=nil;play.start=200;play.end=600;play.cover="https://images.gog-statics.com/old.jpg"
         var other=play
         other.account="GOG2";other.id="other";other.end=500;other.cover=nil
-        let resume=ResumeGames([other,play,row]).games
+        let input = HomeInput(rows: [other, play, row], groups: [], profiles: [], day: play.date, calendar: .current)
+        let resume = HomeSnapshot(input).recent.map(\.row)
         XCTAssertEqual(resume.map(\.id),["event","other"])
         XCTAssertEqual(resume.first?.cover,image)
         XCTAssertNil(resume.last?.cover)
@@ -188,7 +189,7 @@ final class TodayTests:XCTestCase {
         XCTAssertEqual(result.games.first?.cover?.absoluteString,image)
         XCTAssertEqual(result.seconds,400)
         row.deleted=true
-        XCTAssertTrue(ResumeGames([row]).games.isEmpty)
+        XCTAssertTrue(HomeSnapshot(HomeInput(rows: [row], groups: [], profiles: [], day: play.date, calendar: .current)).library.isEmpty)
     }
 
     func testCalendarSweepAndReportRankingPreserveRealData() throws {
@@ -202,8 +203,15 @@ final class TodayTests:XCTestCase {
         var library=a;library.id="lib";library.kind="library";library.start=0;library.end=0
         let rows=[a,b,deleted,library]
         XCTAssertEqual(daily(rows,count:2,ending:day,calendar:calendar).map(\.seconds),[60,180])
-        let overview=HomeOverviewInput(rows:rows,links:[],day:day,calendar:calendar).result()
-        XCTAssertEqual(overview,HomeOverviewResult(today:180,active:2,games:1))
+        let overview = HomeSnapshot(HomeInput(rows: rows, groups: [], profiles: [], day: day, calendar: calendar))
+        XCTAssertEqual(overview.today.seconds, 180)
+        XCTAssertEqual(overview.today.hours.reduce(0) { $0 + $1.value }, 180)
+        XCTAssertEqual(overview.total, 240)
+        XCTAssertEqual(overview.streak, 2)
+        XCTAssertEqual(overview.played, 1)
+        XCTAssertEqual(overview.library.count, 1)
+        XCTAssertEqual(overview.year.games.count, 1)
+        XCTAssertEqual(overview.timeline.count, 1)
         let report=UsageReportInput(rows:rows,identityRows:rows,links:[],range:7,focus:day,platform:"",anchor:day,calendar:calendar).result()
         XCTAssertEqual(report.subset.first?.seconds,180)
         XCTAssertEqual(report.sessions,2)
@@ -214,6 +222,52 @@ final class TodayTests:XCTestCase {
         XCTAssertEqual(annual.months[1],240)
         XCTAssertEqual(annual.sessions,2)
         XCTAssertEqual(annual.ranking.count,1)
+    }
+
+    func testLegacyLayoutAndFilteredDragKeepHiddenSlots() throws {
+        let old = TodayLayout(order: [.recent, .resume, .metrics, .tools, .week, .reports], hidden: [.resume, .tools])
+        var layout = TodayLayout.read(try JSONEncoder().encode(old), dashboard: true)
+        XCTAssertEqual(layout.visible, old.visible)
+        XCTAssertEqual(Set(layout.order), Set(TodayModule.allCases))
+        let active = layout.visible
+        layout.move(IndexSet(integer: 0), to: active.count, within: active)
+        XCTAssertEqual(layout.visible, [.metrics, .week, .reports, .recent])
+        XCTAssertEqual(layout.order[1], .resume)
+        XCTAssertEqual(layout.order[3], .tools)
+        layout.show(.goal, true)
+        XCTAssertEqual(layout.visible.last, .goal)
+        XCTAssertEqual(TodayLayout.read(try JSONEncoder().encode(layout), dashboard: false), layout)
+    }
+
+    func testAchievementsAreDatedAndLibraryMinutesAreNotPlays() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let start = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        let t = Int(start.timeIntervalSince1970)
+        let library = Session(id: "a", title: "Example", platform: "Steam", device: "PC",
+                              start: 0, end: 0, rev: 1, kind: "library", appId: "7", minutes: 45000)
+        var play = library
+        play.id = "b"; play.kind = nil; play.start = t - 100; play.end = t + 100; play.achievement = "手记"
+        var profile = PersonalProfile(identity: PersonalIdentity(library))
+        profile.status = "通关"; profile.completedAt = t; profile.collections = ["系列·测试"]
+        profile.challenges = [PersonalChallenge(title: "任务", doneAt: t + 1)]
+        let entries = [0, t - 1, t].map { CachedAchievement.Entry(id: String($0), name: "目标", icon: "", time: $0, rarity: nil) }
+        let cache = CachedAchievement(uid: "76561198000000000", appId: "7", title: "Example",
+                                      updated: t + 10, total: 10, unlocked: 9, recent: entries)
+        let summary = AchievementSummary(rows: [library, play], profiles: [profile], snapshots: [cache], year: 2026, calendar: cal)
+        XCTAssertEqual(summary.unlocks, 1)
+        XCTAssertEqual(summary.totals.unlocked, 9)
+        XCTAssertEqual(summary.notes.count, 1)
+        XCTAssertEqual(summary.challenges, 1)
+        let data = HomeSnapshot(HomeInput(rows: [library, play], groups: [], profiles: [profile], day: start, calendar: cal))
+        XCTAssertEqual(data.year.seconds, 100)
+        XCTAssertEqual(data.total, 200)
+        XCTAssertEqual(data.finished.count, 1)
+        XCTAssertEqual(data.series.first?.complete, 1)
+        let result = AnnualReportInput(rows: [library, play], identityRows: [library, play], links: [],
+                                       profiles: [profile], year: 2026, calendar: cal).result()
+        XCTAssertEqual(result.first, 0)
+        XCTAssertEqual(result.breakdown.hours.reduce(0) { $0 + $1.value }, 100)
     }
 
     func testLargeShelfOnWorker() async {

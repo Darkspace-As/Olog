@@ -482,12 +482,30 @@ struct PersonalProfileEditor: View {
     @State private var draft: PersonalProfile
     @State private var original: PersonalProfile
     @State private var tags: String
+    @State private var series: String
+    @State private var near: Bool
     @State private var challenge = ""
     init(row: Session,profile: PersonalProfile,proposed:PersonalProfile?=nil) {
         self.row = row
         _draft = State(initialValue:proposed ?? profile)
         _original = State(initialValue:profile)
-        _tags = State(initialValue:profile.collections.joined(separator:"，"))
+        _tags = State(initialValue: Self.otherTags(profile))
+        _series = State(initialValue: Self.seriesNames(profile))
+        _near = State(initialValue: profile.collections.contains("即将通关"))
+    }
+    private static func otherTags(_ profile: PersonalProfile) -> String {
+        profile.collections.filter { !$0.hasPrefix("系列·") && $0 != "即将通关" }.joined(separator: "，")
+    }
+    private static func seriesNames(_ profile: PersonalProfile) -> String {
+        profile.collections.filter { $0.hasPrefix("系列·") }.map { String($0.dropFirst(3)) }.joined(separator: "，")
+    }
+    private var allTags: [String] {
+        let delimiter = CharacterSet(charactersIn: "，,")
+        let names = series.components(separatedBy: delimiter).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var list = tags.components(separatedBy: delimiter).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        list += names.filter { !$0.isEmpty }.map { "系列·" + $0 }
+        if near { list.append("即将通关") }
+        return Array(Set(list.filter { !$0.isEmpty })).sorted()
     }
     var body: some View {
         Form {
@@ -512,6 +530,11 @@ struct PersonalProfileEditor: View {
                         }.navigationTitle("通关历史").toolbar(.hidden,for:.tabBar)
                     } label:{LabeledContent("通关历史",value:"\(draft.completionDates.count) 次")}
                 } footer:{Text("把进度改回在玩或未玩会保留此前通关，不会新增游玩时长。")}
+            }
+            Section("系列与进度") {
+                TextField("系列名称", text: $series)
+                Toggle("即将通关", isOn: $near)
+                    .disabled(["通关", "放弃"].contains(draft.status))
             }
             Section("收藏夹") {
                 TextField("例如：独立游戏，周末游玩",text:$tags)
@@ -539,7 +562,8 @@ struct PersonalProfileEditor: View {
                 Button("重新读取档案（放弃当前草稿）") {
                     guard model.rereadForEditing() else {return}
                     original=model.profile(draft.identity)
-                    draft=original;tags=draft.collections.joined(separator:"，");challenge=""
+                    draft=original; tags=Self.otherTags(draft); challenge=""
+                    series=Self.seriesNames(draft); near=draft.collections.contains("即将通关")
                 }.disabled(model.busy)
             }
         }.navigationTitle(row.title).navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
@@ -547,7 +571,7 @@ struct PersonalProfileEditor: View {
                 ToolbarItem(placement:.confirmationAction) {
                     Button("保存") {
                         var value=draft
-                        value.collections=Array(Set(tags.components(separatedBy:CharacterSet(charactersIn:"，,")).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty})).sorted()
+                        value.collections = allTags
                         if value.status=="通关" && value.completedAt==nil { value.completedAt=Int(Date.now.timeIntervalSince1970) }
                         if value.status != "通关" {value.completedAt=nil}
                         Task {if await model.save(value,original:original) {dismiss()}}

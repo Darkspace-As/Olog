@@ -16,7 +16,7 @@ enum NavigationGlyph: String, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .today: return "calendar"
+        case .today: return "house"
         case .discover: return "safari"
         case .library: return "books.vertical"
         case .footprint: return "clock.arrow.circlepath"

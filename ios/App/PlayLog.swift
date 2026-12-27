@@ -477,61 +477,6 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             }.buttonStyle(.plain)
         }
     }
-    private var overviewMetrics:some View {
-        let calendar=Calendar.current
-        return HomeOverview(input:HomeOverviewInput(rows:rows,links:versionGroups.snapshot.groups,
-            day:calendar.startOfDay(for:.now),calendar:calendar))
-    }
-
-    @ViewBuilder private func todaySection(_ module:TodayModule)->some View {
-        switch module {
-        case .metrics:
-            overviewMetrics.modifier(PlayLogModuleRow())
-        case .week:
-            WeeklySummary(rows:visible,message:message)
-                .modifier(PlayLogCard(hero:true))
-                .modifier(PlayLogModuleRow())
-        case .resume:
-            if let toolScope {
-                ResumeRail(rows:rows,record:{createEntry($0)},recordNew:{createEntry()}).id(toolScope)
-            }
-        case .tools:
-            if let toolScope {
-                ToolShelf(scope:toolScope,rows:rows.filter { $0.deleted != true },home:true).id(toolScope)
-            }
-        case .reports:
-            Section {
-                PlayLogRootLink {
-                    PlayReport(rows:visible,identityRows:rows.filter { $0.deleted != true })
-                } label: { Label("游玩统计",systemImage:"chart.bar.fill") }
-                if let toolScope {
-                    PlayLogRootLink {
-                        PlayRecaps(rows:rows.filter { $0.deleted != true },record:{createEntry($0)}).id(toolScope)
-                    } label: { Label("待玩与回顾",systemImage:"clock.arrow.circlepath") }
-                }
-                PlayLogRootLink { AnnualPlayReport(rows:visible,identityRows:rows.filter { $0.deleted != true }) } label: { Label("年度游戏报告",systemImage:"calendar") }.accessibilityIdentifier("today.annual")
-            }
-        case .recent:
-            let recent=RecentPlayPreview.events(visible)
-            Section {
-                if recent.isEmpty {
-                    Button {createEntry()} label:{Label("记录第一场游戏",systemImage:"plus.circle").font(.subheadline)}
-                } else {
-                    history(Array(recent.prefix(RecentPlayPreview.limit)))
-                    if recent.count>RecentPlayPreview.limit {
-                        PlayLogRootLink {
-                            List {history(recent)}.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"最近游玩"))
-                        } label:{Label("全部游玩记录 · \(recent.count)",systemImage:"clock.arrow.circlepath")}
-                        .accessibilityIdentifier("today.recent.more")
-                    }
-                }
-                PlayLogRootLink {DayActivityPage(snapshot:DayActivitySnapshot(rows:rows,day:.now),day:.now)} label:{
-                    Label("今天玩了啥",systemImage:"calendar.day.timeline.left")
-                }.accessibilityIdentifier("today.activity")
-            } header:{PlayLogSectionHeading(title:"最近游玩")}
-        }
-    }
-
     @State private var recordingFromHome = false
 
     private func record(_ source: RecordingSource, in path: Binding<NavigationPath>) {
@@ -557,11 +502,13 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     PlayLogRootLink { queueView } label: { Label("\(pendingRows.count) 条待同步记录",systemImage:"arrow.triangle.2.circlepath").foregroundStyle(palette.accent) }
                 }
                 if let toolScope {
-                    TodaySections(scope:toolScope) { module in todaySection(module) }.id(toolScope)
+                    HomeDashboard(scope: toolScope,
+                                  context: GameContext(rows: rows.filter { $0.deleted != true },
+                                                       base: connected ? URL(string: host) : nil, key: key, archive: archiveId),
+                                  message: message).id(toolScope)
                 } else {
-                    todaySection(.week)
-                    todaySection(.reports)
-                    todaySection(.recent)
+                    WeeklySummary(rows: visible, message: message)
+                        .modifier(PlayLogCard(hero: true)).modifier(PlayLogModuleRow())
                 }
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"首页",root:true))
             .onChange(of: path.wrappedValue.count) { _, count in

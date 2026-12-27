@@ -26,93 +26,7 @@ struct NextPlay: Identifiable {
     }
 }
 
-struct PlayRecaps: View {
-    @EnvironmentObject private var personal: PlayerJournalModel
-    @EnvironmentObject private var groups: GameGroupsModel
-    let rows: [Session]
-    let record: (Session) -> Void
-    @State private var offset = 0
-    @State private var reveal = false
-    private let cal = Calendar.current
-
-    private func memories(_ today: Date) -> [PlayDay] {
-        let year = cal.component(.year,from:today)
-        let valid = rows.filter(\.countsAsPlay)
-        let first = valid.map { cal.component(.year,from:$0.date) }.min() ?? year
-        guard first < year else { return [] }
-        return (first..<year).reversed().compactMap { y in
-            var parts = cal.dateComponents([.month,.day],from:today)
-            parts.year = y
-            guard let date = cal.date(from:parts), cal.component(.month,from:date) == parts.month,
-                  let amount = daily(valid,count:1,ending:date).first,amount.seconds > 0 else { return nil }
-            return amount
-        }
-    }
-
-    private func recordTitle(_ entry: Session) -> String {
-        let account = entry.account.map { String($0.suffix(6)) } ?? "未标记"
-        return ["补录", entry.platform, entry.appId ?? entry.title, account].joined(separator: " · ")
-    }
-
-    private func visiblePicks(_ picks: [NextPlay]) -> [NextPlay] {
-        let start = offset % max(1, picks.count)
-        let rotated = Array(picks.dropFirst(start)) + Array(picks.prefix(start))
-        return Array(rotated.prefix(3))
-    }
-
-    var body: some View {
-        let identity = GameIdentity(rows,links:groups.snapshot.groups)
-        let picks = NextPlay.picks(rows,profiles:personal.profiles,identity:identity)
-        let hits = memories(Date())
-        List {
-            NavigationLink {
-                List {
-                Section("待玩推荐") {
-                Text("待玩 \(picks.filter { $0.waiting }.count) 款")
-                if picks.isEmpty {Text("将游戏标为未玩或加入待玩收藏夹").foregroundStyle(.secondary)}
-                ForEach(visiblePicks(picks)) { game in
-                    NavigationLink {
-                        List(game.versions) { entry in
-                            Button(recordTitle(entry)) { record(entry) }
-                        }.modifier(PlayLogPageChrome(title:game.title))
-                    } label:{Text(game.title+" · "+game.reason)}
-                }
-                if picks.count > 3 { Button("换一批") { offset = (offset+3)%picks.count } }
-                }
-                }.navigationTitle("今晚玩什么").toolbar(.hidden,for:.tabBar)
-            } label:{
-                LabeledContent {Text("\(picks.count) 款")} label:{Label("今晚玩什么",systemImage:"gamecontroller")}
-            }
-            NavigationLink {
-                List {
-                Section("那年今天") {
-                if hits.isEmpty { Text("往年同一天暂无记录。") }
-                else { Toggle("显示游戏名",isOn:$reveal) }
-                ForEach(hits) { hit in
-                    let start = Int(hit.id.timeIntervalSince1970)
-                    let end = Int(cal.date(byAdding:.day,value:1,to:hit.id)!.timeIntervalSince1970)
-                    let matches = rows.filter { $0.countsAsPlay && $0.start < end && $0.end > start }
-                    NavigationLink {
-                        List(matches) { row in Text(row.title+" · "+row.platform) }
-                            .navigationTitle(hit.id.formatted(date:.abbreviated,time:.omitted)).toolbar(.hidden,for:.tabBar)
-                    } label: {
-                        VStack(alignment:.leading) {
-                            Text(hit.id.formatted(date:.abbreviated,time:.omitted)+" · "+shortTime(hit.seconds))
-                            if reveal, let first = matches.first { Text(identity.title([first])).font(.caption) }
-                        }
-                    }
-                }
-                }
-                }.navigationTitle("那年今天").toolbar(.hidden,for:.tabBar)
-            } label:{LabeledContent {Text("\(hits.count) 次")} label:{Label("那年今天",systemImage:"clock.arrow.circlepath")}}
-            NavigationLink {
-                MonthlyRecapPage(rows:rows,links:groups.snapshot.groups)
-            } label:{Label("月度回顾",systemImage:"calendar")}
-        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"待玩与回顾"))
-    }
-}
-
-private struct MonthlyRecapPage: View {
+struct MonthlyRecapPage: View {
     let rows:[Session]
     let links:[GameGroup]
     @State private var month=Date()
@@ -193,13 +107,15 @@ private struct MonthlyRecapPage: View {
 @MainActor struct AnnualCard: View {
     let year, active, games: Int
     let months: [Int]
+    let completions, streak: Int
     @State private var image: UIImage?
-    @State private var showing = false
+    @State private var failed = false
     private var artwork: some View {
-        VStack(alignment:.leading,spacing:26) {
+        VStack(alignment:.leading,spacing:17) {
             Text("PLAYLOG  /  "+String(year)).font(.title3.bold()).foregroundStyle(.mint)
-            Text(shortTime(months.reduce(0,+))).font(.system(size:44,weight:.bold))
+            Text(shortTime(months.reduce(0,+))).font(.system(size:44,weight:.bold)).lineLimit(1).minimumScaleFactor(0.55)
             Text("\(active) 天活跃  ·  \(games) 款游戏")
+            Text("通关 \(completions) 次  ·  最长连续 \(streak) 天").font(.subheadline)
             HStack(alignment:.bottom,spacing:5) {
                 ForEach(0..<12,id:\.self) { i in
                     VStack {
@@ -212,29 +128,27 @@ private struct MonthlyRecapPage: View {
             .background(Color(red:0.07,green:0.13,blue:0.22))
     }
     var body: some View {
-        Section("年度分享卡") {
-            Button {
-                let renderer = ImageRenderer(content:artwork)
+        Group {
+            if let image {
+                let card = Image(uiImage: image)
+                card.resizable().scaledToFit().clipShape(.rect(cornerRadius: 18)).padding(20)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            ShareLink(item: card, preview: SharePreview("PlayLog 年度回顾", image: card)) {
+                                Label("分享图片", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                    }
+            } else if failed {
+                ContentUnavailableView("分享卡生成失败", systemImage: "photo")
+            } else { ProgressView() }
+        }.modifier(PlayLogPageChrome(title: "年度分享卡"))
+            .task {
+                let renderer = ImageRenderer(content: artwork)
                 renderer.scale = 3
                 image = renderer.uiImage
-                showing = image != nil
-            } label: { Label("预览年度分享卡",systemImage:"square.and.arrow.up") }.accessibilityIdentifier("annual.share")
-        }
-        .sheet(isPresented:$showing) {
-            NavigationStack {
-                if let image {
-                    let card = Image(uiImage:image)
-                    VStack(spacing:20) {
-                        card.resizable().scaledToFit().clipShape(.rect(cornerRadius:18))
-                        ShareLink(item:card,preview:SharePreview("游迹年度回顾",image:card)) {
-                            Label("分享图片",systemImage:"square.and.arrow.up").frame(maxWidth:.infinity)
-                        }.buttonStyle(.borderedProminent)
-                    }.padding(20).navigationTitle("年度分享卡").navigationBarTitleDisplayMode(.inline)
-                      .toolbar {ToolbarItem(placement:.cancellationAction){Button("关闭"){showing=false}}}
-                }
-            }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
-        }
-        .onChange(of:months) { _,_ in showing=false;image=nil }
+                failed = image == nil
+            }
     }
 }
 
