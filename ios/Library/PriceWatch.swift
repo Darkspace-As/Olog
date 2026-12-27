@@ -476,3 +476,19 @@ struct PriceWatchShelf: View {
          .task(id:scope) { await load(refresh:true) }
     }
 }
+
+enum DiscoveryLows {
+    @MainActor static func read(context: GameContext, proof: Archive.Proof?, region: String) async throws -> [Int:PricePoint] {
+        let client = PriceWatchClient(archive: context.archive, proof: proof, base: context.base, key: context.key)
+        var points = [Int:PricePoint]()
+        for row in try await client.list(refresh: false) where row.region == region {
+            guard let current = row.price else { continue }
+            let history = (row.history ?? []).filter { $0.currency == current.currency }
+            guard history.count > 1, let lowest = history.min(by: { $0.amount < $1.amount }) else { continue }
+            if let prior = row.lowest, prior.amount < lowest.amount {
+                points[row.appid] = PricePoint(stamp: current.stamp, currency: current.currency, amount: prior.amount, label: prior.label)
+            } else { points[row.appid] = lowest }
+        }
+        return points
+    }
+}

@@ -12,7 +12,8 @@ enum DiscoveryPreferences {
 
     static func period(_ day: Date, weekly: Bool, calendar: Calendar = .current) -> Int {
         let date = weekly ? calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? day : day
-        return calendar.ordinality(of: .day, in: .era, for: date) ?? 0
+        let dayNumber = calendar.ordinality(of: .day, in: .era, for: date) ?? 0
+        return weekly ? dayNumber / 7 : dayNumber
     }
 }
 

@@ -118,6 +118,7 @@ enum StoreSearch {
                 .replacingOccurrences(of:"&quot;",with:"\"").replacingOccurrences(of:"&nbsp;",with:" ")
                 .trimmingCharacters(in:.whitespacesAndNewlines)
         }
+        let names = Dictionary(uniqueKeysWithValues: genreTags.map { ($0.value, $0.key) })
         var rows=0, hits=[Hit]()
         for fragment in html.components(separatedBy:"</a>") where fragment.contains("search_result_row") {
             rows+=1
@@ -133,7 +134,9 @@ enum StoreSearch {
             let expiry = try first(#"\bdata-discount-expiration=["'](\d{10})["']"#, fragment).flatMap(Int.init)
             let began = try first(#"\bdata-discount-start-date=["'](\d{10})["']"#, fragment).flatMap(Int.init)
             let original=try first(#"<div[^>]*class=["']discount_original_price["'][^>]*>(.*?)</div>"#,fragment).map(plain)
-            let percent=try first(#"data-discount=["']([0-9]{1,3})["']"#,fragment).flatMap(Int.init) ?? 0
+            let dataDiscount = try first(#"data-discount=["']([0-9]{1,3})["']"#, fragment)
+            let badge = try first(#"class=["'][^"']*discount_pct[^"']*["'][^>]*>\s*[-−](\d{1,3})%"#, fragment)
+            let percent = (dataDiscount ?? badge).flatMap(Int.init) ?? 0
             let src=try first(#"<img\b[^>]*?\b(?:data-)?src=["'](https://[^"']+)["']"#,fragment)
             var image:String?
             if let raw=src,let url=URL(string:plain(raw)),url.user==nil,url.password==nil,url.port==nil,
@@ -148,14 +151,13 @@ enum StoreSearch {
             let review=try reviewElement.flatMap{try first(#"data-tooltip-html=["'][^"']*?(\d{1,3})\s*%"#,$0)}.flatMap(Int.init)
             let count = try reviewElement.flatMap { tag -> Int? in
                 let tip = try first(#"data-tooltip-html=["']([^"']+)["']"#, tag) ?? ""
-                let digits = try first(#"([0-9][0-9,，.\x{00a0} ]*)\s*(?:篇|条|份|个|user reviews?|reviews?|则)"#, tip)
+                let digits = try first(#"([0-9][0-9,，.\x{00a0} ]*)\s*(?:篇|条|份|个|user reviews?|reviews?|则|名用户)"#, tip)
                 return digits.flatMap { Int($0.filter(\.isNumber)) }
             }
             let tagAttribute=try first(#"data-ds-tagids\s*=\s*["'](\[[0-9,\s]+\])["']"#,fragment)
             var tags=[String]()
             if let tagAttribute,tagAttribute.utf8.count<=2048,
                let ids=try? JSONDecoder().decode([Int].self,from:Data(tagAttribute.utf8)) {
-                let names=Dictionary(uniqueKeysWithValues:genreTags.map{($0.value,$0.key)})
                 var seen=Set<String>()
                 tags=ids.compactMap{names[$0]}.filter{seen.insert($0).inserted}
             }
