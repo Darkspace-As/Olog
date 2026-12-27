@@ -84,7 +84,7 @@ enum ConsoleCatalog {
         for _ in 0..<18 {
             try await Task.sleep(for: .milliseconds(750))
             guard let url = web.url, ConsoleCatalog.valid(url, source: source),
-                  let raw = try? await web.evaluateJavaScript(ConsoleCatalog.script, in: nil, in: .defaultClient) as? String,
+                  let raw = try? await web.callAsyncJavaScript("return ("+ConsoleCatalog.script+");", arguments:[:], in:nil, contentWorld:.defaultClient) as? String,
                   raw.utf8.count < 300_000 else { continue }
             let rows = try JSONDecoder().decode([ConsoleCatalog.Offer].self, from: Data(raw.utf8))
             found = rows.filter { row in

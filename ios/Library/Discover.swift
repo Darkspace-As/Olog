@@ -1132,7 +1132,7 @@ struct SteamDetail: View {
         rank=ranking?.hits.firstIndex(where:{$0.id==seed.id}).map{$0+1}
     }
 
-    var body:some View {
+    private var detailPage:some View {
         Group {
             if section=="统计" {personal}
             else {gameScroll}
@@ -1149,7 +1149,10 @@ struct SteamDetail: View {
                     .accessibilityLabel("分享游戏")
             }
          }
-         .task(id:deckScope) {await loadSupplement()}
+    }
+
+    private var activePage:some View {
+        detailPage.task(id:deckScope) {await loadSupplement()}
          .task(id:deckScope) { await loadDetail() }
          .task(id:deckScope) {await loadDeck()}
          .task(id:pollingScope) {
@@ -1166,25 +1169,33 @@ struct SteamDetail: View {
                 do { try await Task.sleep(for:.seconds(90)) } catch { break }
             }
          }
-         .task(id:[section,tab]+reviewScope) {
+    }
+
+    private var reviewTaskID:[String] { [section,tab]+reviewScope }
+    private var activityTaskID:[String] { [section]+personalViewScope }
+
+    var body:some View {
+        activePage.task(id:reviewTaskID) {
             guard section=="游戏",tab=="评测" else {return}
             await loadReviews()
          }
-         .task(id:[section]+personalViewScope) { if section=="统计" && catalogPlatform=="Steam" { await loadPersonal() } }
-         .refreshable {
-            if section=="统计" {
-                refreshingStats+=1
-                if catalogPlatform=="Steam" {await loadPersonal()}
-                return
-            }
-            async let a: Void = refreshReviewsIfVisible()
-            async let b: Void = loadDetail()
-            async let c: Void = loadPlayers()
-            async let d: Void = loadRecent()
-            async let e: Void = loadDeck()
-            _ = await (a,b,c,d,e)
-            await loadSupplement()
-         }
+         .task(id:activityTaskID) { if section=="统计" && catalogPlatform=="Steam" { await loadPersonal() } }
+         .refreshable { await refreshDetailPage() }
+    }
+
+    @MainActor private func refreshDetailPage() async {
+        if section=="统计" {
+            refreshingStats+=1
+            if catalogPlatform=="Steam" {await loadPersonal()}
+            return
+        }
+        async let a: Void = refreshReviewsIfVisible()
+        async let b: Void = loadDetail()
+        async let c: Void = loadPlayers()
+        async let d: Void = loadRecent()
+        async let e: Void = loadDeck()
+        _ = await (a,b,c,d,e)
+        await loadSupplement()
     }
 }
 
