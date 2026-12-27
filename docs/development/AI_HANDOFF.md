@@ -1,5 +1,14 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-28 · 游戏详情
+
+入口在 [SteamDetail](../../ios/Library/Discover.swift)。[详情组件](../../ios/Library/DetailContent.swift)、[应用内网页](../../ios/Library/DetailBrowser.swift) 和 [个人统计](../../ios/Library/GameStatistics.swift) 已加入项目源清单。按用户要求停在源码验证阶段。
+
+- 联机模式需配套更新服务端。新增 GET /store/title 和 GET /store/achievements，沿用现有认证和档案校验。后者仅使用服务端已有的 STEAM_WEB_KEY 读取公开定义，无密钥时返回空目录，由客户端尝试公共路径。不要把全球比例当作个人进度。
+- 发行方、类型与标签进入分页查询，媒体评语和评分取自商店实际返回，各媒体明细通过 Metacritic 网页查看。热销名次仅在地区榜首屏匹配时显示。折扣时钟依赖有效截止时间，价格低点只覆盖已追踪的同地区、同币种记录。
+- 游戏时间优先平台数据，缺少时取本地场次的时间并集。时间轴仅显示已有场次和游戏档案中的通关日期。DLC 按同一 Steam 账号与商品 ID 匹配，补录仅在本机保存。点数余额按账号保存，DLC、徽章和点数物品按游戏区分，不写入云端档案。
+- 下次获准构建后先验证双人成行等有公开成就的游戏、无成就的游戏与隐藏进度的账号。检查多账号切换、旧服务器、价格过期、返回和深色模式。使用脱敏数据，勿将用户截图加入仓库。
+
 ## 2026-12-28 · 发现
 
 先看 [发现](../../ios/Library/Discover.swift)、[榜单](../../ios/Library/DiscoveryBoard.swift)、[筛选](../../ios/Library/DiscoveryFilters.swift) 与 [主机目录](../../ios/Library/ConsoleBoard.swift)。Steam 在同一地区内按 AppID 合并推荐与搜索结果。按本机日历选择每日或每周轮换，候选池随商店变化。推荐使用已有类型与入库状态，不上传游戏库。搜索词和私人记录不进入榜单缓存。追踪史低至少需要两次同地区同币种观察，服务器列表需提供 samples。
