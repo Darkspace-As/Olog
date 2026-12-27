@@ -6,6 +6,20 @@ from unittest.mock import patch
 from playlog_core import store_catalog as store
 
 class StoreGatewayTests(unittest.TestCase):
+    def test_discovery_prices_and_dates(self):
+        raw = dict(id=42, name="Sample", currency="USD", final_price=1250,
+                   original_price=2500, discount_expiration=1893456000,
+                   discount_start_date=True, release_date=1700000000)
+        item = store.item(raw)
+        self.assertEqual((item["discount"], item["original"]), (50, "USD 25.00"))
+        self.assertEqual((item["sale_end"], item["release_stamp"]), (1893456000, 1700000000))
+        self.assertIsNone(item["sale_start"])
+        self.assertEqual(store.item(dict(raw, is_free=True))["discount"], 0)
+        for code in "cn hk jp tw us kr ru tr ar gb".split():
+            self.assertEqual(store.region(code), code)
+        with self.assertRaises(ValueError):
+            store.region("unknown")
+
     def setUp(self):
         store.cache.clear();store.blocked_until.clear();store.inflight.clear()
         self.addCleanup(store.cache.clear);self.addCleanup(store.blocked_until.clear)

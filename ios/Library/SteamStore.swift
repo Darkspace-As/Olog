@@ -13,6 +13,13 @@ struct StoreItem: Identifiable {
     var searchPositivePercent:Int? = nil
     var searchYear:Int? = nil
     var searchTags:[String] = []
+    var reviewCount: Int?
+    var saleStart: Int?
+    var saleEnd: Int?
+    var releaseStamp: Int?
+    var releaseLabel: String?
+    var supportsChinese: Bool?
+    var trackedLow = false
     var description = ""
     var fullDescription = ""
     var genres = [String]()
@@ -102,7 +109,11 @@ enum SteamStore {
               let name = obj["name"] as? String,!name.isEmpty else { return nil }
         var game=StoreItem(id:id,name:name)
         game.image=obj["image"] as? String
-        game.price=obj["price"] as? String
+        game.price=(obj["price"] as? String).flatMap(StoreSearch.nonemptyQuery)
+        game.saleStart = obj["sale_start"] as? Int
+        game.saleEnd = obj["sale_end"] as? Int
+        game.releaseStamp = obj["release_stamp"] as? Int
+        game.releaseLabel = (obj["release"] as? String).flatMap(StoreSearch.nonemptyQuery)
         game.amount=obj["amount"] as? Int
         game.currency=obj["currency"] as? String
         game.original=obj["original"] as? String
@@ -200,8 +211,12 @@ enum SteamStore {
             let parent=(full["appid"] as? Int) ?? (full["appid"] as? String).flatMap(Int.init)
             if let parent,parent>0,parent<=Int(UInt32.max),parent != id {game.parentAppID=parent}
         }
-        game.image = (obj["header_image"] ?? obj["large_capsule_image"]) as? String
+        game.image = ["header_image", "large_capsule_image", "small_capsule_image", "capsule_image"]
+            .compactMap { obj[$0] as? String }.first { $0.hasPrefix("https://") }
+        game.releaseStamp = obj["release_date"] as? Int
         let cost = (obj["price_overview"] ?? obj["price"]) as? Object ?? obj
+        game.saleStart = (cost["discount_start_date"] ?? obj["discount_start_date"]) as? Int
+        game.saleEnd = (cost["discount_expiration"] ?? obj["discount_expiration"]) as? Int
         let code = cost["currency"] as? String ?? "CNY"
         if (obj["is_free"] as? Bool) == true { game.price = "免费" }
         else if let value = (cost["final"] ?? cost["final_price"]) as? Int,value >= 0,(cost["currency"] as? String) != nil {
@@ -238,6 +253,7 @@ enum SteamStore {
         }
         game.shots = (obj["screenshots"] as? [Object] ?? []).compactMap { $0["path_full"] as? String }
         let date = (obj["release_date"] as? Object)?["date"] as? String
+        game.releaseLabel = date
         game.comingSoon = (obj["release_date"] as? Object)?["coming_soon"] as? Bool
         let genres = (obj["genres"] as? [Object] ?? []).compactMap { $0["description"] as? String }
         game.genres = genres
@@ -247,7 +263,16 @@ enum SteamStore {
         return game
     }
 
-    static let regions = ["cn":"中国大陆","hk":"中国香港","tw":"中国台湾","jp":"日本","us":"美国"]
+    static let regions = [
+        "cn": "中国大陆", "hk": "中国香港", "jp": "日本", "tw": "中国台湾", "us": "美国",
+        "kr": "韩国", "ru": "俄罗斯", "tr": "土耳其", "ar": "阿根廷", "gb": "英国",
+        "ca": "加拿大", "au": "澳大利亚", "nz": "新西兰", "sg": "新加坡", "my": "马来西亚",
+        "th": "泰国", "id": "印度尼西亚", "ph": "菲律宾", "vn": "越南", "br": "巴西",
+        "mx": "墨西哥", "cl": "智利", "co": "哥伦比亚", "pe": "秘鲁", "fr": "法国",
+        "de": "德国", "it": "意大利", "es": "西班牙", "nl": "荷兰", "pl": "波兰",
+        "ch": "瑞士", "no": "挪威", "se": "瑞典", "fi": "芬兰", "ua": "乌克兰",
+        "kz": "哈萨克斯坦", "za": "南非", "sa": "沙特阿拉伯", "ae": "阿联酋", "in": "印度"
+    ]
     static func parameters(_ region:String) -> [String:String] {
         ["cc":regions[region] == nil ? "cn" : region,"l":"schinese"]
     }
@@ -285,6 +310,11 @@ enum SteamStore {
         var item=StoreItem(id:hit.id,name:hit.name,image:hit.image,price:hit.price,original:hit.original,
                            discount:hit.discount,searchPositivePercent:hit.positivePercent,searchYear:hit.year)
         item.searchTags=hit.tags
+        item.reviewCount = hit.reviews
+        item.amount = hit.cents
+        item.releaseLabel = hit.release
+        item.saleEnd = hit.expiry
+        item.saleStart = hit.began
         return item
     }
 

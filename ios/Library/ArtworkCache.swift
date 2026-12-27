@@ -52,7 +52,7 @@ final class PublicArtworkSession: NSObject, URLSessionTaskDelegate {
         guard let http=response as? HTTPURLResponse,http.statusCode==200,
               let final=http.url,Self.allows(final),http.mimeType?.hasPrefix("image/")==true,data.count<=8*1024*1024,
               let source=CGImageSourceCreateWithData(data as CFData,nil),
-              let image=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:resolution.rawValue] as CFDictionary) else {throw SyncProblem.rejected}
+              let image=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceShouldCacheImmediately:true,kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:resolution.rawValue] as CFDictionary) else {throw SyncProblem.rejected}
         return UIImage(cgImage:image)
     }
 }
@@ -132,6 +132,8 @@ enum GameImages {
                ["header.jpg","library_600x900.jpg","library_hero.jpg","capsule_184x69.jpg","capsule_616x353.jpg"].contains(supplied.lastPathComponent) {
                 add(supplied.deletingLastPathComponent().appendingPathComponent(preferred))
             }
+            // Use the provider's versioned image before guessing bare hero paths.
+            if shape == .hero, derived == id { add(supplied) }
             add(URL(string:base+preferred))
             add(URL(string:legacy+preferred))
             add(supplied)
@@ -241,7 +243,7 @@ struct GameCover:View {
     var body:some View {
         let paths=GameImages.sources(source,steam:steam,shape:shape,extra:extra)
         Color.clear.overlay {
-            PublicArtwork(url:paths.first,alternatives:Array(paths.dropFirst()),resolution:resolution ?? (shape == .hero ? .hero:.display)) {GamePrint(title:shape == .hero ? "" : title)}
+            PublicArtwork(url:paths.first,alternatives:Array(paths.dropFirst()),resolution:resolution ?? (shape == .hero ? .hero:.display)) {GamePrint(title:title)}
         }.clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
 }

@@ -4,7 +4,13 @@ import FoundationNetworking
 #endif
 
 enum StoreSearch {
-    struct Hit: Equatable { let id:Int; let name:String; let price:String?; var image:String?=nil; var discount:Int=0; var original:String?=nil; var year:Int?=nil; var positivePercent:Int?=nil; var tags:[String]=[] }
+    struct Hit: Equatable { let id:Int; let name:String; let price:String?; var image:String?=nil; var discount:Int=0; var original:String?=nil; var year:Int?=nil; var positivePercent:Int?=nil; var tags:[String]=[]
+        var reviews: Int?
+        var cents: Int?
+        var release: String?
+        var expiry: Int?
+        var began: Int?
+    }
     struct Page { let hits:[Hit]; let next:Int? }
     enum Issue: Error { case format, unavailable, httpStatus(Int) }
 
@@ -36,7 +42,7 @@ enum StoreSearch {
         return matches.first
     }
     // Steam public tag IDs, used only as search filters (not inferred genres).
-    static let genreTags=["动作":19,"冒险":21,"角色扮演":122,"策略":9,"模拟":599,"休闲":597,"竞速":699,"体育":701,"独立":492]
+    static let genreTags=["动作":19,"冒险":21,"角色扮演":122,"策略":9,"模拟":599,"休闲":597,"竞速":699,"体育":701,"独立":492,"射击":1774,"格斗":1743,"街机":1773,"解谜":1664,"生存":1662,"开放世界":1695,"恐怖":1667,"合作":1685,"多人":3859,"单人":4182,"沙盒":3810,"免费游玩":113]
     static func tag(_ names:[String])->Int? {
         for name in names {
             if let exact=genreTags[name] {return exact}
@@ -94,8 +100,14 @@ enum StoreSearch {
 
     static func parse(_ html:String,start:Int,total:Int) throws -> Page {
         guard html.utf8.count<=4_000_000, start>=0, total>=0 else { throw Issue.format }
+        var compiled = [String: NSRegularExpression]()
         func first(_ expression:String,_ value:String) throws -> String? {
-            let regex=try NSRegularExpression(pattern:expression,options:[.dotMatchesLineSeparators,.caseInsensitive])
+            let regex: NSRegularExpression
+            if let cached = compiled[expression] { regex = cached }
+            else {
+                regex = try NSRegularExpression(pattern: expression, options: [.dotMatchesLineSeparators, .caseInsensitive])
+                compiled[expression] = regex
+            }
             guard let m=regex.firstMatch(in:value,range:NSRange(value.startIndex...,in:value)),
                   let range=Range(m.range(at:1),in:value) else {return nil}
             return String(value[range])
@@ -113,7 +125,13 @@ enum StoreSearch {
                   let id=Int(raw), id>0, id<=Int(UInt32.max),
                   let title=try first(#"<span[^>]*class=["']title["'][^>]*>(.*?)</span>"#,fragment) else {continue}
             let name=plain(title)
-            let price=try first(#"<div[^>]*class=["']discount_final_price["'][^>]*>(.*?)</div>"#,fragment).map(plain)
+            let quote = try first(#"<(?:div|span)[^>]*class=["'][^"']*\bdiscount_final_price\b[^"']*["'][^>]*>(.*?)</(?:div|span)>"#,fragment).map(plain)
+            let legacy = try first(#"<div[^>]*class=["'][^"']*\bsearch_price\b[^"']*["'][^>]*>(.*?)</div>"#,fragment)
+            let alternate = legacy.map { plain($0.replacingOccurrences(of: #"<strike\b[^>]*>.*?</strike>"#, with:"", options:.regularExpression)) }
+            let price = quote.flatMap(nonemptyQuery) ?? alternate.flatMap(nonemptyQuery)
+            let cents = try first(#"\bdata-price-final=["'](\d{1,10})["']"#, fragment).flatMap(Int.init)
+            let expiry = try first(#"\bdata-discount-expiration=["'](\d{10})["']"#, fragment).flatMap(Int.init)
+            let began = try first(#"\bdata-discount-start-date=["'](\d{10})["']"#, fragment).flatMap(Int.init)
             let original=try first(#"<div[^>]*class=["']discount_original_price["'][^>]*>(.*?)</div>"#,fragment).map(plain)
             let percent=try first(#"data-discount=["']([0-9]{1,3})["']"#,fragment).flatMap(Int.init) ?? 0
             let src=try first(#"<img\b[^>]*?\b(?:data-)?src=["'](https://[^"']+)["']"#,fragment)
@@ -128,6 +146,11 @@ enum StoreSearch {
             // Only read the actual review-summary element, otherwise leave unknown.
             let reviewElement=try first(#"(<span\b[^>]*class=["'][^"']*\bsearch_review_summary\b[^"']*["'][^>]*>)"#,fragment)
             let review=try reviewElement.flatMap{try first(#"data-tooltip-html=["'][^"']*?(\d{1,3})\s*%"#,$0)}.flatMap(Int.init)
+            let count = try reviewElement.flatMap { tag -> Int? in
+                let tip = try first(#"data-tooltip-html=["']([^"']+)["']"#, tag) ?? ""
+                let digits = try first(#"([0-9][0-9,，.\x{00a0} ]*)\s*(?:篇|条|份|个|user reviews?|reviews?|则)"#, tip)
+                return digits.flatMap { Int($0.filter(\.isNumber)) }
+            }
             let tagAttribute=try first(#"data-ds-tagids\s*=\s*["'](\[[0-9,\s]+\])["']"#,fragment)
             var tags=[String]()
             if let tagAttribute,tagAttribute.utf8.count<=2048,
@@ -138,7 +161,8 @@ enum StoreSearch {
             }
             if !name.isEmpty {
                 hits.append(Hit(id:id,name:name,price:price,image:image,discount:min(100,percent),original:original,
-                    year:year,positivePercent:review.flatMap{(0...100).contains($0) ? $0:nil},tags:tags))
+                    year:year,positivePercent:review.flatMap{(0...100).contains($0) ? $0:nil},tags:tags,
+                    reviews: count, cents: cents, release: release.map(plain).flatMap(nonemptyQuery), expiry: expiry, began: began))
             }
         }
         guard !hits.isEmpty || total<=start else { throw Issue.format }
@@ -290,13 +314,18 @@ enum StoreSearch {
         return try parseAchievements(html,appID:appID)
     }
 
-    static func page(board:String,query:String,region:String,start:Int,tag:Int?=nil,language:String="schinese") async throws -> Page {
+    static func page(board:String,query:String,region:String,start:Int,tag:Int?=nil,language:String="schinese",chinese:Bool=false,freeOnly:Bool=false) async throws -> Page {
         var parts=URLComponents(string:"https://store.steampowered.com/search/results/")!
         var params=["cc":region,"l":language,"start":String(start),"count":"25","infinite":"1","category1":"998","query":""]
         if let tag {params["tags"]=String(tag)}
+        if chinese { params["supportedlang"] = "schinese" }
+        if freeOnly { params["maxprice"] = "free" }
         if !query.isEmpty {params["term"]=term(query)}
         else {
-            params["filter"]=["热销":"topsellers","特惠":"specials","新品":"popularnew","即将推出":"comingsoon"][board]
+            params["filter"]=["热销":"topsellers","特惠":"specials","新品":"popularnew","即将推出":"comingsoon",
+                              "最受期待":"popularcomingsoon","近期热门":"popularnew"][board]
+            if board == "最高评分" { params["sort_by"] = "Reviews_DESC" }
+            if board == "最新发布" { params["sort_by"] = "Released_DESC" }
             if board=="特惠" {params["specials"]="1"}
         }
         parts.queryItems=params.map{URLQueryItem(name:$0.key,value:$0.value)}
