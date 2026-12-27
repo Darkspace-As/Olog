@@ -59,6 +59,15 @@ precondition(publicAchievement[1].percent==nil && publicAchievement[1].icon==nil
 precondition(publicAchievement[2].percent==0 && publicAchievement[2].icon==nil)
 do { _=try StoreSearch.parseAchievements("<h3>Login</h3>",appID:55);fatalError("unknown page must not be empty success") }
 catch StoreSearch.Issue.format {}
+let withClasses=publicRows.replacingOccurrences(of:"achieveRow",with:"achieveRow unlocked")
+    .replacingOccurrences(of:"42.1%",with:"<span>42,1%</span>")
+let localizedRows=try StoreSearch.parseAchievements(withClasses,appID:55)
+precondition(localizedRows.count==3 && localizedRows[0].percent==42.1)
+precondition(StoreSearch.cataloguePath(URL(string:"https://steamcommunity.com/achievements/55/?l=schinese")!,appID:55))
+precondition(!StoreSearch.cataloguePath(URL(string:"https://steamcommunity.com/stats/99/achievements/")!,appID:55))
+precondition(!StoreSearch.cataloguePath(URL(string:"https://untrusted.invalid/achievements/55")!,appID:55))
+let rates=try StoreSearch.globalRates(Data(#"{"achievementpercentages":{"achievements":[{"name":"FIRST","percent":"5.2"},{"name":"BAD","percent":105},{"name":"FIRST","percent":1},{"name":"SECOND","percent":0}]}}"#.utf8))
+precondition(rates.count==2 && rates[0].apiOnly && rates[0].percent==5.2 && rates[1].percent==0)
 print("V4-04 search empty, explicit Steam tags and public achievement catalogue")
 
 do {

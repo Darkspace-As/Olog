@@ -257,11 +257,12 @@ enum StoreSearch {
         let description:String
         let icon:String?
         let percent:Double?
+        var apiOnly=false
     }
     static func parseAchievements(_ html:String,appID:Int) throws -> [PublicAchievement] {
         guard appID>0,appID<=Int(UInt32.max),html.utf8.count<=4_000_000 else {throw Issue.format}
         let flags:NSRegularExpression.Options=[.caseInsensitive,.dotMatchesLineSeparators]
-        let rows=try NSRegularExpression(pattern:#"<div\b[^>]*\bclass\s*=\s*["']achieveRow["'][^>]*>"#,options:flags)
+        let rows=try NSRegularExpression(pattern:#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachieveRow\b[^"']*["'][^>]*>"#,options:flags)
         let marks=rows.matches(in:html,range:NSRange(html.startIndex...,in:html))
         guard !marks.isEmpty,marks.count<=5000 else {throw Issue.format}
         func first(_ pattern:String,in input:String)->String? {
@@ -283,7 +284,7 @@ enum StoreSearch {
             let end=index+1<marks.count ? marks[index+1].range.location:(html as NSString).length
             guard let range=Range(NSRange(location:start,length:end-start),in:html) else {throw Issue.format}
             let row=String(html[range])
-            guard let text=first(#"<div\b[^>]*\bclass\s*=\s*["']achieveTxt["'][^>]*>(.*?)</div>"#,in:row),
+            guard let text=first(#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachieveTxt\b[^"']*["'][^>]*>(.*?)</div>"#,in:row),
                   let rawName=first(#"<h3\b[^>]*>(.*?)</h3>"#,in:text) else {continue}
             let name=plain(rawName)
             guard !name.isEmpty,name.count<=300 else {continue}
@@ -291,11 +292,11 @@ enum StoreSearch {
             var icon:String?
             if let raw=first(#"<img\b[^>]*\bsrc\s*=\s*["'](https://[^"']+)["']"#,in:row),
                let url=URL(string:plain(raw)),url.scheme=="https",url.user==nil,url.password==nil,url.port==nil,
-               let host=url.host,(host.hasSuffix(".steamstatic.com") || host=="steamcdn-a.akamaihd.net"),
+               let host=url.host,(host.hasSuffix(".steamstatic.com") || host.hasSuffix(".steamusercontent.com") || host=="steamcdn-a.akamaihd.net"),
                url.path.contains("/apps/\(appID)/") {
                 icon=url.absoluteString
             }
-            let rate=first(#"<div\b[^>]*\bclass\s*=\s*["']achievePercent["'][^>]*>\s*(\d{1,3}(?:[.,]\d+)?)\s*%"#,in:row)
+            let rate=first(#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachievePercent\b[^"']*["'][^>]*>(?:\s|<[^>]+>)*(\d{1,3}(?:[.,]\d+)?)\s*%"#,in:row)
                 .flatMap{Double($0.replacingOccurrences(of:",",with:"."))}
                 .flatMap{(0...100).contains($0) ? $0:nil}
             result.append(PublicAchievement(id:index,name:name,description:description,icon:icon,percent:rate))
@@ -303,17 +304,66 @@ enum StoreSearch {
         guard !result.isEmpty else {throw Issue.format}
         return result
     }
+    static func cataloguePath(_ url:URL,appID:Int) -> Bool {
+        guard url.scheme=="https",url.host=="steamcommunity.com",
+              url.user==nil,url.password==nil,url.port==nil else {return false}
+        let path=url.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
+        return path=="stats/\(appID)/achievements" || path=="achievements/\(appID)"
+    }
+
+    static func globalRates(_ data:Data) throws -> [PublicAchievement] {
+        struct Envelope:Decodable {
+            struct Results:Decodable {
+                struct Item:Decodable {
+                    let name:String
+                    let percent:Double
+                    enum CodingKeys:String,CodingKey {case name,percent}
+                    init(from decoder:Decoder) throws {
+                        let box=try decoder.container(keyedBy:CodingKeys.self)
+                        name=try box.decode(String.self,forKey:.name)
+                        percent=(try? box.decode(Double.self,forKey:.percent))
+                            ?? (try? box.decode(String.self,forKey:.percent)).flatMap(Double.init) ?? -1
+                    }
+                }
+                let achievements:[Item]
+            }
+            let achievementpercentages:Results
+        }
+        guard data.count<=4_000_000 else {throw Issue.format}
+        let values=try JSONDecoder().decode(Envelope.self,from:data).achievementpercentages.achievements
+        guard values.count<=5000 else {throw Issue.format}
+        var seen=Set<String>()
+        let rows=values.enumerated().compactMap { index,item -> PublicAchievement? in
+            let name=item.name.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !name.isEmpty,name.count<=300,(0...100).contains(item.percent),seen.insert(name).inserted else {return nil}
+            return PublicAchievement(id:index,name:name,description:"",icon:nil,percent:item.percent,apiOnly:true)
+        }
+        guard !rows.isEmpty else {throw Issue.unavailable}
+        return rows
+    }
+
     static func publicAchievements(_ appID:Int) async throws -> [PublicAchievement] {
-        guard appID>0,appID<=Int(UInt32.max),
-              let url=URL(string:"https://steamcommunity.com/stats/\(appID)/achievements/?l=schinese") else {throw Issue.format}
-        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:12)
-        request.httpShouldHandleCookies=false
-        let (data,response)=try await publicSession.data(for:request)
-        guard let http=response as? HTTPURLResponse,http.statusCode==200,
-              let final=http.url,final.scheme=="https",final.host==url.host,final.user==nil,final.password==nil,final.port==nil,
-              final.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))=="stats/\(appID)/achievements",
-              data.count<=4_000_000,let html=String(data:data,encoding:.utf8) else {throw Issue.unavailable}
-        return try parseAchievements(html,appID:appID)
+        guard appID>0,appID<=Int(UInt32.max) else {throw Issue.format}
+        let sources=[
+            "https://steamcommunity.com/stats/\(appID)/achievements?l=schinese",
+            "https://steamcommunity.com/achievements/\(appID)?l=english",
+            "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=\(appID)"
+        ]
+        for source in sources {
+            try Task.checkCancellation()
+            guard let url=URL(string:source) else {continue}
+            var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:6)
+            request.httpShouldHandleCookies=false
+            do {
+                let (data,response)=try await publicSession.data(for:request)
+                guard let http=response as? HTTPURLResponse,http.statusCode==200,
+                      let final=http.url,data.count<=4_000_000 else {continue}
+                if url.host=="api.steampowered.com",final==url {return try globalRates(data)}
+                guard cataloguePath(final,appID:appID),let html=String(data:data,encoding:.utf8) else {continue}
+                return try parseAchievements(html,appID:appID)
+            } catch {try Task.checkCancellation()}
+        }
+        throw Issue.unavailable
     }
 
     // Only share public first pages. No search terms, library IDs or server credentials.
