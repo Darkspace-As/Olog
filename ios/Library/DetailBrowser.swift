@@ -61,24 +61,12 @@ private struct DetailWebContent:UIViewRepresentable {
 struct DetailBrowser:View {
     let title:String
     let url:URL
-    var score:Int?=nil
     @Environment(\.openURL) private var openURL
     @StateObject private var session=DetailWebSession()
 
     var body:some View {
         let address=session.current ?? url
         VStack(spacing:0) {
-            if let score {
-                HStack {
-                    Text(String(score)).font(.title.bold().monospacedDigit()).padding(9)
-                        .background(Color.teal.opacity(0.15),in:.rect(cornerRadius:12))
-                    VStack(alignment:.leading) {
-                        Text("Metacritic").font(.headline)
-                        Text("Steam 收录 · 媒体综合评分 / 100").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }.padding(.horizontal).padding(.vertical,8)
-            }
             HStack {
                 if session.canGoBack {
                     Button {session.view.goBack()} label:{Image(systemName:"chevron.left")}.accessibilityLabel("上一网页")

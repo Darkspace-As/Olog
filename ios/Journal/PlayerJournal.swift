@@ -285,6 +285,9 @@ struct CachedAchievement: Decodable, Identifiable {
         profiles=[];shelves=SmartShelfSnapshot()
         reloadCache()
     }
+    func matchesDetail(_ expected:ActivityScope)->Bool {
+        configured && hasProfileSnapshot && expected==ActivityScope(base:base,key:secret,archive:archive)
+    }
     func profile(_ id: PersonalIdentity) -> PersonalProfile {
         profiles.first(where:{$0.identity == id}) ?? PersonalProfile(identity:id)
     }

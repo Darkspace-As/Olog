@@ -234,7 +234,7 @@ struct PriceWatchPanel: View {
     let base: URL?
     let key: String
     let confirmed: Bool
-    var compact: Bool = false
+    let onRead:([String],WatchedGame?)->Void
     @State private var row: WatchedGame?
     @State private var activeScope:[String]?
     @State private var request:ScopedRequest?
@@ -263,7 +263,7 @@ struct PriceWatchPanel: View {
         do {
             let value = try await client.item(game,region,record:confirmed)
             guard !Task.isCancelled,current.accepts(request,scope:quoteScope),activeScope==target else {return}
-            row=value;loaded=true
+            row=value;loaded=true;onRead(scope,value)
         } catch {
             if !Task.isCancelled,current.accepts(request,scope:quoteScope),activeScope==target {
                 failure="暂时无法读取收藏状态"
@@ -281,58 +281,28 @@ struct PriceWatchPanel: View {
             else {value=try await client.add(game,region,confirmed:confirmed)}
             guard current.accepts(request,scope:scope),activeScope==expected else {return}
             if Task.isCancelled {failure="无法确认收藏操作结果，请重新读取。";return}
-            row=value;loaded=true
+            row=value;loaded=true;onRead(scope,value)
         } catch {
             if current.accepts(request,scope:scope),activeScope==expected {
                 loaded=false;failure="无法确认收藏操作结果，请重新读取。"
             }
         }
     }
-    var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            Button {
-                let target=scope
-                if visibleRow != nil {removalScope=target;removing=true}
-                else {Task {await change(expected:target,remove:false)}}
-            } label: {
-                Label(visibleRow == nil ? "收藏并追踪价格" : "已收藏 · 取消追踪",systemImage:visibleRow == nil ? "bookmark" : "bookmark.fill")
-                    .frame(maxWidth:.infinity)
-            }.buttonStyle(.bordered).disabled(!visibleLoaded || visibleBusy)
-            if visibleBusy || (!visibleLoaded && visibleFailure.isEmpty) { ProgressView().frame(maxWidth:.infinity) }
-            if !visibleFailure.isEmpty {
-                HStack {
-                    Text(visibleFailure).font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("重试") { Task { await load() } }.font(.caption)
-                }
-            }
-            if let row=visibleRow,!compact {
-                if row.comingSoon == true { Label("即将发行 · "+releaseCountdown(row.release),systemImage:"calendar").font(.caption).foregroundStyle(accent) }
-                HStack {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(row.price?.label ?? "—").font(.title3.bold())
-                        Text("最近采集价").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(row.lowest?.label ?? "—").font(.title3.bold()).foregroundStyle(accent)
-                        Text("已记录最低价").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                let history = (row.history ?? []).filter { $0.currency == row.price?.currency }
-                if !history.isEmpty {
-                    Chart(history) { point in
-                        LineMark(x:.value("日期",point.date),y:.value("价格",Double(point.amount)/100))
-                            .foregroundStyle(accent)
-                        PointMark(x:.value("日期",point.date),y:.value("价格",Double(point.amount)/100))
-                            .foregroundStyle(accent).symbolSize(13)
-                    }.chartYAxis { AxisMarks(position:.leading) }.frame(height:120)
-                        .accessibilityLabel("已采集的价格趋势")
-                }
-                if row.checked > 0 { Text("读取于 "+Date(timeIntervalSince1970:Double(row.checked)).formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary) }
-                Text((row.failed != 0 ? "最新报价不可用，保留已记录数据。":"")+"仅统计 PlayLog 开始追踪后的报价，非全历史史低。").font(.caption).foregroundStyle(.secondary)
-            }
-        }.padding(.vertical,5)
+    var body:some View {
+        Button {
+            let target=scope
+            if !visibleFailure.isEmpty {Task {await load()}}
+            else if visibleRow != nil {removalScope=target;removing=true}
+            else {Task {await change(expected:target,remove:false)}}
+        } label:{
+            Group {
+                if !visibleFailure.isEmpty {Image(systemName:"arrow.clockwise")}
+                else if !visibleLoaded || visibleBusy {ProgressView().controlSize(.small)}
+                else {Image(systemName:visibleRow==nil ? "bookmark":"bookmark.fill")}
+            }.font(.subheadline.weight(.semibold)).frame(width:44,height:44)
+        }.buttonStyle(.plain).foregroundStyle(visibleRow==nil ? Color.primary:accent)
+         .disabled(visibleBusy || (!visibleLoaded && visibleFailure.isEmpty))
+         .accessibilityLabel(!visibleFailure.isEmpty ? "重新读取收藏状态" : (visibleRow==nil ? "收藏并追踪价格":"已收藏，取消追踪"))
          .task(id:quoteScope) {await load()}
          .onChange(of:scope) {_,_ in removing=false;removalScope=nil}
          .confirmationDialog("取消收藏并清除该地区的追踪记录？",isPresented:$removing,titleVisibility:.visible) {
@@ -505,5 +475,48 @@ enum DiscoveryLows {
             } else { points[row.appid] = history.min(by: { $0.amount < $1.amount }) }
         }
         return points
+    }
+}
+
+struct DetailPriceHistory:View {
+    @Environment(\.playlogAccent) private var accent
+    let game:StoreItem
+    let row:WatchedGame?
+    var body:some View {
+        let currency=game.currency ?? row?.price?.currency
+        let points=(row?.history ?? []).filter{$0.currency==currency}.sorted{$0.stamp<$1.stamp}
+        let low=currency==row?.price?.currency ? row?.lowest?.label:nil
+        VStack(alignment:.leading,spacing:10) {
+            Text("近期价格").font(.headline)
+            HStack {
+                value(game.price ?? row?.price?.label ?? "—",game.price==nil ? "上次报价":"当前价格")
+                Spacer()
+                value(low ?? "—","追踪最低价")
+            }
+            if !points.isEmpty {
+                Chart(points.suffix(90)) { point in
+                    LineMark(x:.value("日期",point.date),y:.value("价格",Double(point.amount)/100))
+                        .interpolationMethod(.stepEnd).foregroundStyle(accent)
+                    PointMark(x:.value("日期",point.date),y:.value("价格",Double(point.amount)/100))
+                        .foregroundStyle(accent).symbolSize(14)
+                }.chartYAxis {AxisMarks(position:.leading)}.frame(height:112)
+                ForEach(points.suffix(3).reversed()) {point in
+                    HStack {
+                        Text(point.date,format:.dateTime.year().month().day()).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(point.label).monospacedDigit()
+                    }.font(.caption)
+                }
+            } else {
+                Text("暂无该地区的历史报价").font(.caption).foregroundStyle(.secondary)
+            }
+            if row?.comingSoon==true {Text(releaseCountdown(row?.release)).font(.caption)}
+        }.modifier(PlayLogCard())
+    }
+    private func value(_ text:String,_ label:String)->some View {
+        VStack(alignment:.leading,spacing:3) {
+            Text(text).font(.headline.monospacedDigit())
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
