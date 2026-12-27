@@ -117,6 +117,8 @@ final class HostLifecycleTests: XCTestCase {
         a.show(on: windowA)
         let cover = try XCTUnwrap(windowA.subviews.last)
         XCTAssertEqual(cover.accessibilityIdentifier, "shell.scene.privacy")
+        XCTAssertEqual(cover.accessibilityLabel, "OneLog，内容已隐藏")
+        XCTAssertEqual(cover.subviews.compactMap { ($0 as? UILabel)?.text }, ["OneLog"])
         XCTAssertTrue(cover.isOpaque)
         XCTAssertEqual(cover.frame, windowA.bounds)
         a.show(on: windowA)

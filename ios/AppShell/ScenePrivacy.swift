@@ -57,10 +57,10 @@ import UIKit
             view.isOpaque = true
             view.isAccessibilityElement = true
             view.accessibilityViewIsModal = true
-            view.accessibilityLabel = "PlayLog，内容已隐藏"
+            view.accessibilityLabel = "OneLog，内容已隐藏"
             view.accessibilityIdentifier = "shell.scene.privacy"
             let brand = UILabel()
-            brand.text = "PlayLog"
+            brand.text = "OneLog"
             brand.textColor = .secondaryLabel
             brand.font = .preferredFont(forTextStyle: .title2)
             brand.adjustsFontForContentSizeCategory = true

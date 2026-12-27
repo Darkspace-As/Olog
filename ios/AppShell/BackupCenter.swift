@@ -42,7 +42,7 @@ private enum PlaintextExport: Identifiable {
 
     var id: String {
         if case .member(let item) = self { return item.filename }
-        return "PlayLog.playlogset"
+        return "OneLog.playlogset"
     }
 }
 
@@ -420,7 +420,7 @@ struct BackupCenter: View {
                     try await job.value
                 } onCancel: { job.cancel() }
                 try Task.checkCancellation()
-                offer(bytes, as: "PlayLog.playlogset")
+                offer(bytes, as: "OneLog.playlogset")
             } catch { if !Task.isCancelled { feedback = "未能生成组合备份。" } }
         }
     }
@@ -590,7 +590,7 @@ private struct BackupPasswordPage: View {
                     Label(request.saving ? "保护私人记录" : "验证加密备份", systemImage: "lock.shield")
                 } footer: {
                     if request.saving {
-                        Text("请使用至少 12 个字符的独立长密码，并另行妥善保管。PlayLog 不保存密码，遗忘后无法恢复。")
+                        Text("请使用至少 12 个字符的独立长密码，并另行妥善保管。OneLog 不保存密码，遗忘后无法恢复。")
                     } else {
                         Text("验证后可选择要取出的文件。应用内的记录不会自动改变。")
                     }
@@ -645,7 +645,7 @@ private struct BackupPasswordPage: View {
                 case .protect(let files):
                     let raw = try files.encode(digest: BackupCenter.digest)
                     let sealed = try BackupLock.seal(raw, password: secret)
-                    return .encrypted(sealed, "PlayLog.playloglock", try BackupLock.ExportCheck(sealed))
+                    return .encrypted(sealed, "OneLog.playloglock", try BackupLock.ExportCheck(sealed))
                 case .member(let files, let id):
                     let output = try BackupLock.sealMember(id, in: files, password: secret, digest: BackupCenter.digest)
                     return .encrypted(output.bytes, output.filename, try BackupLock.ExportCheck(output.bytes))
