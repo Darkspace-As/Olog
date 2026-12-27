@@ -59,6 +59,9 @@ precondition(publicAchievement[1].percent==nil && publicAchievement[1].icon==nil
 precondition(publicAchievement[2].percent==0 && publicAchievement[2].icon==nil)
 do { _=try StoreSearch.parseAchievements("<h3>Login</h3>",appID:55);fatalError("unknown page must not be empty success") }
 catch StoreSearch.Issue.format {}
+precondition(StoreSearch.Facet.genre("动作").parameters==["tags":"19"])
+precondition(StoreSearch.Facet.developer("A & B").parameters==["developer":"A & B"])
+precondition(StoreSearch.Facet.publisher("A").parameters==["publisher":"A"])
 let withClasses=publicRows.replacingOccurrences(of:"achieveRow",with:"achieveRow unlocked")
     .replacingOccurrences(of:"42.1%",with:"<span>42,1%</span>")
 let localizedRows=try StoreSearch.parseAchievements(withClasses,appID:55)

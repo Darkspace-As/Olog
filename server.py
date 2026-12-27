@@ -543,6 +543,7 @@ class API(BaseHTTPRequestHandler):
                 route=parsed.path
                 if route=='/store/browse':return self.reply(200,store_catalog.browse(q.get('region','cn'),q.get('q','')))
                 if route=='/store/details':return self.reply(200,store_catalog.details(q['id'],q.get('region','cn')))
+                if route=='/store/title':return self.reply(200,store_catalog.english_title(q['id'],q.get('region','cn')))
                 if route=='/store/deck':return self.reply(200,store_catalog.deck(q['id'],q.get('region','cn')))
                 if route=='/store/activity':return self.reply(200,market_monitor.activity(DB,q['id']))
                 if route=='/store/followed':return self.reply(200,market_monitor.followed(DB))

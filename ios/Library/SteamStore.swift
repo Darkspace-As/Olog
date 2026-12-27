@@ -37,6 +37,25 @@ struct StoreItem: Identifiable {
     var dlc: [Int] = []
     var achievementTotal: Int?
     var metacritic: Int?
+    var criticURL:URL?
+    var press=""
+    var article=[StoreArticle]()
+    var achievementSamples=[StoreSearch.PublicAchievement]()
+    var chineseSupport:Bool? {
+        if let supportsChinese {return supportsChinese}
+        if languages.isEmpty {return nil}
+        return ["中文","chinese","简体","繁体"].contains {languages.localizedCaseInsensitiveContains($0)}
+    }
+    var featureLabels:[String] {
+        [chineseSupport.map{$0 ? "支持中文":"未列中文"} ?? "中文待确认",
+         capabilities.contains("多人") ? "支持多人":"多人未标注",
+         capabilities.contains("在线多人") ? "支持联网":"联网未标注"]
+    }
+    func matchingExpiry(_ quote:StoreItem)->Int? {
+        guard quote.id==id,amount != nil,amount==quote.amount,currency != nil,currency==quote.currency,
+              displayDiscount != nil,displayDiscount==quote.displayDiscount else {return nil}
+        return quote.saleEnd
+    }
     /// Show discount only when a current price and a valid provider discount exist.
     var displayDiscount: Int? {
         guard let price, !price.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
@@ -134,6 +153,10 @@ enum SteamStore {
         game.dlc=obj["dlc"] as? [Int] ?? []
         game.achievementTotal=obj["achievement_total"] as? Int
         game.metacritic=obj["metacritic"] as? Int
+        game.criticURL=StoreArticle.critic(obj["critic_url"] as? String)
+        game.press=obj["press"] as? String ?? ""
+        game.article=(obj["article"] as? [[String]] ?? []).prefix(54).compactMap{StoreArticle($0)}
+        game.achievementSamples=StoreArticle.samples(obj["achievement_samples"] as? [[String]] ?? [],id:id)
         if let stamp=obj["checked"] as? Int,stamp > 0 { game.checked=Date(timeIntervalSince1970:Double(stamp)) }
         game.metadata=[("发行日期",obj["release"] as? String ?? ""),("开发商",obj["developers"] as? String ?? ""),
                        ("发行商",obj["publishers"] as? String ?? ""),("类型",game.genres.joined(separator:" · "))].filter{ !$0.1.isEmpty }
@@ -239,6 +262,13 @@ enum SteamStore {
         game.dlc = (obj["dlc"] as? [Int] ?? []).filter { $0 > 0 }
         game.achievementTotal = (obj["achievements"] as? Object)?["total"] as? Int
         game.metacritic = (obj["metacritic"] as? Object)?["score"] as? Int
+        if includeDLC {
+            game.article=StoreArticle.parse(obj)
+            game.press=String(plain(obj["reviews"] as? String ?? "").prefix(4000))
+            game.criticURL=StoreArticle.critic((obj["metacritic"] as? Object)?["url"] as? String)
+            let highlighted=(obj["achievements"] as? Object)?["highlighted"] as? [Object] ?? []
+            game.achievementSamples=StoreArticle.samples(highlighted.map{[$0["name"] as? String ?? "",$0["path"] as? String ?? ""]},id:id)
+        }
         let platforms = obj["platforms"] as? Object ?? [:]
         for (key,name) in [("windows","Windows"),("mac","macOS"),("linux","Linux")] {
             if platforms[key] as? Bool == true { game.systems.append(name) }
@@ -332,6 +362,23 @@ enum SteamStore {
         try Task.checkCancellation()
         guard groups.values.contains(where:{!$0.isEmpty}) else {throw Failure.invalid}
         return groups
+    }
+
+    static func englishTitle(_ id:Int,region:String,gateway:Gateway?) async throws -> String {
+        if let gateway {
+            let raw=try await gateway.read("store/title",["id":String(id),"region":region])
+            guard raw["id"] as? Int==id,let value=raw["name"] as? String,
+                  let name=StoreSearch.nonemptyQuery(value),name.count<=300 else {throw Failure.invalid}
+            return name
+        }
+        var params=parameters(region)
+        params["l"]="english";params["appids"]=String(id);params["filters"]="basic"
+        let result=try await fetch("https://store.steampowered.com/api/appdetails",params)
+        guard let response=result[String(id)] as? Object,response["success"] as? Bool==true,
+              let data=response["data"] as? Object,data["steam_appid"] as? Int==id,
+              let raw=data["name"] as? String,let name=StoreSearch.nonemptyQuery(raw),name.count<=300
+        else {throw Failure.invalid}
+        return name
     }
 
     static func details(_ id:Int,region:String = "cn",gateway:Gateway? = nil) async throws -> StoreItem {
@@ -428,5 +475,67 @@ enum SteamStore {
         let next=data["cursor"] as? String
         return OpinionPage(entries:entries,cursor:entries.isEmpty || next == cursor ? nil : next,count:comparable ? total : nil,
                            positive:comparable ? positive : nil,label:comparable ? summary["review_score_desc"] as? String : nil,checked:.now)
+    }
+}
+
+/// The article renderer never receives executable store markup.
+enum StoreArticle:Equatable {
+    case text(String), image(URL), video(URL)
+
+    static func critic(_ value:String?) -> URL? {
+        guard let value,var parts=URLComponents(string:value),
+              ["http","https"].contains(parts.scheme ?? ""),["www.metacritic.com","metacritic.com"].contains(parts.host ?? ""),
+              parts.user==nil,parts.password==nil,parts.port==nil,parts.path.hasPrefix("/game/") else {return nil}
+        parts.scheme="https";parts.query=nil;parts.fragment=nil
+        return parts.url
+    }
+    static func asset(_ raw:String)->URL? {
+        guard raw.count<=2000,let url=URL(string:raw),url.scheme=="https",url.user==nil,url.password==nil,url.port==nil,
+              let host=url.host,host.hasSuffix(".steamstatic.com") || host.hasSuffix(".steamusercontent.com") else {return nil}
+        return url
+    }
+    init?(_ row:[String]) {
+        guard row.count==2,!row[1].isEmpty else {return nil}
+        if row[0]=="text" {self = .text(String(row[1].prefix(18000)));return}
+        guard let url=Self.asset(row[1]) else {return nil}
+        switch row[0] {
+        case "image": self = .image(url)
+        case "video": self = .video(url)
+        default: return nil
+        }
+    }
+    static func samples(_ rows:[[String]],id:Int) -> [StoreSearch.PublicAchievement] {
+        rows.prefix(12).enumerated().compactMap { index,row in
+            guard row.count==2,let name=StoreSearch.nonemptyQuery(row[0]) else {return nil}
+            let icon=asset(row[1]).flatMap{$0.path.contains("/apps/\(id)/") ? $0.absoluteString:nil}
+            return StoreSearch.PublicAchievement(id:index,name:String(name.prefix(300)),description:"",icon:icon,percent:nil)
+        }
+    }
+    static func parse(_ raw:SteamStore.Object) -> [Self] {
+        let html=String(((raw["about_the_game"] ?? raw["detailed_description"]) as? String ?? "").prefix(120000))
+        var blocks=[Self]()
+        var cursor=html.startIndex
+        func paragraph(_ part:Substring) {
+            let text=SteamStore.plain(String(part))
+            if !text.isEmpty {blocks.append(.text(String(text.prefix(18000))))}
+        }
+        let pattern=#"(?i)<(img|source|video)\b[^>]*?\s(?:data-)?src\s*=\s*["']([^"']+)["'][^>]*>"#
+        if let regex=try? NSRegularExpression(pattern:pattern) {
+            for match in regex.matches(in:html,range:NSRange(html.startIndex...,in:html)) {
+                if blocks.count>=48 {break}
+                guard let full=Range(match.range,in:html),let kind=Range(match.range(at:1),in:html),
+                      let src=Range(match.range(at:2),in:html),let url=asset(SteamStore.plain(String(html[src]))) else {continue}
+                paragraph(html[cursor..<full.lowerBound])
+                blocks.append(html[kind].lowercased()=="img" ? .image(url):.video(url))
+                cursor=full.upperBound
+            }
+        }
+        paragraph(html[cursor...])
+        for movie in (raw["movies"] as? [SteamStore.Object] ?? []).prefix(3) {
+            let mp4=movie["mp4"] as? SteamStore.Object
+            let sources:[Any?]=[mp4?["480"],mp4?["max"],movie["hls_h264"]]
+            if let url=sources.compactMap({asset($0 as? String ?? "")}).first,!blocks.contains(.video(url)) {blocks.append(.video(url))}
+        }
+        return blocks
     }
 }

@@ -386,13 +386,36 @@ enum StoreSearch {
     }
     private static let boardCache = BoardCache()
 
-    static func page(board:String,query:String,region:String,start:Int,tag:Int?=nil,language:String="schinese",chinese:Bool=false,freeOnly:Bool=false,refresh:Bool=false) async throws -> Page {
+    enum Facet:Hashable {
+        case developer(String), publisher(String), genre(String), language, multiplayer, online
+        var title:String {
+            switch self {
+            case .developer(let value),.publisher(let value),.genre(let value):return value
+            case .language:return "支持中文"
+            case .multiplayer:return "多人游戏"
+            case .online:return "联网游戏"
+            }
+        }
+        var parameters:[String:String] {
+            switch self {
+            case .developer(let name):return ["developer":name]
+            case .publisher(let name):return ["publisher":name]
+            case .genre(let genre):
+                return StoreSearch.tag([genre]).map{["tags":String($0)]} ?? ["term":genre]
+            case .language:return ["supportedlang":"schinese,tchinese"]
+            case .multiplayer:return ["category2":"1"]
+            case .online:return ["category3":"36,38,20"]
+            }
+        }
+    }
+    static func page(board:String,query:String,region:String,start:Int,tag:Int?=nil,language:String="schinese",chinese:Bool=false,freeOnly:Bool=false,refresh:Bool=false,facet:Facet?=nil) async throws -> Page {
         var parts=URLComponents(string:"https://store.steampowered.com/search/results/")!
         var params=["cc":region,"l":language,"start":String(start),"count":"25","infinite":"1","category1":"998","query":""]
         if let tag {params["tags"]=String(tag)}
         if chinese { params["supportedlang"] = "schinese" }
         if freeOnly { params["maxprice"] = "free" }
-        if !query.isEmpty {params["term"]=term(query)}
+        if let facet {params.merge(facet.parameters){_,new in new}}
+        else if !query.isEmpty {params["term"]=term(query)}
         else {
             params["filter"]=["热销":"topsellers","特惠":"specials","新品":"popularnew","即将推出":"comingsoon",
                               "最受期待":"popularcomingsoon","近期热门":"popularnew"][board]
