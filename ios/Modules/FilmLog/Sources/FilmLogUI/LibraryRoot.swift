@@ -441,11 +441,11 @@ extension MediaKind {
     private var libraryPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 4) { Text("我的片库").font(.title2.bold()); Text("\(model.entries.count) 部作品").font(.subheadline).foregroundStyle(.secondary) }
-                    Spacer()
-                    if let requestSwitch { Button(action: requestSwitch) { Image(systemName: "square.grid.2x2").frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("切换应用").accessibilityIdentifier("shell.switch.film") }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("我的片库").font(.title2.bold())
+                    Text("\(model.entries.count) 部作品").font(.subheadline).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 statusPicker
                 if !model.ready { if model.busy { ProgressView() } else { Button("重新读取档案") { Task { await model.load() } } } }
                 else {
@@ -460,9 +460,19 @@ extension MediaKind {
                     } else { entryGrid(entries) }
                 }
             }.padding(18)
-        }.background(FilmSurface()).navigationTitle("FilmLog")
+        }.background(FilmSurface())
+        .navigationTitle(requestSwitch == nil ? "FilmLog" : "片库")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $libraryQuery, prompt: "搜索当前片库")
         .toolbar {
+            if let requestSwitch {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: requestSwitch) {
+                        Label("切换应用", systemImage: "square.grid.2x2")
+                    }
+                    .accessibilityIdentifier("shell.switch.film")
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
                     Picker("类型", selection: $mediaFilter) {
