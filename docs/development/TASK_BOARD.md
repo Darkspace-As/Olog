@@ -1,5 +1,10 @@
 # PlayLog 长期任务看板
 
+## 2026-12-29 · 游戏方案 F
+
+- [x] [Games 六阶段源码和本地回归](../product/PLAYLOG-PLAN-F.md)
+- [ ] Xcode 构建与原生测试，真实 Steam 补读，原入口、六布局及八配色的截图与手势复核。
+
 ## 2026-12-29 · 游戏模块 Build 17 反馈
 
 - [x] [游戏模块源码与本地验证](../product/PLAYLOG-BUILD18.md)
