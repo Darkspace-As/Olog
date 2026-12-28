@@ -583,10 +583,15 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var footprintContent: some View {
             let day=DayActivitySnapshot(rows:rows,day:selected)
             return List {
-                ActivityCalendar(rows:visible,selected:$selected).id("library.history.top")
-                PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{
-                    DayCoverSummary(day:day,date:selected)
-                }.accessibilityIdentifier("footprint.day")
+                Section {
+                    ActivityCalendar(rows:visible,selected:$selected)
+                        .id("library.history.top")
+                }.listSectionSpacing(14)
+                Section {
+                    PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{
+                        DayCoverSummary(day:day,date:selected)
+                    }.accessibilityIdentifier("footprint.day")
+                }
                 if !day.plays.isEmpty {
                     Section("当天游玩 · \(day.plays.count)") {
                         DayActivityRows(rows:Array(day.plays.prefix(3)),kind:.play)
@@ -683,8 +688,8 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var profileActions:some View {
         let linked=playerScope==toolScope && toolScope != nil && !playerReadError
         let source=rows.filter{$0.deleted != true}
-        let columns=Array(repeating:GridItem(.flexible(),spacing:10),count:textSize.isAccessibilitySize ? 1:2)
-        return LazyVGrid(columns:columns,spacing:10) {
+        let columns=Array(repeating:GridItem(.flexible(),spacing:12),count:textSize >= .xxxLarge ? 1:2)
+        return LazyVGrid(columns:columns,spacing:12) {
             PlayLogRootLink {
                 PersonalAchievementCenter(rows:source,profiles:linked ? players:[],base:connected ? URL(string:host):nil,key:key)
             } label: {
@@ -703,7 +708,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     PlayerShortcut(title:"小程序",symbol:"square.grid.2x2.fill",tint:.purple)
                 }.accessibilityIdentifier("profile.tools")
             } else {
-                PlayerShortcut(title:"小程序已暂停",symbol:"lock.fill",tint:.secondary)
+                PlayerShortcut(title:"小程序已暂停",symbol:"lock.fill",tint:.secondary).disabled(true)
             }
         }.buttonStyle(.plain)
     }
@@ -711,7 +716,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var profileTab: some View {
         PlayLogRootStack { path in
             ScrollView {
-                VStack(alignment:.leading,spacing:10) {
+                VStack(alignment:.leading,spacing:14) {
                     playerHeader(path:path)
                     profileActions
                 }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom,24)

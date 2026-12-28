@@ -1304,16 +1304,18 @@ struct Accounts: View {
     }
 
     private var platformPicker:some View {
-        VStack(spacing:8) {
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:textSize.isAccessibilitySize ? 2:3),spacing:8) {
-                ForEach(LibrarySite.allCases.filter {base==nil || !$0.console},id:\.self) { site in
-                    Button {
-                        if site == .steam && base != nil { Task { await steam() } }
-                        else if site == .gog && base != nil {message="";gogInput="";gogSheet=true}
-                        else { open(site,publicOnly:site == .gog && base==nil) }
-                    } label: {PlatformTile(site:site,remote:base != nil)}
-                    .buttonStyle(.plain).accessibilityIdentifier("account.add."+site.rawValue)
-                    .disabled(revision==nil || (site == .steam && !attempt.isEmpty))
+        VStack(spacing:14) {
+            GlassEffectContainer(spacing:0) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:14),count:textSize.isAccessibilitySize ? 2:3),spacing:14) {
+                    ForEach(LibrarySite.allCases.filter {base==nil || !$0.console},id:\.self) { site in
+                        Button {
+                            if site == .steam && base != nil { Task { await steam() } }
+                            else if site == .gog && base != nil {message="";gogInput="";gogSheet=true}
+                            else { open(site,publicOnly:site == .gog && base==nil) }
+                        } label: {PlatformTile(site:site,remote:base != nil)}
+                        .buttonStyle(.plain).accessibilityIdentifier("account.add."+site.rawValue)
+                        .disabled(revision==nil || (site == .steam && !attempt.isEmpty))
+                    }
                 }
             }
             if base != nil {
@@ -1406,9 +1408,11 @@ struct Accounts: View {
                 }
             }
             Section("添加账号") {
-                platformPicker.listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top:4,leading:2,bottom:4,trailing:2))
-            }
+                platformPicker
+                    .listRowInsets(EdgeInsets(top:8,leading:4,bottom:12,trailing:4))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }.listSectionSeparator(.hidden)
             if importError {Button("读取来源失败 · 重试") {Task {await fetchImports()}}}
             if base==nil && (!browsers.isEmpty || pendingRevocation) {
                 Section {

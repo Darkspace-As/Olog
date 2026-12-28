@@ -335,8 +335,10 @@ struct PlayerBanner:View {
     let profile:BrowserProfile
     let stats:PlayerStats
     @Environment(\.dynamicTypeSize) private var type
-    var compact=false
-    init(_ profile:BrowserProfile,compact:Bool=false) {
+    let compact:Bool
+    let selectionSaved:Bool
+    init(_ profile:BrowserProfile,compact:Bool=false,selectionSaved:Bool=false) {
+        self.selectionSaved=selectionSaved
         self.profile=profile;self.compact=compact
         stats=PlayerStats(profile.library,site:profile.site)
     }
@@ -366,17 +368,8 @@ struct PlayerBanner:View {
                 stat(stats.minutes.map{(Double($0)/60).formatted(.number.precision(.fractionLength(0...1)))} ?? "—",stats.timeKnown < stats.count ? "已知小时":"累计小时")
                 stat(stats.earned.map{String($0)} ?? "—",profile.site == .psn ? "已知奖杯":"已知成就")
             }
-            if !compact && stats.count>0 && (stats.timeKnown<stats.count || stats.achievementsKnown<stats.count) {
-                Text("时长覆盖 \(stats.timeKnown)/\(stats.count) · 成就覆盖 \(stats.achievementsKnown)/\(stats.count)")
-                    .font(.caption2).opacity(0.84).fixedSize(horizontal:false,vertical:true)
-            }
-            if !compact {
-                if let date=profile.lastRead {
-                    Text("最近成功读取 " + date.formatted(date:.abbreviated,time:.shortened)).font(.caption).opacity(0.84)
-                }
-                if profile.declaredRegion != nil {
-                    Text("地区 " + profile.regionLabel).font(.caption).opacity(0.84)
-                }
+            if !compact && profile.declaredRegion != nil {
+                Text("地区 " + profile.regionLabel).font(.caption).opacity(0.84)
             }
             if compact && !stats.top.isEmpty {
                 HStack(spacing:5) {
@@ -384,13 +377,18 @@ struct PlayerBanner:View {
                         game.artwork(profile.site,resolution:.thumbnail).frame(maxWidth:110).frame(height:36).clipShape(.rect(cornerRadius:6))
                     }
                 }
-            } else if stats.top.isEmpty {
+            } else if compact && stats.top.isEmpty {
                 Label("打开账号，读取游戏库",systemImage:"arrow.down.circle").font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal:false,vertical:true)
             }
             HStack(spacing:6) {
                 Circle().fill(profile.issue == nil ? (profile.lastRead==nil ? Color.gray:.mint):.orange).frame(width:7,height:7)
-                Text(profile.status).fixedSize(horizontal:false,vertical:true)
+                if selectionSaved {
+                    Text("已选游戏已入库 · "+profile.status)
+                        .fixedSize(horizontal:false,vertical:true).accessibilityIdentifier("account.synced")
+                } else {
+                    Text(profile.status).fixedSize(horizontal:false,vertical:true)
+                }
                 Spacer()
                 if stats.pairedCoverage > 0 {Text("\(stats.perfect) 款全成就")}
             }.font(.caption2)
@@ -506,6 +504,7 @@ struct AccountLibraryToolbar: View {
     @Binding var timeFilter:AccountLibraryOverview.TimeFilter
     @Binding var ordering:String
     @Binding var grid:Bool
+    var selectGames:(() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var type
     private var filtering:Bool { !search.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || timeFilter != .all }
     private var showingGrid:Bool { grid && !type.isAccessibilitySize }
@@ -540,7 +539,9 @@ struct AccountLibraryToolbar: View {
                 }
             }.padding(.horizontal,PlayLogUI.small).frame(minHeight:PlayLogUI.touchTarget)
                 .background(.quaternary,in:.rect(cornerRadius:PlayLogUI.compactRadius))
-            HStack {
+            let filters = type.isAccessibilitySize || (filtering && selectGames != nil)
+                ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout())
+            filters {
                 Menu {
                     Picker("游玩状态",selection:$timeFilter) {
                         ForEach(AccountLibraryOverview.TimeFilter.allCases){value in Text(value.rawValue).tag(value)}
@@ -549,7 +550,12 @@ struct AccountLibraryToolbar: View {
                     Label(timeFilter == .all ? "全部时长":timeFilter.rawValue,systemImage:"line.3.horizontal.decrease.circle")
                         .font(.subheadline).frame(minHeight:PlayLogUI.touchTarget)
                 }.accessibilityIdentifier("account.timeFilter")
-                Spacer()
+                if !type.isAccessibilitySize && !(filtering && selectGames != nil) { Spacer() }
+                if let selectGames {
+                    Button(action:selectGames) { Label("选择入库",systemImage:"checkmark.circle") }
+                        .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
+                        .accessibilityIdentifier("account.select")
+                }
                 if filtering {
                     Button("清除筛选"){search="";timeFilter = .all}.font(.caption)
                         .frame(minHeight:PlayLogUI.touchTarget)
@@ -861,13 +867,13 @@ struct PlatformTile:View {
         }
     }
     var body:some View {
-        VStack(spacing:5) {
-            PlatformMark(site:site,size:18).frame(width:28,height:28)
-                .foregroundStyle(.white).background(site.ink,in:.rect(cornerRadius:8))
+        VStack(spacing:7) {
+            PlatformMark(site:site,size:21).frame(width:34,height:34)
+                .foregroundStyle(.white).background(site.ink,in:.rect(cornerRadius:10))
             Text(site == .nintendo ? "Switch" : site.rawValue)
                 .font(.caption.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
-        }.padding(.vertical,8).frame(maxWidth:.infinity)
-            .glassEffect(.regular.interactive(),in:.rect(cornerRadius:14))
+        }.padding(.vertical,11).frame(maxWidth:.infinity,minHeight:80)
+            .glassEffect(.regular.interactive(),in:.rect(cornerRadius:PlayLogUI.compactRadius))
             .contentShape(Rectangle()).accessibilityHint(subtitle)
     }
 }
@@ -887,121 +893,22 @@ enum CoverSuggestion {
     }
 }
 
-// The list never sends account IDs, playtime or existing pictures. Search starts only on tap.
-struct CoverBatch:View {
-    let games:[Candidate]
-    let save:([String:String])->Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var start=0
-    @State private var found=[String:StoreItem]()
-    @State private var selected=Set<String>()
-    @State private var failed=Set<String>()
-    @State private var checked=Set<String>()
-    @State private var running=false
-    @State private var error=false
-    private var page:[Candidate] {Array(games.dropFirst(start).prefix(12))}
-    private func move(_ n:Int) {
-        start+=n;error=false
-    }
-    @MainActor private func lookup() async {
-        guard running else {return}
-        defer {running=false}
-        for item in page where !checked.contains(item.id) {
-            guard running,!Task.isCancelled else {return}
-            do {
-                let list=try await SteamStore.browse(item.title)
-                guard running,!Task.isCancelled else {return}
-                failed.remove(item.id)
-                if let hit=CoverSuggestion.single(item.title,among:list["搜索"] ?? []) {
-                    found[item.id]=hit
-                    selected.insert(item.id)
-                }
-                checked.insert(item.id)
-            } catch {
-                guard !Task.isCancelled else {return}
-                failed.insert(item.id)
-                if failed.intersection(page.map(\.id)).count>=3 {return}
-            }
-            do {try await Task.sleep(for:.milliseconds(500))} catch {return}
-        }
-    }
-    private func apply() {
-        var art=[String:String]()
-        for id in selected {
-            if let hit=found[id] {
-                art[id]=GameImages.steamID(hit.header)==hit.id ? hit.header :
-                    GameImages.sources("",steam:hit.id,shape:.wide).first?.absoluteString
-            }
-        }
-        if save(art) {dismiss()} else {error=true}
-    }
-    private func line(_ item:Candidate)->some View {
-        Button {
-            if !selected.insert(item.id).inserted {selected.remove(item.id)}
-        } label:{
-            HStack {
-                if let pick=found[item.id] {
-                    GameCover(title:pick.name,source:pick.header,steam:pick.id).frame(width:100,height:51).clipShape(.rect(cornerRadius:7))
-                }
-                VStack(alignment:.leading,spacing:4) {
-                    Text(item.title).font(.subheadline.bold())
-                    if let pick=found[item.id] {Text(pick.name).font(.caption).foregroundStyle(.secondary)}
-                    else if failed.contains(item.id) {Text("网络错误，可重试").font(.caption).foregroundStyle(.orange)}
-                    else if checked.contains(item.id) {Text("没有唯一同名结果").font(.caption).foregroundStyle(.secondary)}
-                }
-                Spacer()
-                if found[item.id] != nil {
-                    Image(systemName:selected.contains(item.id) ? "checkmark.circle.fill":"circle").foregroundStyle(Color.accentColor)
-                }
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(found[item.id]==nil)
-    }
-    var body:some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("点击搜索才会把本页缺图游戏的名称逐一发送给 Steam。只推荐唯一同名的结果，请核对后再保存。").font(.footnote)
-                    HStack {
-                        Button("上一页"){move(-12)}.disabled(running || start==0)
-                        Spacer()
-                        Text("\(start+1)–\(start+page.count) / \(games.count)").font(.caption.monospacedDigit())
-                        Spacer()
-                        Button("下一页"){move(12)}.disabled(running || start+12>=games.count)
-                    }.buttonStyle(.borderless)
-                    if running {
-                        HStack {ProgressView();Text("已核对 \(page.filter{checked.contains($0.id)}.count) 项");Spacer();Button("停止"){running=false}}
-                    } else {
-                        Button("搜索本页剩余封面"){running=true}
-                            .disabled(page.allSatisfy{checked.contains($0.id)})
-                    }
-                    if error {Text("保存失败，请重新打开账号。").foregroundStyle(.red)}
-                }
-                ForEach(page) {item in line(item)}
-            }.navigationTitle("批量补图").navigationBarTitleDisplayMode(.inline)
-            .toolbar {Button("取消"){dismiss()}}
-            .safeAreaInset(edge:.bottom) {
-                VStack(spacing:6) {
-                    Button("保存勾选的 \(selected.count) 张封面"){apply()}.buttonStyle(.borderedProminent).disabled(running || selected.isEmpty)
-                    Text("只更新本账号预览，确认入库后同步到本机游戏库。").font(.caption2)
-                }.padding(10).frame(maxWidth:.infinity).modifier(PlayLogActionSurface())
-            }
-            .task(id:running){await lookup()}
-        }
-    }
-}
-
 struct PlayerShortcut:View {
     let title,symbol:String
     let tint:Color
     @Environment(\.playlogLayout) private var layout
+    @Environment(\.isEnabled) private var enabled
     var body:some View {
-        HStack(spacing:7) {
-            Image(systemName:symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                .frame(width:29,height:29).background(tint.opacity(0.12),in:.rect(cornerRadius:9))
-                .accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+        VStack(alignment:.leading,spacing:11) {
+            HStack {
+                Image(systemName:symbol).font(.title3.weight(.semibold)).foregroundStyle(tint)
+                    .frame(width:38,height:38).background(tint.opacity(0.12),in:.rect(cornerRadius:12))
+                Spacer(minLength:0)
+                if enabled {Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)}
+            }.accessibilityHidden(true)
+            Text(title).font(.headline).foregroundStyle(.primary)
                 .fixedSize(horizontal:false,vertical:true)
-        }.padding(.horizontal,9).frame(maxWidth:.infinity,minHeight:56,alignment:.leading)
+        }.padding(14).frame(maxWidth:.infinity,minHeight:100,alignment:.leading)
             .glassEffect(.regular.interactive(),in:.rect(cornerRadius:layout.radius))
             .contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
