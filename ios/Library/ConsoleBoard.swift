@@ -168,7 +168,7 @@ struct ConsoleBoard: View {
                     ProgressView().frame(maxWidth: .infinity).accessibilityLabel("读取 \(site.rawValue)")
                     ForEach(0..<5, id: \.self) { _ in
                         HStack(spacing: 12) {
-                            RoundedRectangle(cornerRadius: 12).frame(width: 128, height: 64)
+                            RoundedRectangle(cornerRadius: 8).frame(width: 128, height: 64)
                             VStack(alignment: .leading, spacing: 10) {
                                 Capsule().frame(height: 13)
                                 Capsule().frame(width: 85, height: 10)
@@ -259,7 +259,7 @@ private struct ConsoleGamePage: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         GameCover(title: offer.title, source: offer.image, steam: nil)
-                            .aspectRatio(1.85, contentMode: .fit).clipShape(.rect(cornerRadius: 20))
+                            .aspectRatio(1.85, contentMode: .fit).clipShape(.rect(cornerRadius: 10))
                         Text(offer.title).font(.title2.bold())
                         ConsolePrice(site: site.rawValue, offer: offer)
                         if searching { ProgressView("匹配 Steam 资料") }
@@ -295,6 +295,6 @@ struct ConsolePrice: View {
             Spacer()
             CompactQuote(price: offer.cents.map { $0 == 0 ? "免费" : SteamStore.money($0, "USD") } ?? "暂无报价",
                          original: offer.original.map { SteamStore.money($0, "USD") }, discount: offer.discount)
-        }.padding(12).background(.quaternary, in: .rect(cornerRadius: 15))
+        }.padding(12).background(.quaternary, in: .rect(cornerRadius: 8))
     }
 }

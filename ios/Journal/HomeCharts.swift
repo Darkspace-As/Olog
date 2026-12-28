@@ -128,7 +128,7 @@ struct HomeHero: View {
         return HStack(alignment: .bottom, spacing: 10) {
             ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
                 VStack(spacing: 6) {
-                    Capsule().fill(bar.value == 0 ? layout.heroInk.opacity(0.22) : bright)
+                    RoundedRectangle(cornerRadius:3).fill(bar.value == 0 ? layout.heroInk.opacity(0.22) : bright)
                         .frame(height: 4 + 52 * CGFloat(bar.value) / peak)
                     Text(bar.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
                 }.accessibilityElement(children: .ignore).accessibilityLabel(bar.title + "，" + shortTime(bar.value))
@@ -165,14 +165,10 @@ struct HomeHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                HStack(spacing: 2) {
-                ForEach([false, true], id: \.self) { isWeek in
-                    Button { withAnimation(reduceMotion ? nil : .snappy) { weekly = isWeek } } label: {
-                        Text(isWeek ? "本周" : "今日").font(.subheadline.bold()).padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(layout.heroInk.opacity(weekly == isWeek ? 0.2 : 0), in: Capsule())
-                    }.buttonStyle(.plain).accessibilityAddTraits(weekly == isWeek ? .isSelected : [])
-                }
-                }.padding(3).glassEffect(.regular, in: Capsule())
+                Picker("游玩周期",selection:$weekly) {
+                    Text("今日").tag(false)
+                    Text("本周").tag(true)
+                }.pickerStyle(.segmented).frame(maxWidth:156)
                 Spacer()
                 Menu {
                     Picker("表现形式", selection: $mode) {
@@ -181,17 +177,40 @@ struct HomeHero: View {
                 } label: { Label("表现形式", systemImage: "chart.bar.xaxis").labelStyle(.iconOnly).frame(width: 44, height: 44) }
                 .buttonStyle(.glass)
             }
-            Text(shortTime(period.seconds)).contentTransition(.numericText()).font(.system(size: 34, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
-            Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场  ·  " + message)
-                .font(.caption).foregroundStyle(layout.heroSecondary)
+            HStack(alignment:.bottom,spacing:10) {
+                VStack(alignment:.leading,spacing:4) {
+                    Text(shortTime(period.seconds)).contentTransition(.numericText())
+                        .font(.system(.largeTitle,design:.rounded,weight:.bold))
+                        .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
+                    Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场"+(message.isEmpty ? "":"  ·  "+message))
+                        .font(.caption).foregroundStyle(layout.heroSecondary)
+                }
+                Spacer(minLength:0)
+                let samples=Array((period.games.isEmpty ? data.library:period.games).prefix(3))
+                HStack(spacing:4) {
+                    ForEach(samples) {game in
+                        GameCover(title:game.row.title,source:game.row.cover ?? "",steam:game.row.platform=="Steam" ? Int(game.row.appId ?? ""):nil,shape:.poster)
+                            .frame(width:38,height:55).clipShape(.rect(cornerRadius:4))
+                    }
+                }.accessibilityHidden(true)
+            }
             switch mode {
             case .vertical: vertical
             case .horizontal: PlayBars(values: buckets).tint(bright)
             case .pie, .ring: wheel
             case .number: EmptyView()
             }
+            if let leader=period.ranking.first,leader.seconds>0,mode == .vertical || mode == .horizontal {
+                HStack {
+                    Image(systemName:"crown.fill").foregroundStyle(.orange)
+                    Text(leader.title).lineLimit(1)
+                    Spacer()
+                    Text(shortTime(leader.seconds)).monospacedDigit()
+                }.font(.caption.bold())
+            }
         }.foregroundStyle(layout.heroInk).modifier(PlayLogCard(hero: true))
+        .animation(reduceMotion ? nil:.snappy,value:weekly)
+        .animation(reduceMotion ? nil:.snappy,value:mode)
     }
 }
 

@@ -171,7 +171,7 @@ struct Discover: View {
                         Image(systemName: icon[name] ?? "gamecontroller").font(.body).foregroundStyle(accent)
                         Text(name).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.8)
                     }.frame(maxWidth: .infinity, minHeight: 64)
-                    .background(accent.opacity(0.075), in: RoundedRectangle(cornerRadius: 14))
+                    .background(accent.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain).accessibilityIdentifier("discover.section." + name)
             }
         }
@@ -492,7 +492,7 @@ private struct DetailGallery: View {
              .overlay(alignment: .topTrailing) {
                 if let visible, let i = pictures.firstIndex(of: visible), pictures.count > 1 {
                     Text("\(i + 1) / \(pictures.count)").font(.caption2.bold().monospacedDigit())
-                        .padding(7).glassEffect(.regular, in: Capsule()).padding(10)
+                        .padding(7).glassEffect(.regular, in:RoundedRectangle(cornerRadius:6)).padding(10)
                 }
              }
             if pictures.count > 1 {
@@ -937,7 +937,7 @@ struct SteamDetail: View {
                 PriceWatchPanel(game:game,region:region,base:base,key:key,confirmed:confirmedDetail != nil) {scope,row in
                     watchScope=scope;tracked=row
                 }
-            }.glassEffect(.regular, in: Capsule())
+            }.glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
         }.task(id:copied) {
             guard !copied.isEmpty else {return}
             do {try await Task.sleep(for:.seconds(1.4));copied=""} catch {}
@@ -1074,7 +1074,7 @@ struct SteamDetail: View {
     }
     private func shortcut<Destination:View>(_ name:String,_ symbol:String,@ViewBuilder destination:()->Destination)->some View {
         NavigationLink(destination:destination()) {
-            nextLabel(name,symbol).padding(.horizontal,10).background(Color.secondary.opacity(0.075),in:.rect(cornerRadius:12))
+            nextLabel(name,symbol).padding(.horizontal,10).background(Color.secondary.opacity(0.075),in:.rect(cornerRadius:8))
         }.foregroundStyle(.primary).buttonStyle(.plain)
     }
     private var shortcuts:some View {

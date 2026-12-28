@@ -3,6 +3,23 @@ import UIKit
 @testable import PlayLog
 
 final class AccountDisplayTests: XCTestCase {
+    func testPlatformValuesAndRankingAreScoped() throws {
+        var steam=BrowserProfile(site:.steam,alias:"A",id:UUID())
+        let game=Candidate(title:"G",appId:"3",cover:"",minutes:0,earned:4,total:4,fortnight:0)
+        try steam.receive([game])
+        var epic=BrowserProfile(site:.epic,alias:"A",id:UUID())
+        let second=Candidate(title:"E",appId:"3",cover:"",earned:0,total:1,points:105,maxPoints:200)
+        try epic.receive([second])
+        XCTAssertTrue(AccountLibraryOverview.AchievementFilter.perfect.accepts(game))
+        XCTAssertFalse(AccountLibraryOverview.AchievementFilter.perfect.accepts(second))
+        XCTAssertEqual(AccountLibraryQuery.ordered([game,second],by:"成就经验↑").first?.points,105)
+        XCTAssertEqual(AccountLibraryQuery.ordered([second,game],by:"两周时长").first?.fortnight,0)
+        XCTAssertEqual(AccountValue(prices:["a":0,"b":3000,"c":30000]).buckets.map(\.count),[1,0,1,0,0,0,1])
+        XCTAssertEqual(AccountValue().total,"—")
+        XCTAssertNil(PublicPlayerCard.imageURL("https://other.example/avatar.jpg"))
+        XCTAssertFalse(Candidate(title:"E",appId:"3",cover:"",points:50,maxPoints:10).valid)
+    }
+
     func testSameAliasNeverChoosesAnotherStore() throws {
         let profiles = LibrarySite.allCases.map { BrowserProfile(site:$0,alias:"A",id:UUID()) }
         for (site,host) in [(LibrarySite.gog,"www.gog.com"),(.epic,"www.epicgames.com"),(.steam,"steamcommunity.com"),(.nintendo,"accounts.nintendo.com")] {

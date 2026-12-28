@@ -1188,7 +1188,7 @@ struct Accounts: View {
                     } else {
                         Image(systemName:"person.crop.circle.fill").foregroundStyle(.secondary)
                     }
-                }.frame(width:42,height:42).clipShape(.rect(cornerRadius:12))
+                }.frame(width:42,height:42).clipShape(.rect(cornerRadius:8))
                 VStack(alignment:.leading,spacing:3) {
                     Text(link.name ?? "Steam 账号").bold()
                     Text("Steam · "+String(link.uid.suffix(6))).font(.caption).foregroundStyle(.secondary)
@@ -1400,7 +1400,7 @@ struct Accounts: View {
                                 sourceRows(visible)
                                     .padding(10)
                                     .frame(width:textSize.isAccessibilitySize ? 295:238,alignment:.leading)
-                                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:16))
+                                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:8))
                             }.scrollTargetLayout()
                         }.scrollTargetBehavior(.viewAligned)
                             .listRowBackground(Color.clear).listRowInsets(EdgeInsets())

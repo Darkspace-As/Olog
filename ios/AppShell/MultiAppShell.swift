@@ -149,7 +149,7 @@ private extension ModuleDescriptor {
             .padding(.vertical, 12)
             .frame(width: typeSize.isAccessibilitySize ? 230 : 112)
             .frame(minHeight: 94)
-            .background(color.opacity(selected ? 0.17 : 0.06), in: RoundedRectangle(cornerRadius: 17))
+            .background(color.opacity(selected ? 0.17 : 0.06), in: RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: .topTrailing) {
                 if selected {
                     Image(systemName: "checkmark.circle.fill").font(.caption)
@@ -281,7 +281,7 @@ private extension ModuleDescriptor {
                                     Image(systemName: module.icon).font(.title2)
                                         .foregroundStyle(module.color)
                                         .frame(width: 52, height: 52)
-                                        .background(module.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                                        .background(module.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                                     Text(module.name).font(.subheadline.weight(.medium))
                                         .foregroundStyle(.primary).minimumScaleFactor(0.75)
                                 }

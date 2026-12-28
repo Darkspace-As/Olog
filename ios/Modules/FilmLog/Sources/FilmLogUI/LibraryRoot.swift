@@ -444,7 +444,7 @@ public extension EnvironmentValues {
         } else {
             HStack(spacing: 10) {
                 ForEach([LibraryStatus.completed, .watching, .planned], id: \.self) { item in
-                    Button { status = item } label: { Text(item.name).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10).background(status == item ? theme.tint.opacity(0.16) : Color.clear, in: Capsule()) }.buttonStyle(.plain).accessibilityAddTraits(status == item ? [.isSelected] : [])
+                    Button { status = item } label: { Text(item.name).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10).background(status == item ? theme.tint.opacity(0.16) : Color.clear, in:RoundedRectangle(cornerRadius:6)) }.buttonStyle(.plain).accessibilityAddTraits(status == item ? [.isSelected] : [])
                 }
                 Menu { ForEach([LibraryStatus.paused, .dropped], id: \.self) { item in Button(item.name) { status = item } } } label: { Image(systemName: "ellipsis.circle").font(.title2).frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("其他观看状态")
             }
@@ -538,7 +538,7 @@ public extension EnvironmentValues {
                     ScrollView { entryGrid(favorites).padding(18) }.navigationTitle("我的收藏").toolbar(.hidden, for: .tabBar)
                 } label: {
                     HStack { Label("我的收藏",systemImage:"heart.fill"); Spacer(); Text("\(favorites.count) 部"); Image(systemName:"chevron.right") }
-                        .font(.headline).padding(16).background(.background,in:RoundedRectangle(cornerRadius:18))
+                        .font(.headline).padding(16).background(.background,in:RoundedRectangle(cornerRadius:8))
                 }.buttonStyle(.plain)
                 ForEach([MediaKind.movie, .series, .anime], id: \.self) { kind in
                     let works = model.entries.filter { $0.item.kind == kind }
@@ -548,7 +548,7 @@ public extension EnvironmentValues {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack { Text(kind.name).font(.title2.bold()); Spacer(); Text("\(works.count) 部").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption) }
                             if !works.isEmpty { HStack(spacing: 8) { ForEach(Array(works.prefix(3))) { entry in FilmPoster(item: entry.item).frame(maxWidth: 78) } } }
-                        }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(theme.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
+                        }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(theme.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                     }.buttonStyle(.plain)
                 }
             }.padding(18)

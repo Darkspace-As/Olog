@@ -131,7 +131,7 @@ struct MonthlyRecapPage: View {
         Group {
             if let image {
                 let card = Image(uiImage: image)
-                card.resizable().scaledToFit().clipShape(.rect(cornerRadius: 18)).padding(20)
+                card.resizable().scaledToFit().clipShape(.rect(cornerRadius: 8)).padding(20)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             ShareLink(item: card, preview: SharePreview("PlayLog 年度回顾", image: card)) {

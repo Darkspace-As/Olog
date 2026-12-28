@@ -575,8 +575,11 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     }
 
     private var libraryTab: some View {
-        PlayLogRootStack { _ in
-            GameShelf(entries:rows.filter { $0.deleted != true },base:connected ? URL(string:host) : nil,key:key,record:{ createEntry($0) },open:{ edit($0) }) { footprintContent }
+        PlayLogRootStack { path in
+            GameShelf(entries:rows.filter { $0.deleted != true },base:connected ? URL(string:host) : nil,key:key,record:{ createEntry($0) },open:{ edit($0) },history:{ footprintContent },openAccount:{ id in
+                guard path.wrappedValue.isEmpty else {return}
+                path.wrappedValue.append(PlayLogRootRoute {accountPage(id)})
+            })
         }
     }
 

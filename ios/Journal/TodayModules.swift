@@ -115,7 +115,7 @@ struct TodaySettings: View {
                         Text(item.rawValue).font(.subheadline.bold())
                             .foregroundStyle(group == item ? Color.white : Color.primary)
                             .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(group == item ? Color.accentColor : Color.secondary.opacity(0.1), in: Capsule())
+                            .background(group == item ? Color.accentColor : Color.secondary.opacity(0.1), in:RoundedRectangle(cornerRadius:6))
                     }.buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
                 }
             }.padding(.horizontal, PlayLogUI.pageMargin).padding(.vertical, 6)

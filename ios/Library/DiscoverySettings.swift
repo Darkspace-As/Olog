@@ -118,6 +118,6 @@ struct DiscoveryTabs: View {
                 }.buttonStyle(.plain).foregroundStyle(selected ? Color.primary : Color.secondary)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(4).glassEffect(.regular, in: Capsule())
+        }.padding(4).glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
     }
 }

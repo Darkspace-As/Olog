@@ -227,6 +227,8 @@ struct AccountPanel:View {
     }
     @AppStorage("playerGrid.v6") private var grid=true
     @State private var ordering="时长"
+    @State private var value=AccountValue()
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var matchingArt=false
     @Environment(\.scenePhase) private var scene
     @MainActor private func fillEpicArtwork() async {
@@ -290,7 +292,7 @@ struct AccountPanel:View {
         VStack(spacing:PlayLogUI.small) {
             AccountLibraryToolbar(count:filtered.count,total:profile.library.filter(AccountLibraryOverview.included).count,
                                   search:$search,timeFilter:$timeFilter,ordering:$ordering,grid:$grid,
-                                  selectGames:selectingGames ? nil : {selectingGames=true})
+                                  selectGames:selectingGames ? nil : {selectingGames=true},site:profile.site)
             if selectingGames {
                 HStack {
                     Button("完成选择") {selectingGames=false}
@@ -308,7 +310,7 @@ struct AccountPanel:View {
         let longest=profile.library.filter(AccountLibraryOverview.included).compactMap(\.minutes).max() ?? 0
         let expanded=selectingGames || filtering
         let columnCount=GameShelfDensity.columns(grid:showingGrid,portrait:true,regular:widthClass == .regular,accessibility:textSize.isAccessibilitySize)
-        let visible=expanded ? items : Array(items.prefix(showingGrid ? 2*columnCount : 5))
+        let visible=expanded ? items : Array(items.prefix(showingGrid ? 3*columnCount : 6))
         let columns=Array(repeating:GridItem(.flexible(),spacing:PlayLogUI.tight),count:columnCount)
         return LazyVGrid(columns:columns,spacing:showingGrid ? PlayLogUI.tight:PlayLogUI.standard){
             ForEach(visible) { game in
@@ -331,15 +333,11 @@ struct AccountPanel:View {
             if items.isEmpty {Text("没有匹配的游戏").font(.footnote).foregroundStyle(.secondary)}
         }
     }
-    private var selectionSaved:Bool {
-        guard base==nil,let plan,plan.conflicts==0,!plan.confirmedIDs.isEmpty else {return false}
-        return plan.changes.isEmpty
-    }
     private var dashboard:some View {
         let overview=AccountLibraryOverview(profile.library)
         return ScrollView {
             LazyVStack(alignment:.leading,spacing:PlayLogUI.standard) {
-                PlayerBanner(profile,selectionSaved:selectionSaved)
+                PlayerBanner(profile,value:value)
                 if base == nil { importSummary }
                 if lookup != nil {HStack {ProgressView();Text("正在读取公开游戏库");Spacer();Button("停止"){lookup=nil;publicAssociation=nil}}.font(.caption)}
                 if !message.isEmpty {Text(message).font(.footnote).foregroundStyle(.secondary)}
@@ -371,7 +369,7 @@ struct AccountPanel:View {
                     } label:{PlayLogDisclosureRow(title:"扩展与其他商品",symbol:"square.on.square",detail:"\(extras.count) 项")}.buttonStyle(.plain)
                 }
                 libraryControls
-                collection
+                collection.animation(reduced ? nil:.snappy,value:showingGrid)
                 if !filtering && !selectingGames && !overview.games.isEmpty {
                     NavigationLink {
                         AccountFullLibraryPage(profile:$profile,grid:$grid,local:base==nil,update:{candidate in
@@ -382,18 +380,26 @@ struct AccountPanel:View {
                     }.buttonStyle(.plain).accessibilityIdentifier("account.games.expand")
                 }
                 if !overview.games.isEmpty && !filtering && !selectingGames {
-                    AccountTimeDistribution(overview: overview)
-                    AccountAchievementSummary(overview: overview, site: profile.site)
+                    AccountTimeDistribution(overview:overview,value:value)
                     NavigationLink {
                         AccountAchievementList(profile: profile, local: base == nil, update: { candidate in
                             match([candidate.id:candidate.cover])
                         })
                     } label: {
-                        PlayLogDisclosureRow(title:profile.site == .psn ? "全部游戏奖杯进度":"全部游戏成就进度",symbol:"trophy")
+                        VStack(alignment:.leading,spacing:8) {
+                            AccountAchievementSummary(overview:overview,site:profile.site)
+                            Label(profile.site == .psn ? "全部奖杯":"全部成就",systemImage:"chevron.right")
+                                .frame(maxWidth:.infinity,minHeight:42).font(.subheadline)
+                                .background(.white.opacity(0.06),in:.rect(cornerRadius:5))
+                        }.contentShape(Rectangle())
+
                     }.buttonStyle(.plain).accessibilityIdentifier("account.achievements.all")
                 }
             }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom,PlayLogUI.section)
-        }.modifier(PlayLogPageSurface())
+        }.background(Color(red:0.095,green:0.13,blue:0.20).ignoresSafeArea())
+        .modifier(LoadAccountValue(profile:profile,value:$value))
+        .environment(\.colorScheme,.dark)
+        .toolbarColorScheme(.dark,for:.navigationBar)
         .safeAreaInset(edge:.bottom) {
             if base==nil && selectingGames {
                 Button("核对入库 · \(profile.checked.count)") {reviewImport()}
@@ -651,7 +657,7 @@ private struct ConsoleEntry:View {
                 } footer:{Text("截图只在本机识别。点游戏名或 12/30 形式的进度填入下方，核对后保存。")}
                 Section("核对数据") {
                     TextField("游戏名称",text:$title).accessibilityIdentifier("console.title")
-                    TextField("累计分钟（可选）",text:$minutes).keyboardType(.numberPad)
+                    TextField("累计分钟（可选）",text:$minutes).keyboardType(.numberPad).accessibilityIdentifier("console.minutes")
                     if site != .nintendo {
                         TextField(site == .psn ? "已获得奖杯":"已解锁成就",text:$earned).keyboardType(.numberPad)
                         TextField("总数",text:$total).keyboardType(.numberPad)

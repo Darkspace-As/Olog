@@ -12,6 +12,11 @@ struct Candidate: Codable, Identifiable, Equatable {
     var minutes: Int?
     var earned: Int?
     var total: Int?
+    var fortnight: Int?
+    var points: Int?
+    var maxPoints: Int?
+    var listCNY: Int?
+    var trophyTiers: [Int]?
     // Shared catalogue metadata is not ownership or platform identity.
     var steamMetadataID: Int?
     var steamMetadataTitle: String?
@@ -57,6 +62,10 @@ struct Candidate: Codable, Identifiable, Equatable {
         appId.range(of:"^[A-Za-z0-9_.:-]{1,200}$",options:.regularExpression) != nil &&
         (0...100_000_000).contains(minutes ?? 0) && (0...100000).contains(earned ?? 0) &&
         (0...100000).contains(total ?? 0) && (total == nil || (earned ?? 0) <= (total ?? 0)) &&
+        (0...20160).contains(fortnight ?? 0) && (0...100_000_000).contains(points ?? 0) &&
+        (0...100_000_000).contains(maxPoints ?? 0) && (maxPoints == nil || (points ?? 0) <= (maxPoints ?? 0)) &&
+        (0...100_000_000).contains(listCNY ?? 0) &&
+        (trophyTiers == nil || (trophyTiers?.count == 4 && trophyTiers?.allSatisfy { (0...100000).contains($0) } == true)) &&
         (steamMetadataID == nil || (1...Int(UInt32.max)).contains(steamMetadataID ?? 0)) &&
         (steamMetadataTitle == nil || (steamMetadataID != nil && !(steamMetadataTitle ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && (steamMetadataTitle ?? "").count<=300)) &&
         (productKind == nil || ["game","dlc","other"].contains(productKind ?? "")) &&
@@ -129,7 +138,25 @@ struct CatalogueCheckpoint:Codable,Equatable {
     let checkedAt:Date
 }
 
+struct PublicPlayerCard: Codable {
+    let level,friendCount:Int?
+    let avatar,presence:String?
+    let friends:[String]
+    static func imageURL(_ text:String)->URL? {
+        guard text.count<=300,let u=URL(string:text),u.scheme=="https",u.user==nil,u.password==nil,u.port==nil,
+              u.query==nil,u.fragment==nil,let host=u.host,
+              host.hasSuffix(".steamstatic.com") || host.hasSuffix(".steamusercontent.com") || host=="avatars.akamai.steamstatic.com",
+              u.path.range(of:"/[a-fA-F0-9]{40}(_medium|_full)?[.]jpg$",options:.regularExpression) != nil else {return nil}
+        return u
+    }
+    var sanitized:Self {
+        Self(level:level,friendCount:friendCount,avatar:avatar.flatMap(Self.imageURL)?.absoluteString,
+             presence:presence,friends:friends.prefix(10).compactMap{Self.imageURL($0)?.absoluteString})
+    }
+}
+
 struct BrowserProfile: Codable, Identifiable {
+    var playerCard:PublicPlayerCard?
     let site: LibrarySite
     let alias: String
     let id: UUID
@@ -222,6 +249,9 @@ struct BrowserProfile: Codable, Identifiable {
                 }
                 game.epicStoreURL=game.epicStoreURL ?? old.epicStoreURL
                 game.minutes=game.minutes ?? old.minutes
+                game.listCNY=game.listCNY ?? old.listCNY
+                game.trophyTiers=game.trophyTiers ?? old.trophyTiers
+                if game.points == nil && game.maxPoints == nil {game.points=old.points;game.maxPoints=old.maxPoints}
                 if game.earned==nil && game.total==nil {game.earned=old.earned;game.total=old.total}
                 merged[i]=game
             } else {
@@ -596,6 +626,11 @@ struct CatalogueVersionIndex:Equatable {
     private struct Key:Hashable {let platform,account,product:String}
     private var matches=[Key:Int]()
     private var names=[Key:String]()
+    private var records=[Key:Candidate]()
+    func record(_ row:Session)->Candidate? {
+        guard let product=row.appId,let alias=row.account else {return nil}
+        return records[Key(platform:row.platform,account:alias,product:product)]
+    }
     private var epicURLs=[Key:URL]()
     private var artwork=[Key:String]()
     private var customArt=Set<Key>()
@@ -603,6 +638,7 @@ struct CatalogueVersionIndex:Equatable {
         for profile in profiles {
             for game in profile.library {
                 let key=Key(platform:profile.site.rawValue,account:profile.alias,product:game.id)
+                records[key]=game
                 if profile.site == .epic,let id=game.catalogueID(for:profile.site) {
                     matches[key]=id
                     if profile.chosenCovers?.contains(game.id)==true { customArt.insert(key) }

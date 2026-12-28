@@ -127,7 +127,7 @@ struct DiscoveryOpinion: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             GameCover(title: item.name, source: item.header, steam: item.id)
-                .aspectRatio(2.14, contentMode: .fit).clipShape(.rect(cornerRadius: 12))
+                .aspectRatio(2.14, contentMode: .fit).clipShape(.rect(cornerRadius: 8))
             HStack {
                 Text(item.name).font(.subheadline.bold()).lineLimit(1)
                 Spacer()
@@ -142,7 +142,7 @@ struct DiscoveryOpinion: View {
             } else if done {
                 Text("暂无可显示的 Steam 中文评测").font(.caption).foregroundStyle(.secondary)
             } else { ProgressView("读取 Steam 评测").font(.caption) }
-        }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+        }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 10))
         .task(id: item.id) {
             guard !done else { return }
             let result = try? await SteamStore.reviews(item.id, "schinese", 0, "*", limit: 3, gateway: gateway)

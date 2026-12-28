@@ -34,7 +34,7 @@ private struct PosterPNG: Transferable {
                 }.pickerStyle(.segmented)
                 if let image {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 420)
-                        .clipShape(RoundedRectangle(cornerRadius: 20)).accessibilityHidden(true)
+                        .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
                     // Explicit system share sheet; PNG lives in memory only.
                     if let bytes {
                         ShareLink(item: PosterPNG(data: bytes), preview: SharePreview("BookLog 年度阅读", image: Image(uiImage: image))) {

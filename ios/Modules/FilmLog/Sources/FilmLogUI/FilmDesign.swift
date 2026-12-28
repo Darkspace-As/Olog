@@ -57,7 +57,7 @@ enum PosterLayout: String, CaseIterable { case gallery, cinema, dense, list
                             Text("查看详情").font(.subheadline.weight(.semibold)).foregroundStyle(Color.accentColor)
                         }.frame(maxWidth:.infinity,alignment:.leading)
                         FilmPoster(item:lead).frame(width:106,height:159)
-                    }.padding(16).background(Color.accentColor.opacity(0.09),in:RoundedRectangle(cornerRadius:20))
+                    }.padding(16).background(Color.accentColor.opacity(0.09),in:RoundedRectangle(cornerRadius:10))
                 }.buttonStyle(.plain)
             }
             ScrollView(.horizontal,showsIndicators:false) {
