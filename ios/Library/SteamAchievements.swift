@@ -246,7 +246,7 @@ struct SteamAchievements: View {
                                 .background(Color.secondary.opacity(0.12),in:.rect(cornerRadius:8))
                                 .clipShape(.rect(cornerRadius:8)).saturation(row.unlocked ? 1:0).opacity(row.unlocked ? 1:0.5)
                             VStack(alignment:.leading,spacing:4) {
-                                Text(row.apiOnly ? "成就 \(row.id+1)":row.name).font(.subheadline.bold())
+                                Text(row.name).font(.subheadline.bold())
                                 if !row.description.isEmpty { Text(row.description).font(.caption).foregroundStyle(.secondary) }
                                 HStack {
                                     Text(row.unlocked ? "已完成":"未完成")
@@ -519,7 +519,7 @@ struct AchievementLine:View {
         axis {
             AchievementIcon(row:row,appID:appID)
             VStack(alignment:.leading,spacing:4) {
-                Text(row.name).font(.subheadline.bold()).foregroundStyle(row.unlocked==false ? Color.secondary:.primary)
+                Text(row.apiOnly ? "成就 \(row.id+1)":row.name).font(.subheadline.bold()).foregroundStyle(row.unlocked==false ? Color.secondary:.primary)
                 HStack(spacing:5) {
                     if let unlocked=row.unlocked {
                         Text(unlocked ? "已完成":"未完成").foregroundStyle(unlocked ? accent:.secondary)
@@ -557,7 +557,7 @@ struct AchievementDetails:View {
         ScrollView {
             VStack(spacing:16) {
                 AchievementIcon(row:row,appID:appID,side:96)
-                Text(row.name).font(.title2.bold())
+                Text(row.apiOnly ? "成就 \(row.id+1)":row.name).font(.title2.bold())
                 if let unlocked=row.unlocked {Text(unlocked ? "已完成":"未完成").font(.headline)}
                 if let stamp=row.stamp {Text(Date(timeIntervalSince1970:Double(stamp)).formatted())}
                 else if let text=row.dateText {Text(text)}

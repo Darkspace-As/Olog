@@ -176,6 +176,7 @@ struct PlayWheel: View {
 }
 
 struct HomeHero: View {
+    @Environment(\.dynamicTypeSize) private var type
     enum Mode: String, CaseIterable { case number = "数字", vertical = "柱形图", horizontal = "条形图", pie = "饼图", ring = "环形图" }
     @AppStorage private var mode: Mode
     @AppStorage private var weekly: Bool
