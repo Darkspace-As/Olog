@@ -98,7 +98,7 @@ struct HomeHero: View {
     let message: String
     init(data: HomeSnapshot, scope: String, message: String) {
         self.data = data
-        self.message = message
+        self.message = message == "本机档案" ? "":message
         _mode = AppStorage(wrappedValue: Mode.vertical, "playlog.hero.chart." + scope)
         _weekly = AppStorage(wrappedValue: false, "playlog.hero.week." + scope)
     }

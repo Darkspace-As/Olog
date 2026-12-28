@@ -487,7 +487,7 @@ struct PlayerBanner:View {
             Spacer(minLength:1)
             if compact {Image(systemName:"chevron.right").font(.caption.bold())}
             else if let d=profile.lastRead {
-                Text("更新于 \(d.formatted(.relative(presentation:.numeric)))").font(.caption2).opacity(0.8)
+                Text("更新于 \(d.formatted(.relative(presentation:.numeric).locale(Locale(identifier:"zh_CN"))))").font(.caption2).opacity(0.8)
                     .accessibilityLabel("上次读取 "+d.formatted()).accessibilityIdentifier("account.synced")
             } else {
                 Text(profile.readStatus).font(.caption2).accessibilityIdentifier("account.synced")
