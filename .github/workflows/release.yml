@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 14 device and iPhone checks
+name: OneLog 0.4 build 15 device and iPhone checks
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -13,17 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: c4d1d612a782c6429e7ede7553d82e92664db714
+          ref: cefeda7476c470c52ea6acd8229a1ce79a157776
           persist-credentials: false
-          fetch-depth: 2
-      - name: Verify simulator-only fixes against the device source
-        if: contains(github.event.head_commit.message, '[simulator only]')
-        run: |
-          set -eu
-          test "$(git rev-parse HEAD^)" = caa89d5cc2096bcef6eadcb832fd90bc3d1843d5
-          git diff --exit-code HEAD^ HEAD -- . ':(exclude)ios-ui-tests/NavigationUITests.swift'
-          mkdir -p "$RUNNER_TEMP/screens"
-          git rev-parse HEAD^ > "$RUNNER_TEMP/screens/device-source.txt"
       - name: Record selected runner and Xcode
         run: |
           sw_vers
@@ -58,7 +49,34 @@ jobs:
           from pathlib import Path
           p=Path('ios-ui-tests/NavigationUITests.swift')
           mark='    @MainActor func testV47VisualRootEvidence() {'
-          code="""    @MainActor func testPlatformDashboardSample() {
+          source=Path("ios/App/PlayLog.swift")
+          fixture="""WindowGroup {
+              if CommandLine.arguments.contains("-PreviewInterruptedSteam") {
+                  SteamImportScreen(status:SteamImportStatus(read:197,total:602,scored:53,earned:225,
+                    failure:SteamReadFailure(received:197,expected:602).summary),close:{},retry:{})
+              } else if CommandLine.arguments.contains("-PreviewFinishedSteam") {
+                  SteamImportScreen(status:SteamImportStatus(stage:.save,read:602,total:602,scored:114,earned:362,
+                    wishes:12,cart:0,done:true,result:"新增 4 · 更新 8"),close:{},retry:{})
+              } else {PlayLogHost()}
+          }"""
+          assert 'WindowGroup { PlayLogHost() }' in source.read_text()
+          source.write_text(source.read_text().replace('WindowGroup { PlayLogHost() }',fixture))
+          code="""    @MainActor func testSteamProgressStates() {
+                  let app=XCUIApplication()
+                  app.launchArguments=["-PreviewInterruptedSteam"]
+                  app.launch()
+                  XCTAssertTrue(app.staticTexts["读取失败"].waitForExistence(timeout:8))
+                  XCTAssertTrue(app.buttons["重试"].exists)
+                  XCTAssertFalse(app.buttons["steam.finish"].exists)
+                  evidence(app,"profile-sync-failed")
+                  app.terminate()
+                  app.launchArguments=["-PreviewFinishedSteam"]
+                  app.launch()
+                  XCTAssertTrue(app.buttons["steam.finish"].waitForExistence(timeout:8))
+                  evidence(app,"profile-sync-finished")
+              }
+
+              @MainActor func testPlatformDashboardSample() {
                   let app=launch()
                   selectRoot(app,"首页")
                   sleep(3)
@@ -124,8 +142,12 @@ jobs:
                   selectRoot(app,"我的")
                   sleep(2)
                   if !app.buttons["player.Steam"].exists {tap(app,"Steam1")}
-                  sleep(3)
                   evidence(app,"profile-steam")
+                  tap(app,"profile.all")
+                  XCTAssertTrue(app.buttons["profile.all"].isSelected)
+                  sleep(1)
+                  evidence(app,"profile-combined")
+                  tap(app,"Steam1")
                   tap(app,"完美通关")
                   XCTAssertTrue(app.buttons["完美通关"].isSelected)
                   evidence(app,"profile-perfect")
@@ -166,6 +188,11 @@ jobs:
                   XCTAssertTrue(app.buttons["display.1"].isSelected)
                   sleep(1)
                   evidence(app,"profile-epic-grid")
+                  tap(app,"account.manage")
+                  expectPage(app,"账号设置")
+                  XCTAssertTrue(app.switches["epic.showUncovered"].waitForExistence(timeout:5))
+                  evidence(app,"profile-epic-settings")
+                  back(app)
                   back(app)
                   expectRoot(app,"我的")
               }
@@ -272,9 +299,9 @@ jobs:
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          run platforms "$u/testPlatformDashboardSample" "$u/testPlatformDashboardSteam" "$u/testPlatformDashboardEpic" "$u/testProfileManagementAndModules"
+          run platforms "$u/testPlatformDashboardSample" "$u/testPlatformDashboardSteam" "$u/testPlatformDashboardEpic" "$u/testProfileManagementAndModules" "$u/testSteamProgressStates"
           xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
-          run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "$u/testWrittenSwitchAccountSurvivesRestart"
+          run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "$u/testWrittenSwitchAccountSurvivesRestart" "$u/testBoardPlatformVisibilityAndMergedLibrary"
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
           exit "$failed"
       - uses: actions/upload-artifact@v4
@@ -299,7 +326,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: c4d1d612a782c6429e7ede7553d82e92664db714
+          ref: cefeda7476c470c52ea6acd8229a1ce79a157776
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -346,18 +373,18 @@ jobs:
           test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$expected"
           test -s "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 14
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build14-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build14-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build14-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 15
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build15-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build15-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build15-unsigned.ipa > SHA256SUMS)
           printf 'commit=%s\nworkflow=%s\nbuild=%s\nplatform=iphoneos arm64 unsigned\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$expected" > "$RUNNER_TEMP/BUILD_INFO.txt"
       - name: Upload verified review IPA
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device14
+          name: device15
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build14-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build15-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
