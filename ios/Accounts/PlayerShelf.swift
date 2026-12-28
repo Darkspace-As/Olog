@@ -424,7 +424,7 @@ struct AccountAchievementList: View {
 
 struct PlayerStats {
     let minutes:Int?,earned:Int?,perfect:Int,top:[Candidate]
-    let count:Int,timeKnown:Int,achievementsKnown:Int,pairedCoverage:Int
+    let count:Int,timeKnown:Int,achievementsKnown:Int,pairedCoverage:Int,eligibleForPerfect:Int
     init(_ source:[Candidate],site:LibrarySite? = nil) {
         let games=source.filter(AccountLibraryOverview.included)
         let overview=AccountLibraryOverview(games)
@@ -434,6 +434,10 @@ struct PlayerStats {
         earned=overview.knownEarned
         perfect=overview.perfect
         pairedCoverage=overview.pairedCoverage
+        eligibleForPerfect=games.filter{game in
+            guard let earned=game.earned,let total=game.total else {return false}
+            return total>0 && (0...total).contains(earned)
+        }.count
         // Keep known platform metrics consistent with the account overview.
         // Keep unknown statistics unknown. Prefer usable artwork for the five
         // actual previews, even when another game has more recorded minutes.
@@ -558,13 +562,13 @@ struct PlayerBanner:View {
         VStack(alignment:.leading,spacing:7) {
             identity
             metrics
-            if stats.pairedCoverage>0 {
-                let ratio=Double(stats.perfect)/Double(stats.pairedCoverage)
+            if stats.eligibleForPerfect>0 {
+                let ratio=Double(stats.perfect)/Double(stats.eligibleForPerfect)
                 VStack(alignment:.leading,spacing:6) {
                     HStack {
                         Label("全成就",systemImage:"trophy.fill")
                         Spacer()
-                        Text("\(stats.perfect) / \(stats.pairedCoverage) 款可统计").gameNumber(stats.perfect)
+                        Text("\(stats.perfect) / \(stats.eligibleForPerfect) 款可统计").gameNumber(stats.perfect)
                     }.font(.caption.bold())
                     ProgressView(value:ratio).tint(.mint)
                 }.padding(.bottom,5)

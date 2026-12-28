@@ -333,6 +333,13 @@ do {
     custom.order.reverse()
     let restored=TodayLayout.home(try JSONEncoder().encode(custom),dashboard:true,platformTime:true,hasPlays:false)
     precondition(restored==custom)
+    let local=TodayLayout.home(Data(),dashboard:false,platformTime:false,hasPlays:false,achievements:false)
+    precondition(!local.visible.contains(.achievements))
+    precondition(!TodayLayout.suggestAchievements(scope:"local",rows:[steam],profiles:[]))
+    precondition(TodayLayout.suggestAchievements(scope:"local",rows:[night],profiles:[]))
+    let previous=try JSONEncoder().encode(both)
+    let explicit=TodayLayout.home(previous,dashboard:true,platformTime:false,hasPlays:false,achievements:false)
+    precondition(explicit.visible.contains(.achievements) && explicit.size(.recent)=="标准")
     for layout in [imported,both,restored] {
         let blocks=HomeBlock.arrange(layout.visible)
         precondition(blocks.flatMap(\.members)==layout.visible && Set(blocks.map(\.id)).count==blocks.count)

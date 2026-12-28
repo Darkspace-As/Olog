@@ -103,8 +103,8 @@ struct AchievementBands:View {
     let rates:[Double]
     var body:some View {
         HStack(spacing:8) {
-            band("稀有",count:rates.filter{$0<=10}.count,range:"≤ 10%",color:.orange)
-            band("普通",count:rates.filter{$0>10}.count,range:"> 10%",color:.blue)
+            band("稀有",count:rates.filter{$0<10}.count,range:"< 10%",color:.orange)
+            band("普通",count:rates.filter{$0>=10}.count,range:"≥ 10%",color:.blue)
         }
     }
     private func band(_ name:String,count:Int,range:String,color:Color)->some View {
@@ -434,6 +434,16 @@ enum AchievementCatalogue {
     }
 }
 
+private func gradeName(_ rate:Double)->String {
+    switch AchievementCatalogue.grade(rate) {
+    case 0:return "极稀有"
+    case 1:return "稀有"
+    case 2:return "少见"
+    case 3:return "普通"
+    default:return "常见"
+    }
+}
+
 private func awardTint(_ rate:Double?)->AnyShapeStyle {
     switch AchievementCatalogue.grade(rate) {
     case 0:return AnyShapeStyle(LinearGradient(colors:[.pink,.orange,.mint,.blue,.purple],startPoint:.topLeading,endPoint:.bottomTrailing))
@@ -526,9 +536,10 @@ struct AchievementLine:View {
                         Text(String(format:"%.1f%%",rate)).monospacedDigit()
                     }.font(.caption.bold())
                     ProgressView(value:rate,total:100).tint(rate<10 ? Color.orange:accent)
+                    Text(gradeName(rate)).font(.caption2).foregroundStyle(.secondary)
                 }.frame(width:type.isAccessibilitySize ? 120:70)
                  .accessibilityElement(children:.combine).accessibilityLabel("全球解锁率")
-                 .accessibilityValue(String(format:"%.1f%%",rate))
+                 .accessibilityValue(gradeName(rate)+"，"+String(format:"%.1f%%",rate))
             }
         }.padding(.vertical,4).contentShape(Rectangle())
     }

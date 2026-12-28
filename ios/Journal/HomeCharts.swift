@@ -21,12 +21,12 @@ struct StatGrid: View {
 struct PlayBars: View {
     let values: [PlayBreakdown]
     var time = true
-    @State private var selected:String?
+    @State private var selected:Int?
     var body: some View {
         let peak = max(1, values.map(\.value).max() ?? 0)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(values.enumerated()),id:\.offset) { i,item in
-                Button {selected=selected==String(i) ? nil:String(i)} label:{
+                Button {selected=selected==i ? nil:i} label:{
                 VStack(spacing: 5) {
                     HStack {
                         Text(item.title)
@@ -34,7 +34,7 @@ struct PlayBars: View {
                         Text(time ? shortTime(item.value) : "\(item.value) 款").monospacedDigit()
                     }.font(.caption)
                     ProgressView(value: Double(item.value), total: Double(peak))
-                    if selected==String(i) {
+                    if selected==i {
                         let total=values.reduce(0){$0+$1.value}
                         let share=Double(item.value)/Double(max(1,total))
                         Text((time ? "占所列时长 ":"占所列分类次数 ")+share.formatted(.percent.precision(.fractionLength(1))))
@@ -43,8 +43,7 @@ struct PlayBars: View {
                 }.frame(minHeight:38).contentShape(Rectangle()).accessibilityElement(children:.combine)
                 }.buttonStyle(.plain)
             }
-        }.gameSelection(selected).onChange(of:values.map(\.title)){_,_ in selected=nil
-        }
+        }.gameSelection(selected).onChange(of:values.map(\.title)){_,_ in selected=nil}
     }
 }
 
@@ -103,6 +102,11 @@ struct ActivityHeatmap: View {
 struct PlayWheel: View {
     let parts:[PlayBreakdown]
     let ring:Bool
+    @Environment(\.gameWidgetSize) private var density
+    private var diameter:CGFloat {
+        if density=="紧凑" {return 106}
+        return density=="大号" ? 154:128
+    }
     @State private var angle:Int?
     @Environment(\.playlogLayout) private var layout
     @Environment(\.playlogAccent) private var accent
@@ -139,7 +143,7 @@ struct PlayWheel: View {
                     }.frame(width:74).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-        }.frame(width:128,height:128)
+        }.frame(width:diameter,height:diameter)
     }
     private var legend:some View {
         VStack(spacing:2) {
@@ -164,7 +168,7 @@ struct PlayWheel: View {
         }
     }
     var body:some View {
-        let axis = size >= .xxLarge ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:14))
+        let axis = size >= .xxLarge || density=="大号" ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:14))
         axis {dial;legend}
             .onChange(of:parts.map(\.value)) {_,_ in angle=nil}
             .onChange(of:parts.map(\.title)) {_,_ in angle=nil}
@@ -259,7 +263,7 @@ struct HomeHero: View {
             if weekly && (data.priorWeekSeconds>0 || data.week.seconds>0) {
                 let delta=data.week.seconds-data.priorWeekSeconds
                 let comparison=delta==0 ? "持平":(delta>0 ? "多 ":"少 ")+shortTime(abs(delta))
-                Text("比上周同期"+comparison).font(.subheadline.weight(.medium))
+                Text(data.priorWeekSeconds==0 ? "上周同期暂无记录":"比上周同期"+comparison).font(.subheadline.weight(.medium))
             }
             switch mode {
             case .vertical:

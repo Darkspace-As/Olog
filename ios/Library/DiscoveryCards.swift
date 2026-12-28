@@ -6,7 +6,7 @@ struct StoreBadge: View {
     var body: some View {
         Text(text).font(.caption2.bold()).monospacedDigit().lineLimit(1)
             .foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 3)
-            .background(color, in: RoundedRectangle(cornerRadius:PlayLogUI.compactRadius))
+            .background(color, in: RoundedRectangle(cornerRadius:PlayLogUI.labelRadius))
     }
 }
 
@@ -19,7 +19,7 @@ struct StoreCoverMarks: ViewModifier {
                 .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
         }.overlay(alignment: .topTrailing) {
             if let discount { StoreBadge(text: "−\(discount)%") }
-        }.clipShape(RoundedRectangle(cornerRadius: 9))
+        }.clipShape(RoundedRectangle(cornerRadius:PlayLogUI.coverRadius))
     }
 }
 
@@ -71,7 +71,6 @@ struct DiscoverTile: View {
                 .overlay(alignment:.topTrailing) {
                     if !row,let remaining=item.remaining {StoreBadge(text:remaining).padding(5)}
                 }
-                .clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
             VStack(alignment: .leading, spacing: 4) {
                 if !isOwned,let otherStore {
                     Label(otherStore+" 已拥有",systemImage:"checkmark.circle.fill")

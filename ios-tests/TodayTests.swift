@@ -2,6 +2,37 @@ import XCTest
 @testable import PlayLog
 
 final class TodayTests:XCTestCase {
+    func testPlanFLayoutUpgradeDoesNotChangeHiddenModules() throws {
+        let before=TodayLayout.standard(dashboard:true)
+        let raw=try JSONEncoder().encode(before)
+        XCTAssertFalse(String(decoding:raw,as:UTF8.self).contains("sizes"))
+        var after=TodayLayout.home(raw,dashboard:false,platformTime:true,hasPlays:false,achievements:false)
+        XCTAssertEqual(after,before)
+        after.resize(.recent,"紧凑")
+        after.resize(.metrics,"大号")
+        after.show(.picks,false)
+        let restored=TodayLayout.read(try JSONEncoder().encode(after),dashboard:true)
+        XCTAssertEqual(restored,after)
+        XCTAssertEqual(restored.size(.week),"标准")
+        XCTAssertFalse(restored.visible.contains(.picks))
+    }
+
+    func testPlanFSpendingSeparatesFreeUnknownAndPaid() throws {
+        let row=Session(id:"one",title:"Test",platform:"Steam",device:"fixture",start:0,end:0,rev:1,account:"A",kind:"library",appId:"71",minutes:120)
+        var unknown=row
+        unknown.appId="72";unknown.id="two";unknown.minutes=nil
+        var free=row
+        free.appId="73";free.id="three";free.minutes=0
+        let price=try XCTUnwrap(GamePurchases.cents("12.50"))
+        let summary=GameAssets(rows:[row,unknown,free],links:[],profiles:[],catalogue:CatalogueVersionIndex([]),
+                               purchases:GamePurchases(amounts:["one":price,"three":0]))
+        XCTAssertEqual(summary.hourlyCNY,6.25)
+        XCTAssertEqual(summary.paidCount,2)
+        XCTAssertEqual(summary.unknown.map(\.id),["two"])
+        XCTAssertEqual(summary.waiting.map(\.id),["three"])
+        XCTAssertNil(GamePurchases.cents("-2.5"))
+    }
+
     func testBuild16MidnightAndDaylightSaving() throws {
         var cal=Calendar(identifier:.gregorian)
         cal.timeZone=try XCTUnwrap(TimeZone(identifier:"America/Los_Angeles"))

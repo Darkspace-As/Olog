@@ -291,6 +291,7 @@ private struct GameAssetView:View {
     @EnvironmentObject private var journal:PlayerJournalModel
     @State private var ledger:GamePurchases?
     @State private var result:GameAssets?
+    @State private var selectedCount:Int?
     @State private var failed=false
     @State private var reload=0
     private struct Input:Equatable {
@@ -317,7 +318,17 @@ private struct GameAssetView:View {
                     .cornerRadius(4).foregroundStyle(by:.value("进度",item.title))
             }.chartForegroundStyleScale(["已玩":Color.accentColor,"零时长":Color.orange,"待核实":Color.secondary])
              .chartLegend(position:.bottom,alignment:.center)
+             .chartAngleSelection(value:$selectedCount)
              .frame(height:184)
+            if let i=PlayBreakdown.selectedIndex(selectedCount,in:parts) {
+                let lists=[stats.played,stats.waiting,stats.unknown]
+                let part=parts[i]
+                NavigationLink {
+                    HomeGameList(title:part.title,games:lists[i],context:context)
+                } label:{
+                    Text(part.title+" · \(part.value) 款").font(.subheadline.bold()).foregroundStyle(Color.accentColor)
+                }.buttonStyle(.borderless)
+            }
         }.padding(.vertical,6)
     }
     @ViewBuilder private func expense(_ stats:GameAssets)->some View {

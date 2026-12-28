@@ -34,7 +34,8 @@ struct HomeDashboard: View {
         Group {
             if let result, source == target {
                 let modules=TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:result.libraryPlaytime != nil,
-                                             hasPlays:result.total>0)
+                                             hasPlays:result.total>0,
+                                             achievements:!saved.isEmpty || TodayLayout.suggestAchievements(scope:scope,rows:target.rows,profiles:target.profiles))
                 ForEach(HomeBlock.arrange(modules.visible)) { group in
                     block(group, result).environment(\.gameWidgetSize,modules.size(group.first))
                 }
@@ -270,8 +271,14 @@ private struct LifetimeSummary: View {
         }
     }
     private var barColor:Color {layout.neutralHero ? palette.accent : .mint}
-    private var chart:some View {
-        Chart {
+    @Environment(\.gameWidgetSize) private var density
+    @State private var selectedPart:String?
+    private var chartHeight:CGFloat {
+        let normal:CGFloat=mode == .horizontal ? 154:116
+        return density=="大号" ? normal+56:(density=="紧凑" && !type.isAccessibilitySize ? normal-26:normal)
+    }
+    @ViewBuilder private var chart:some View {
+        let bars=Chart {
             ForEach(Array(values.enumerated()),id:\.offset) { index,part in
                 switch mode {
                 case .number,.vertical,.ring,.pie:
@@ -284,7 +291,15 @@ private struct LifetimeSummary: View {
                         .accessibilityLabel(Text(part.title)).accessibilityValue(Text(shortTime(part.value)))
                 }
             }
-        }.frame(height:mode == .horizontal ? 154:116).id(mode)
+        }.frame(height:chartHeight).id(mode)
+        if mode == .horizontal {
+            bars.chartYSelection(value:$selectedPart)
+        } else {
+            bars.chartXSelection(value:$selectedPart)
+        }
+        if let selectedPart,let element=values.enumerated().first(where:{label($0.element,$0.offset)==selectedPart}) {
+            LabeledContent(element.element.title,value:shortTime(element.element.value)).font(.subheadline.bold())
+        }
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -327,6 +342,9 @@ private struct LifetimeSummary: View {
          .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
          .foregroundStyle(layout.heroInk)
          .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
+         .onChange(of:platform){_,_ in selectedPart=nil}
+         .onChange(of:mode){_,_ in selectedPart=nil}
+         .gameSelection(mode)
          .animation(reduced ? nil:.easeInOut(duration:0.28),value:mode)
     }
 }

@@ -526,7 +526,6 @@ private struct ShelfFeature:View {
                 let offset=Double(index)-Double(games.count-1)/2
                 Artwork(game:game,portrait:true).frame(width:31,height:43)
                     .clipShape(.rect(cornerRadius:6))
-
                     .shadow(color:.black.opacity(0.24),radius:5,y:4)
                     .rotationEffect(.degrees(offset*11))
                     .offset(x:CGFloat(offset*29),y:CGFloat(abs(offset)*5))
