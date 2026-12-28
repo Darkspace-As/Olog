@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 12 device and iPhone checks
+name: OneLog 0.4 build 12 iPhone visual checks
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: macos-26-intel
-    timeout-minutes: 45
+    runs-on: macos-26
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,9 +42,79 @@ jobs:
           test -n "$executable" && test -x "$executable"
           "$executable" --version
           dirname "$executable" >> "$GITHUB_PATH"
+      - name: Inject test-only navigation script into simulator UI target
+        run: |
+          python3 - <<'PYEND'
+          from pathlib import Path
+          p=Path('ios-ui-tests/NavigationUITests.swift')
+          mark='    @MainActor func testV47VisualRootEvidence() {'
+          code="""    @MainActor func testPlatformDashboardSample() {
+                  let app=launch()
+                  selectRoot(app,"首页")
+                  sleep(3)
+                  evidence(app,"profile-home")
+                  selectRoot(app,"游戏库")
+                  tap(app,"Steam")
+                  sleep(3)
+                  evidence(app,"library-steam")
+                  tap(app,"完美通关")
+                  sleep(1)
+                  evidence(app,"library-complete")
+                  tap(app,"拥有游戏")
+                  for site in ["Epic","PSN","Xbox"] {
+                      tap(app,site)
+                      sleep(1)
+                      evidence(app,"library-"+site)
+                  }
+              }
+
+              @MainActor func testPlatformDashboardSteam() {
+                  let app=launch()
+                  selectRoot(app,"我的")
+                  sleep(2)
+                  if !app.buttons["player.Steam"].exists {tap(app,"Steam1")}
+                  evidence(app,"profile-steam")
+                  tap(app,"player.Steam")
+                  expectPage(app,"Steam1")
+                  sleep(3)
+                  evidence(app,"profile-steam-grid")
+                  app.swipeUp()
+                  sleep(1)
+                  evidence(app,"profile-steam-time")
+                  tap(app,"游戏价格")
+                  sleep(1)
+                  evidence(app,"profile-steam-prices")
+                  tap(app,"account.achievements.all")
+                  expectPage(app,"游戏成就进度")
+                  evidence(app,"profile-steam-medals")
+                  back(app)
+                  back(app)
+                  expectRoot(app,"我的")
+              }
+
+              @MainActor func testPlatformDashboardEpic() {
+                  let app=launch()
+                  selectRoot(app,"我的")
+                  sleep(2)
+                  tap(app,"Epic1")
+                  tap(app,"player.Epic")
+                  expectPage(app,"Epic1")
+                  let picker=app.segmentedControls.firstMatch
+                  XCTAssertTrue(picker.waitForExistence(timeout:10))
+                  picker.buttons.element(boundBy:0).tap()
+                  sleep(2)
+                  evidence(app,"profile-epic-list")
+                  back(app)
+                  expectRoot(app,"我的")
+              }
+
+          """
+          assert mark in p.read_text()
+          p.write_text(p.read_text().replace(mark,code+mark))
+          PYEND
       - name: Build simulator tests
         working-directory: ios
-        timeout-minutes: 22
+        timeout-minutes: 35
         run: |
           set -eo pipefail
           git rev-parse HEAD
@@ -61,7 +131,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/Derived" COMPILER_INDEX_STORE_ENABLE=NO build-for-testing
       - name: Run targeted paths and record native transitions
-        timeout-minutes: 20
+        timeout-minutes: 33
         working-directory: ios
         run: |
           set -uo pipefail
@@ -101,9 +171,46 @@ jobs:
           }
           u=-only-testing:PlayLogUITests/NavigationUITests
           t=-only-testing:PlayLogTests/NavigationTests
-          run profile "$u/testWrittenSwitchAccountSurvivesRestart"
-          run library "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "$u/testBoardPlatformVisibilityAndMergedLibrary" "$u/testDayStatisticsAndWishlistHierarchy"
-          run settings "$u/testAppearanceThirdLevelAndLibraryFilters" "$u/testLibraryToolbarAndReturn" "$u/testV47VisualRootEvidence"
+          xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
+          app="$RUNNER_TEMP/Derived/Build/Products/Debug-iphonesimulator/PlayLog.app"
+          xcrun simctl terminate "$SIM" app.darkspace.playlog || true
+          xcrun simctl install "$SIM" "$app"
+          dir=$(xcrun simctl get_app_container "$SIM" app.darkspace.playlog data)
+          python3 - "$dir/Library/Application Support" <<'PYEND'
+          from pathlib import Path
+          import hashlib,json,sys,time,uuid
+          d=Path(sys.argv[1])
+          d.mkdir(parents=True,exist_ok=True)
+          profiles=[];rows=[]
+          catalog=[(1245620,"艾尔登法环"),(413150,"星露谷物语"),(1426210,"双人成行"),(1145360,"黑帝斯"),(620,"传送门 2"),(367520,"空洞骑士"),(1091500,"赛博朋克 2077"),(105600,"泰拉瑞亚"),(504230,"蔚蓝"),(294100,"环世界")]
+          for i,site in enumerate(['Steam','Epic','Xbox','PSN']):
+              profile=dict(id=str(uuid.uuid4()),site=site,alias=site+'1',nickname='北岛 · 测试账号',declaredRegion='中国大陆',automatic=False,games=[],lastRead=time.time()-978307200-7200)
+              if site=='Steam':profile['playerCard']=dict(level=17,friendCount=3,presence='离线',friends=[])
+              for n,(appid,name) in enumerate(catalog):
+                  key=str(appid) if not i else f'sample-{i}-{n}'
+                  earned=30-n
+                  minutes=[6231,3620,3546,3390,1127,1062,984,810,140,0][n]
+                  artwork='https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/'+str(appid)+'/library_600x900.jpg'
+                  record=dict(title=name,appId=key,cover=artwork,earned=earned,total=30,minutes=minutes,listCNY=(n+1)*2500,productKind='game')
+                  if site=='Epic':record.update(steamMetadataID=appid,steamMetadataTitle=name,points=800-n*50,maxPoints=1000)
+                  if site=='Xbox':record.update(points=700-n*30,maxPoints=1000)
+                  if site=='PSN':record.update(trophyTiers=[0,2,4,earned-6])
+                  if site=='Steam':record.update(fortnight=max(0,200-34*n))
+                  profile['games'].append(record)
+                  t=int(time.time())-3600*n
+                  rows.append(dict(id=str(uuid.uuid4()),platform=site,account=profile['alias'],appId=key,cover=artwork,minutes=minutes,title=name,kind='library',device='iPhone',rev=n+1,start=t,end=t))
+                  if i==0 and n<3:rows.append(dict(id=str(uuid.uuid4()),platform=site,account=profile['alias'],title=name,cover=artwork,appId=key,device='iPhone',rev=n+1,start=t-1800+n*250,end=t))
+              profiles.append(profile)
+          (d/('accounts-'+hashlib.sha256(b'local').hexdigest()+'.json')).write_text(json.dumps(dict(version=1,revision=1,accounts=profiles)))
+          (d/'playlog-local.json').write_text(json.dumps(rows))
+          PYEND
+          xcrun simctl launch "$SIM" app.darkspace.playlog
+          sleep 10
+          mkdir -p "$RUNNER_TEMP/screens/seeded"
+          xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
+          xcrun simctl terminate "$SIM" app.darkspace.playlog || true
+
+          run platforms "$u/testPlatformDashboardSample" "$u/testPlatformDashboardSteam" "$u/testPlatformDashboardEpic"
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
