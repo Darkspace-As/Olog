@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 379acde5dd1e429d2128b6b943f21fb91582b592
+          ref: caa89d5cc2096bcef6eadcb832fd90bc3d1843d5
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -288,7 +288,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 379acde5dd1e429d2128b6b943f21fb91582b592
+          ref: caa89d5cc2096bcef6eadcb832fd90bc3d1843d5
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
