@@ -9,14 +9,21 @@ permissions:
 jobs:
   iphone-preview:
     if: github.ref != 'refs/heads/fix/ios-v4-ui-foundation'
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+    runs-on: macos-26-intel
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Record Xcode version
-        run: xcodebuild -version
+      - name: Require the iOS 26 Liquid Glass SDK
+        run: |
+          set -euo pipefail
+          if test -d /Applications/Xcode_26.3.app; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version | grep -E '^26\.'
       - name: Install pinned XcodeGen without Homebrew
         timeout-minutes: 4
         run: |
@@ -50,6 +57,10 @@ jobs:
           test -n "$expected"
           test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$expected"
           test -s "$app/AccountRead.js"
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
+          plutil -extract DTSDKName raw "$app/Info.plist" | grep -E '^iphoneos26\.'
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = OneLog
+          test "$(plutil -extract UIDesignRequiresCompatibility raw "$app/Info.plist" 2>/dev/null || true)" != true
           xcrun lipo "$app/PlayLog" -verify_arch arm64
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/review/PlayLog-iOS-unsigned.ipa" Payload)
           (cd "$RUNNER_TEMP/review" && unzip -tq PlayLog-iOS-unsigned.ipa && shasum -a 256 PlayLog-iOS-unsigned.ipa > SHA256SUMS)

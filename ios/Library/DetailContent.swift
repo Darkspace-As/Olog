@@ -40,8 +40,8 @@ struct GameArticle:View {
                     if let url=StoreArticle.asset(source) {media(url,video:false)}
                 }
             } else {
-                ForEach(game.article.indices,id:\.self) { i in
-                    switch game.article[i] {
+                ForEach(Array(game.article.enumerated()),id:\.offset) { _, block in
+                    switch block {
                     case .text(let paragraph):Text(verbatim:paragraph).lineSpacing(5).textSelection(.enabled)
                     case .image(let url):media(url,video:false)
                     case .video(let url):media(url,video:true)
@@ -72,11 +72,11 @@ struct DetailMetricGrid:View {
     @Environment(\.dynamicTypeSize) private var size
     var body:some View {
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:size.isAccessibilitySize ? 2:4),spacing:5) {
-            ForEach(values.indices,id:\.self) { i in
+            ForEach(Array(values.enumerated()),id:\.offset) { _, metric in
                 VStack(spacing:4) {
-                    Text(values[i].0).font(.subheadline.bold().monospacedDigit())
+                    Text(metric.0).font(.subheadline.bold().monospacedDigit())
                         .lineLimit(1).minimumScaleFactor(0.68)
-                    Text(values[i].1).font(.caption2).foregroundStyle(.secondary)
+                    Text(metric.1).font(.caption2).foregroundStyle(.secondary)
                         .lineLimit(size.isAccessibilitySize ? 2:1).minimumScaleFactor(0.74)
                 }.padding(.vertical,10).padding(.horizontal,3).frame(maxWidth:.infinity)
                     .background(Color.secondary.opacity(0.07),in:.rect(cornerRadius:10))

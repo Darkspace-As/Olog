@@ -119,6 +119,7 @@ struct HomeHero: View {
         if ranks.count > 3 { parts.append(PlayBreakdown(title: "其他", value: ranks.dropFirst(3).reduce(0) { $0 + $1.seconds })) }
         return parts
     }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var bright: Color { layout.neutralHero ? accent : .mint }
     private var colors: [Color] { [bright, .orange, .pink, .cyan] }
     private var vertical: some View {
@@ -164,21 +165,23 @@ struct HomeHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
+                HStack(spacing: 2) {
                 ForEach([false, true], id: \.self) { isWeek in
-                    Button { weekly = isWeek } label: {
+                    Button { withAnimation(reduceMotion ? nil : .snappy) { weekly = isWeek } } label: {
                         Text(isWeek ? "本周" : "今日").font(.subheadline.bold()).padding(.horizontal, 12).padding(.vertical, 7)
                             .background(layout.heroInk.opacity(weekly == isWeek ? 0.2 : 0), in: Capsule())
                     }.buttonStyle(.plain).accessibilityAddTraits(weekly == isWeek ? .isSelected : [])
                 }
+                }.padding(3).glassEffect(.regular, in: Capsule())
                 Spacer()
                 Menu {
                     Picker("表现形式", selection: $mode) {
                         ForEach(Mode.allCases, id: \.self) { style in Text(style.rawValue).tag(style) }
                     }
                 } label: { Label("表现形式", systemImage: "chart.bar.xaxis").labelStyle(.iconOnly).frame(width: 44, height: 44) }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
             }
-            Text(shortTime(period.seconds)).font(.system(size: 34, weight: .bold, design: .rounded))
+            Text(shortTime(period.seconds)).contentTransition(.numericText()).font(.system(size: 34, weight: .bold, design: .rounded))
                 .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
             Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场  ·  " + message)
                 .font(.caption).foregroundStyle(layout.heroSecondary)

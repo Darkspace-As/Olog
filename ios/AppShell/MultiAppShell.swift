@@ -83,7 +83,6 @@ private extension ModuleDescriptor {
     @State private var presented = false
     @State private var pending: ShellDestination?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
         Button {
@@ -97,10 +96,6 @@ private extension ModuleDescriptor {
             destinations
                 .padding(10)
                 .presentationCompactAdaptation(.popover)
-                .presentationBackground {
-                    if opaque { Color(uiColor: .systemBackground) }
-                    else { Rectangle().fill(.ultraThinMaterial) }
-                }
                 .onDisappear {
                     // Detach the current hosting controller only after its popover closes.
                     guard let target = pending else { return }

@@ -140,6 +140,7 @@ struct GameRail: View {
     var empty = "暂无游玩记录"
     var random = false
     var large = false
+    var poster = false
     @State private var order = [Int]()
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.playlogLayout) private var layout
@@ -153,6 +154,18 @@ struct GameRail: View {
         PlayLogRootLink {
             HomeGameDetail(row: game.row, context: context)
         } label: {
+            if poster {
+                VStack(alignment: .leading, spacing: 7) {
+                    GameCover(title: game.row.title, source: game.row.cover ?? "",
+                              steam: game.row.platform == "Steam" ? Int(game.row.appId ?? "") : nil, shape: .poster)
+                        .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                        .clipShape(.rect(cornerRadius: 15))
+                        .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.08)))
+                    Text(game.row.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(game.row.platform).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }.frame(width: size.isAccessibilitySize ? 156 : 106)
+                 .accessibilityElement(children: .combine)
+            } else {
             HomeCover(row: game.row)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -166,6 +179,7 @@ struct GameRail: View {
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(game.row.title + "，" + game.subtitle)
+            }
         }.buttonStyle(.plain)
     }
 

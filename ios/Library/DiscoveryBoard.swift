@@ -92,6 +92,8 @@ struct DiscoveryBoard: View {
         return board == "特惠" ? sale.sorted(matches) : matches
     }
 
+    @Namespace private var platformHighlight
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var platforms: some View {
         HStack(spacing: 3) {
             ForEach([LibrarySite.steam, .xbox, .nintendo, .psn], id: \.self) { site in
@@ -109,10 +111,16 @@ struct DiscoveryBoard: View {
                     }.font(.footnote.weight(platform == site ? .bold : .regular)).minimumScaleFactor(0.75)
                         .foregroundStyle(platform == site ? Color.primary : .secondary)
                         .frame(maxWidth: .infinity, minHeight: 35)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(platform == site ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
+                        .background {
+                            if platform == site {
+                                Capsule().fill(Color.accentColor.opacity(0.14))
+                                    .matchedGeometryEffect(id: "platform", in: platformHighlight)
+                            }
+                        }.contentShape(Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits(platform == site ? .isSelected : [])
             }
-        }.padding(3).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+        }.padding(4).glassEffect(.regular, in: Capsule())
+         .animation(reducedMotion ? nil : .snappy, value: platform)
     }
     private func categoryLabel(_ value: String) -> some View {
         let selected = board == value
@@ -156,7 +164,7 @@ struct DiscoveryBoard: View {
             if root { platforms; categories }
             if board != "关注在线" { DiscoveryFilterBar(filter: $filter, region: platform.console ? "us" : region, console: platform.console) }
             if platform.console {
-                ConsoleBoard(site: platform, board: board, entries: context.rows, filter: filter, sale: sale)
+                ConsoleBoard(site: platform, board: board, context: context, region: region, filter: filter, sale: sale, top: top)
             } else if board == "关注在线" {
                 FollowedDiscovery(context: context, region: region)
             } else {
