@@ -76,18 +76,18 @@ extension BrowserProfile {
         return WKWebView(frame:.zero,configuration:config)
     }
 
-    @MainActor func preview(in browser:WKWebView) async throws -> AccountReading {
+    @MainActor func preview(in browser:WKWebView,allowSubset:Bool=false) async throws -> AccountReading {
         let target=browser.url
         var last=0,stalled=0
         for pass in 0..<8 {
             try Task.checkCancellation()
             guard browser.url==target else {throw LedgerError.stale}
-            do {return try await readPass(in:browser)}
+            do {return try await readPass(in:browser,allowSubset:allowSubset && pass>0)}
             catch let short as SteamReadFailure {
-                stalled=short.received<=last ? stalled+1:0
+                stalled=short.received<=last && !short.advancing ? stalled+1:0
                 last=max(last,short.received)
-                // One unchanged pass after a short result is enough. Avoid a
-                // third scan of a page that has stopped returning new IDs.
+                // A gap scan can pass through hundreds of already-read IDs.
+                // Stop only if neither the cursor nor the count advanced.
                 if stalled>=1 || pass==7 || short.received>(short.expected ?? Int.max) {throw short}
                 try await Task.sleep(for:.milliseconds(430))
             }
@@ -95,7 +95,7 @@ extension BrowserProfile {
         throw LedgerError.stale
     }
 
-    @MainActor private func readPass(in browser:WKWebView) async throws -> AccountReading {
+    @MainActor private func readPass(in browser:WKWebView,allowSubset:Bool) async throws -> AccountReading {
         guard let url=browser.url,site.accepts(url),
               let file=Bundle.main.url(forResource:"AccountRead",withExtension:"js") else {throw LedgerError.invalid}
         if site == .steam {
@@ -120,10 +120,10 @@ extension BrowserProfile {
         guard let text=result as? String,text.utf8.count<=16_000_000 else {throw LedgerError.invalid}
         let rows=try JSONDecoder().decode([Candidate].self,from:Data(text.utf8))
         let nameScript = """
-        const el=document.querySelector('.profile_small_header_name a, .actual_persona_name, .profile_header .persona_name, .menu-username, [data-testid="display-name"]');
+        const el=document.querySelector('.profile_small_header_name a, .actual_persona_name, .profile_header .persona_name, .menu-username, [data-testid="display-name"], [data-testid="user-display-name"], .menu-user__name, .menu-user__username, .account-dropdown .display-name');
         return (el?.textContent || '').trim().slice(0,64)
         """
-        let name=try? await browser.callAsyncJavaScript(nameScript,arguments:[:],in:nil,contentWorld:.defaultClient) as? String
+        var name=try? await browser.callAsyncJavaScript(nameScript,arguments:[:],in:nil,contentWorld:.defaultClient) as? String
         guard browser.url==url,!Task.isCancelled else {throw LedgerError.stale}
         if site == .psn || site == .xbox {
             guard url.lastPathComponent.lowercased()==externalID?.lowercased() else {throw LedgerError.identity}
@@ -132,25 +132,37 @@ extension BrowserProfile {
         let owner = site == .steam ? url.pathComponents.dropFirst().prefix(2).joined(separator:"/") : nil
         let expected=try? await browser.callAsyncJavaScript("return globalThis.playlogReadState?.expected ?? null",arguments:[:],in:nil,contentWorld:.defaultClient) as? Int
         guard browser.url==url,!Task.isCancelled else {throw LedgerError.stale}
+        var verifiedSubset=false
         if site == .steam {
-            let complete=try await browser.callAsyncJavaScript("return globalThis.playlogReadState?.complete === true",
-                arguments:[:],in:nil,contentWorld:.defaultClient)
-            guard (complete as? Bool)==true,expected==nil || expected==rows.count else {
-                throw SteamReadFailure(received:rows.count,expected:expected)
+            let state=try await browser.callAsyncJavaScript(
+                "const s=globalThis.playlogReadState; return [s?.complete===true,s?.exhausted===true && s?.bottom===true && !s?.cancelled,s?.advancing===true || (s?.bottom===true && !s?.exhausted && !s?.cancelled)]",
+                arguments:[:],in:nil,contentWorld:.defaultClient) as? [Bool]
+            guard browser.url==url,!Task.isCancelled,state?.count==3 else {throw LedgerError.stale}
+            verifiedSubset=allowSubset && state?[1]==true && (expected.map{$0>rows.count && $0<=10000} ?? false)
+            guard verifiedSubset || (state?.first==true && (expected==nil || expected==rows.count)) else {
+                throw SteamReadFailure(advancing:state?.last==true,received:rows.count,expected:expected)
             }
         }
         var enriched=self
-        if [.epic,.psn,.xbox].contains(site) {
+        if [.steam,.epic,.gog,.psn,.xbox].contains(site) {
             // Read only explicitly labelled fields on the active account page.
             let header = #"""
             const number=(q)=>{const raw=document.querySelector(q)?.textContent?.trim().replace(/[,\s]/g,'');return /^\d{1,7}$/.test(raw||'') ? +raw:null}
             const level=number('[data-testid="profile-level"], .profile-bar .trophy-level, #profile-bar .level')
             const friendCount=number('[data-testid="friends-count"], [data-testid="friend-count"], .profile-bar .friends-count')
-            return JSON.stringify({level,friendCount,friends:[]})
+            const image=document.querySelector('.profile_small_header_avatar img, .profile_header .playerAvatar img, [data-testid="user-avatar"] img, img[data-testid="user-avatar"], .menu-user__avatar img, img.menu-user__avatar, .account-dropdown img.avatar, [data-testid="profile-avatar"] img')
+            let avatar
+            try {
+                if(image?.src) {
+                    const u=new URL(image.src)
+                    if(!u.username&&!u.password&&u.protocol==='https:')avatar=u.origin+u.pathname
+                }
+            } catch {}
+            return JSON.stringify({level,friendCount,avatar,friends:[]})
             """#
             if let raw=try? await browser.callAsyncJavaScript(header,arguments:[:],in:nil,contentWorld:.defaultClient) as? String,
                let card=try? JSONDecoder().decode(PublicPlayerCard.self,from:Data(raw.utf8)),
-               card.level != nil || card.friendCount != nil {enriched.playerCard=card.sanitized}
+               card.level != nil || card.friendCount != nil || card.avatar != nil {enriched.playerCard=card.merged(over:playerCard,site:site)}
         }
         if site == .steam, let owner, site.publicPlayer(owner)==owner {
             // The public profile is optional. Never follow a redirect, carry login cookies,
@@ -171,37 +183,40 @@ extension BrowserProfile {
              const count=doc.querySelector('.profile_friend_links .profile_count_link_total, .profile_friends .profile_count_link_total')?.textContent?.replace(/[,\s]/g,'')
              const friends=[...doc.querySelectorAll('.profile_friends .friendBlock .playerAvatar img, .profile_friends .friend_block_v2 .playerAvatar img')].slice(0,10).map(img)
              const state=doc.querySelector('.profile_in_game')
-             return JSON.stringify({level:/^\d{1,5}$/.test(level)?+level:null,
+             const name=doc.querySelector('.actual_persona_name, .profile_header .persona_name')?.textContent?.trim().slice(0,64)
+             return JSON.stringify({name,level:/^\d{1,5}$/.test(level)?+level:null,
                friendCount:/^\d{1,7}$/.test(count)?+count:null, friends,
-               avatar:img(doc.querySelector('.playerAvatarAutoSizeInner img, .playerAvatar.profile_header_size img')),
+               avatar:img(doc.querySelector('.profile_header .playerAvatarAutoSizeInner img, .playerAvatar.profile_header_size img')),
                presence:state?.classList.contains('in-game')?'游戏中':state?.classList.contains('online')?'在线':state?.classList.contains('offline')?'离线':null})
             } catch {return null} finally {clearTimeout(timer)}
             """#
             if let raw=try? await browser.callAsyncJavaScript(publicCard,arguments:["owner":owner],in:nil,contentWorld:.defaultClient) as? String,
                raw.utf8.count<16000,let result=try? JSONDecoder().decode(PublicPlayerCard.self,from:Data(raw.utf8)) {
-                enriched.playerCard=result.sanitized
-            } else {enriched.playerCard=nil}
+                enriched.playerCard=result.merged(over:enriched.playerCard,site:site)
+                if let header=try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? [String:Any],
+                   let persona=header["name"] as? String,!persona.isEmpty {name=persona}
+            }
         }
         guard browser.url==url,!Task.isCancelled else {throw LedgerError.stale}
-        return try AccountReading(enriched,rows:rows,owner:owner,name:name,expected:expected)
+        return try AccountReading(enriched,rows:rows,owner:owner,name:name,expected:expected,verifiedSubset:verifiedSubset)
     }
 }
 
 struct AccountBadge:View {
     let profile:BrowserProfile
     var size:CGFloat=42
+    var preferPlatform=false
+    private var address:URL? {profile.playerCard?.avatar.flatMap{PublicPlayerCard.avatarURL($0,site:profile.site)}}
+    @ViewBuilder private var fallback:some View {
+        if let data=profile.portrait,let image=UIImage(data:data) {
+            Image(uiImage:image).resizable().scaledToFill()
+        } else {PlatformMark(site:profile.site,size:min(29,size*0.7)).foregroundStyle(profile.site.ink)}
+    }
     var body:some View {
         Group {
-            if let data=profile.portrait,let image=UIImage(data:data) {
-                Image(uiImage:image).resizable().scaledToFill()
-            } else if let url=profile.playerCard?.avatar.flatMap(PublicPlayerCard.imageURL) {
-                AsyncImage(url:url) { phase in
-                    if let image=phase.image {image.resizable().scaledToFill()}
-                    else {PlatformMark(site:profile.site,size:25)}
-                }
-            } else {
-                PlatformMark(site:profile.site,size:29).foregroundStyle(profile.site.ink)
-            }
+            if let address,preferPlatform || profile.portrait==nil {
+                PublicArtwork(url:address,resolution:.thumbnail) {fallback}
+            } else {fallback}
         }.frame(width:size,height:size).background(Color.white.opacity(0.93),in:.rect(cornerRadius:6)).clipShape(.rect(cornerRadius:6))
     }
 }

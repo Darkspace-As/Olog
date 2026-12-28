@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+**游戏模块 · Build 17 反馈修正**　[Steam 短读、成就墙、个人页与设置](product/PLAYLOG-BUILD18.md) · 源码及本地验证
+
 **游戏界面精修**　[首页、我的、发现、踪迹与详情](product/PLAYLOG-UI-REFINEMENT.md) · Build 16 后续源码，未打包
 
 **Build 16 游戏模块**　[15 项改进、验证和待复测内容](product/PLAYLOG-BUILD16.md)

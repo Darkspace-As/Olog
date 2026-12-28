@@ -617,14 +617,9 @@ struct SteamDetail: View {
     private var region: String { shopRegion ?? savedRegion }
     @Environment(\.scenePhase) private var scene
     @State private var tab = "概览"
-    @State private var visitedReviews=false
-    @State private var position=ScrollPosition(edge:.top)
-    @State private var locations=[String:CGFloat]()
-    @State private var barHeight:CGFloat=44
-    @State private var readingPosition:CGFloat=0
+    @State private var progressPlayer:BrowserProfile?
     @State private var progressRecord:Candidate?
     @State private var progressScope:[String]?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reviewType = 0
     private var rating: OpinionPage? {
         get { payload.rating }
@@ -826,7 +821,7 @@ struct SteamDetail: View {
             let filter = reviewScope
             Color.clear.frame(height:1).id(token).onAppear {
                 Task { @MainActor in
-                    guard visitedReviews, section=="游戏", token == ticket, filter == reviewScope, reviewsLoadedScope==filter, issue.isEmpty,
+                    guard tab=="评测", section=="游戏", token == ticket, filter == reviewScope, reviewsLoadedScope==filter, issue.isEmpty,
                           !reading, reviewPages.canRequest(cursor) else { return }
                     await loadReviews(append:true)
                 }
@@ -1017,7 +1012,7 @@ struct SteamDetail: View {
                 PriceWatchPanel(game:game,region:region,base:base,key:key,confirmed:confirmedDetail != nil) {scope,row in
                     watchScope=scope;tracked=row
                 }
-            }.glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
+            }.glassEffect(.regular, in:Capsule())
         }.task(id:copied) {
             guard !copied.isEmpty else {return}
             do {try await Task.sleep(for:.seconds(1.4));copied=""} catch {}
@@ -1042,12 +1037,9 @@ struct SteamDetail: View {
                     .font(.caption.weight(.medium)).foregroundStyle(accent)
                     .accessibilityIdentifier("detail.ownership")
             }
-            HStack {
-                Text("Steam · "+(SteamStore.regions[region] ?? region))
-                Spacer()
-                if detailLoading {ProgressView().controlSize(.mini)}
-                if failed && confirmedDetail != nil {Text("上次成功报价")}
-            }.font(.caption).foregroundStyle(.secondary)
+            if failed && confirmedDetail != nil {
+                Text("上次成功报价").font(.caption).foregroundStyle(.secondary)
+            }
             NavigationLink {
                 infoPage("价格记录"){DetailPriceHistory(game:game,row:watch)}
             } label:{
@@ -1186,15 +1178,16 @@ struct SteamDetail: View {
     @MainActor private func loadProgress() async {
         let target=personalViewScope
         progressScope=target
-        progressRecord=nil
+        progressRecord=nil;progressPlayer=nil
         guard sourceProduct==nil,platformRows.count==1,let row=platformRows.first,
               let scope=base==nil ? "local" : archive, let alias=row.account,let product=row.appId else {return}
         let match=await Task.detached(priority:.utility) {
             let accounts=(try? AccountLedger(scope:scope).read().accounts) ?? []
-            return accounts.first{$0.site.rawValue==row.platform && $0.alias==alias}?.library.first{$0.id==product}
+            return accounts.first{$0.site.rawValue==row.platform && $0.alias==alias && $0.library.contains(where:{$0.id==product})}
         }.value
         guard !Task.isCancelled,personalViewScope==target else {return}
-        progressRecord=match
+        progressPlayer=match
+        progressRecord=match?.library.first{$0.id==product}
     }
     private var playMetric:(String,String) {
         let copies=platformRows
@@ -1263,7 +1256,15 @@ struct SteamDetail: View {
             DetailMetricGrid(values:indicators).accessibilityIdentifier("detail.allMetrics")
             contentPanel {
                 NavigationLink {
-                    SteamPublicAchievementsPage(appID:game.id,initial:game.achievementSamples,gateway:gateway)
+                    let local=progressScope==personalViewScope
+                    let player=sourceAccount ?? (local ? progressPlayer:nil)
+                    let product=sourceProduct ?? (local ? progressRecord:nil)
+                    SteamPublicAchievementsPage(appID:game.id,initial:game.achievementSamples,gateway:gateway,
+                                                title:game.name,account:catalogPlatform=="Steam" ? player:nil,
+                                                version:catalogPlatform=="Steam" && platformRows.count==1 ? platformRows.first:nil,
+                                                duration:playMetric.0=="—" ? nil:playMetric.0,
+                                                earned:catalogPlatform=="Steam" ? product?.earned:nil,
+                                                total:catalogPlatform=="Steam" ? (product?.total ?? game.achievementTotal):game.achievementTotal)
                 } label:{
                     VStack(alignment:.leading,spacing:4) {
                         nextLabel(game.achievementTotal.map{"游戏成就 · \($0) 项"} ?? "游戏成就","trophy")
@@ -1282,38 +1283,21 @@ struct SteamDetail: View {
             DetailPriceHistory(game:game,row:watch)
         }
     }
-    private var detailSelection:some View {
-        HStack(spacing:PlayLogUI.section) {
-            ForEach(["概览","数据","评测"],id:\.self) { name in
-                Button {
-                    guard let offset=locations[name] else {return}
-                    if name=="评测" {visitedReviews=true}
-                    withAnimation(reduceMotion ? nil:.snappy) {
-                        position.scrollTo(y:max(0,offset-barHeight-PlayLogUI.tight))
-                    }
-                } label:{
-                    Text(name).font(.subheadline.weight(tab==name ? .bold:.medium))
-                        .foregroundStyle(tab==name ? accent:Color.secondary)
-                        .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
-                        .overlay(alignment:.bottom) {
-                            if tab==name {Capsule().fill(accent).frame(width:24,height:3)}
-                        }
-                }.buttonStyle(.plain).accessibilityAddTraits(tab==name ? .isSelected:[])
-                 .accessibilityIdentifier("detail.jump."+name)
-            }
-            Spacer(minLength:0)
-        }.padding(.horizontal,PlayLogUI.pageMargin)
-         .background(visualStyle.surface(palette))
-         .onGeometryChange(for:CGFloat.self) {$0.size.height} action:{barHeight=$0}
-    }
-    private func anchored<Content:View>(_ name:String,@ViewBuilder content:()->Content)->some View {
-        content().onGeometryChange(for:CGFloat.self) {
-            $0.frame(in:.named("detail.content")).minY
-        } action:{locations[name]=$0}
+    @ViewBuilder private var detailSelection:some View {
+        if failed {Button("商店资料读取失败 · 重试"){Task{await loadDetail()}}.buttonStyle(.bordered)}
+        Picker("游戏详情",selection:$tab) {
+            ForEach(["概览","数据","评测"],id:\.self) {Text($0).tag($0)}
+        }.pickerStyle(.segmented)
+        switch tab {
+        case "概览": DetailSection { overview }
+        case "数据": DetailSection { market }
+        default:summary.modifier(PlayLogCard())
+        }
     }
 
+
     @ViewBuilder private var reviewRows: some View {
-        if visitedReviews {
+        if tab == "评测" {
             ForEach(Array(visiblePage.entries.enumerated()),id:\.element.id) { index,row in
                 review(row).padding(.horizontal).overlay {
                     if index == max(0,visiblePage.entries.count-3) { automaticReviews }
@@ -1328,55 +1312,20 @@ struct SteamDetail: View {
         }
     }
 
-    private var sections:some View {
-        VStack(alignment:.leading,spacing:PlayLogUI.section) {
-            anchored("概览") { DetailSection {overview} }
-            anchored("数据") {
-                VStack(alignment:.leading,spacing:PlayLogUI.small) {
-                    PlayLogSectionHeading(title:"游戏数据")
-                    DetailSection {market}
-                }
-            }
-            anchored("评测") {
-                summary.modifier(PlayLogCard())
-                    .onScrollVisibilityChange(threshold:0.1) {visible in
-                        if visible {visitedReviews=true}
-                    }
-            }
-        }.padding(.horizontal,PlayLogUI.pageMargin)
-    }
     private var gameScroll: some View {
         ScrollView {
-            LazyVStack(alignment:.leading,spacing:visualStyle.gap,pinnedViews:[.sectionHeaders]) {
+            LazyVStack(alignment:.leading,spacing:visualStyle.gap) {
                 gallery.clipShape(.rect(cornerRadius:visualStyle.radius)).padding(.horizontal,PlayLogUI.pageMargin)
-                VStack(alignment:.leading,spacing:PlayLogUI.small) {
+                VStack(alignment:.leading,spacing:12) {
                     detailHeading
-                    if let consoleOffer { ConsolePrice(site:catalogPlatform,offer:consoleOffer) }
+                    if let consoleOffer { ConsolePrice(site: catalogPlatform, offer: consoleOffer) }
                     storeQuote
                     detailTags
-                    if failed {Button("商店资料读取失败 · 重试"){Task{await loadDetail()}}.buttonStyle(.bordered)}
+                    DetailSection { detailSelection }
                 }.padding(.horizontal,PlayLogUI.pageMargin)
-                Section {
-                    sections
-                    reviewRows
-                } header:{detailSelection}
+                reviewRows
             }.padding(.top,PlayLogUI.tight).padding(.bottom,PlayLogUI.section)
-             .coordinateSpace(name:"detail.content")
         }.modifier(PlayLogPageSurface())
-         .scrollPosition($position)
-         .onScrollGeometryChange(for:String.self) { geometry in
-             let y=geometry.contentOffset.y+geometry.contentInsets.top+barHeight+PlayLogUI.tight+1
-             let bottom=geometry.contentOffset.y+geometry.containerSize.height >= geometry.contentSize.height+geometry.contentInsets.bottom-2
-             if let start=locations["评测"],y>=start || bottom {return "评测"}
-             if let start=locations["数据"],y>=start {return "数据"}
-             return "概览"
-         } action:{_,name in tab=name}
-         .onScrollPhaseChange {_,phase,context in
-             if phase == .idle {readingPosition=max(0,context.geometry.contentOffset.y+context.geometry.contentInsets.top)}
-         }
-         .onAppear {
-             if readingPosition>0 {position.scrollTo(y:readingPosition)}
-         }
     }
 
     private var personal:some View {
@@ -1439,12 +1388,12 @@ struct SteamDetail: View {
          }
     }
 
-    private var reviewTaskID:[String] { [section,String(visitedReviews)]+reviewScope }
+    private var reviewTaskID:[String] { [section,tab]+reviewScope }
     private var activityTaskID:[String] { [section]+personalViewScope }
 
     var body:some View {
         activePage.task(id:reviewTaskID) {
-            guard section=="游戏",visitedReviews,reviewsLoadedScope != reviewScope else {return}
+            guard section=="游戏",tab=="评测",reviewsLoadedScope != reviewScope else {return}
             await loadReviews()
          }
          .task(id:personalViewScope) {await loadProgress()}

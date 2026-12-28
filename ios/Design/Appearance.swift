@@ -442,18 +442,14 @@ struct AppearanceSettings: View {
     @AppStorage("appearanceGlass") private var glass = true
     @AppStorage("playlogTabMinimize") private var minimizeTabs = true
     @AppStorage("appearanceLayout") private var layoutKey = PlayLogLayout.arena.rawValue
-    @AppStorage("shelfPresentation") private var shelfPresentation = "automatic"
     @Environment(\.dynamicTypeSize) private var type
     private var layout:PlayLogLayout { PlayLogLayout(rawValue:layoutKey) ?? .arena }
     private var current: PlayLogPalette { PlayLogPalette(rawValue:palette) ?? .sea }
     var body: some View {
+        colorSettings
         NavigationLink { layoutSettings } label: {
             LabeledContent { Text(layout.title) } label: { Label("界面风格",systemImage:"rectangle.3.group") }
         }.accessibilityIdentifier("appearance.layouts")
-        NavigationLink { colorSettings } label: {
-            LabeledContent { Text(current.title) } label: { Label("配色与显示",systemImage:"circle.lefthalf.filled") }
-        }.accessibilityIdentifier("appearance.colors")
-        NavigationLink { shelfSettings } label: { Label("游戏库布局",systemImage:"square.grid.2x2") }.accessibilityIdentifier("appearance.shelf")
         NavigationLink { BottomBarSettings() } label: { Label("底部导航",systemImage:"arrow.up.arrow.down") }.accessibilityIdentifier("appearance.tabs")
         if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone {
             // A single native list row keeps its label, control, hit
@@ -509,8 +505,7 @@ struct AppearanceSettings: View {
          .accessibilityLabel("主题示例，非实际游玩数据")
     }
 
-    private var colorSettings: some View {
-        List {
+    @ViewBuilder private var colorSettings: some View {
             preview.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {
                 NavigationLink { paletteSettings } label: {
@@ -523,7 +518,6 @@ struct AppearanceSettings: View {
                     LabeledContent { Text(glass ? "开启":"关闭") } label: {Label("液态玻璃",systemImage:"rectangle.on.rectangle.angled")}
                 }.accessibilityIdentifier("appearance.material")
             }
-        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"配色与显示"))
     }
 
     private var paletteSettings:some View {
@@ -586,21 +580,7 @@ struct AppearanceSettings: View {
         }.navigationTitle("液态玻璃").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
     }
 
-    private var shelfSettings: some View {
-        Form {
-            Picker("游戏库布局",selection:Binding(get:{
-                ShelfPresentationPreference.resolved(shelfPresentation,legacyGrid:UserDefaults.standard.object(forKey:"shelfGrid") as? Bool)
-            },set:{ choice in
-                shelfPresentation = ShelfPresentationPreference.choose(choice)
-            })) {
-                Text("跟随界面风格").tag("automatic")
-                Text("固定封面墙").tag("grid")
-                Text("固定列表").tag("list")
-                Text("平台树").tag("tree")
-            }.pickerStyle(.inline)
-            Text("当前风格「"+layout.title+"」默认使用"+(layout.defaultGrid ? "封面墙" : "列表")+"。").font(.footnote).foregroundStyle(.secondary)
-        }.navigationTitle("游戏库布局").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
-    }
+
 }
 
 private struct PlayLogArchiveKey: EnvironmentKey {

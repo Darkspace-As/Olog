@@ -1,5 +1,9 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-29 · 游戏模块 Build 17 反馈
+
+[源码交接与验证边界](../product/PLAYLOG-BUILD18.md)。整合预览分支 review/onelog-build18 保留首页的应用切换，移除游戏设置中的同名入口。未启动远端构建，未发布。
+
 ## 2026-12-29 · 游戏界面精修
 
 [本轮记录](../product/PLAYLOG-UI-REFINEMENT.md)。用户选择只改源码、做本地检查并同步 Games。未改构建号。既有 Build 16 IPA 不含新界面。下一次获得授权后再运行原生检查。

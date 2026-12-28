@@ -102,6 +102,29 @@ private struct GamePlayerPanel:View {
     @State private var loading=false
     @State private var unavailable=false
     @State private var retry=0
+    @State private var localProgress=[AchievementItem]()
+    @State private var catalogue=[AchievementItem]()
+    @State private var loadingCatalogue=false
+    @State private var catalogueFailed=false
+    private var hasPersonal:Bool {version != nil || sourceProduct != nil || !sessions.isEmpty}
+    private var availableCatalogue:[AchievementItem] {catalogue.isEmpty ? game.achievementSamples:catalogue}
+    private var durationLabel:String? {
+        guard hasPersonal else {return nil}
+        let summary=DetailPlaySummary(rows:sessions,version:version,platform:observation?.game,candidate:candidate)
+        return summary.total.map{DetailPlaySummary.duration($0)}
+    }
+    @MainActor private func readCatalogue() async {
+        loadingCatalogue=true;catalogueFailed=false
+        defer {if !Task.isCancelled {loadingCatalogue=false}}
+        do {
+            let result=try await AchievementCatalogue.read(game.id,gateway:context.gateway(proof),initial:availableCatalogue)
+            guard !Task.isCancelled else {return}
+            catalogue=result
+        } catch {
+            guard !Task.isCancelled else {return}
+            catalogueFailed=true
+        }
+    }
 
     private var candidate:Candidate? {
         if let sourceProduct {return sourceProduct}
@@ -121,6 +144,9 @@ private struct GamePlayerPanel:View {
             return (snapshot.entries.filter(\.unlocked).count,snapshot.entries.count)
         }
         if let cache {return (cache.unlocked,cache.total)}
+        if !localProgress.isEmpty,localProgress.allSatisfy({$0.unlocked != nil}),candidate?.total==nil || candidate?.total==localProgress.count {
+            return (localProgress.filter{$0.unlocked==true}.count,localProgress.count)
+        }
         if let item=candidate,let earned=item.earned,let total=item.total,total>=earned,earned>=0 {return (earned,total)}
         return (nil,platform=="Steam" ? game.achievementTotal:nil)
     }
@@ -129,12 +155,13 @@ private struct GamePlayerPanel:View {
         if total==0 {return "无成就"}
         return (progress.earned.map{String($0)} ?? "—")+"/\(total)"
     }
-    private var preview:[SteamAchievement] {
-        if let snapshot {
-            return Array(SteamAchievementQuery.select(snapshot.entries,mode:"全部",query:"",order:.recent).prefix(5))
-        }
-        return (cache?.recent ?? []).prefix(5).map {
-            SteamAchievement(id:$0.id,name:$0.name,description:"",icon:$0.icon,unlocked:true,unlockTime:$0.time,rarity:$0.rarity)
+    private var individual:[AchievementItem] {
+        if let snapshot {return AchievementCatalogue.personal(snapshot,appID:game.id)}
+        if !localProgress.isEmpty {return localProgress}
+        return (cache?.recent ?? []).enumerated().map { index,row in
+            var item=AchievementItem(id:index,name:row.name,description:"",icon:row.icon,percent:row.rarity)
+            item.apiName=row.id;item.unlocked=true;item.stamp=row.time
+            return item
         }
     }
     @MainActor private func read() async {
@@ -147,6 +174,12 @@ private struct GamePlayerPanel:View {
             }.value
             guard !Task.isCancelled else {return}
             profile=match
+        }
+        if context.base==nil,platform=="Steam",let owner=AchievementCatalogue.owner(profile,appID:game.id) {
+            if let rows=try? await StoreSearch.playerAchievements(game.id,owner:owner,earned:progress.earned,total:progress.total),!Task.isCancelled {
+                localProgress=rows
+            }
+            return
         }
         guard canReadSteam,let base=context.base,let number=UInt32(exactly:game.id) else {return}
         loading=true;unavailable=false
@@ -176,10 +209,10 @@ private struct GamePlayerPanel:View {
             .overlay(LinearGradient(colors:[.clear,.black.opacity(0.82)],startPoint:.top,endPoint:.bottom))
             .overlay(alignment:.bottomLeading) {
                 HStack(spacing:12) {
-                    if let profile {AccountBadge(profile:profile).overlay(Circle().stroke(.white.opacity(0.7),lineWidth:2))}
+                    if let profile {AccountBadge(profile:profile,preferPlatform:true).overlay(Circle().stroke(.white.opacity(0.7),lineWidth:2))}
                     else {Image(systemName:"person.fill").frame(width:48,height:48).glassEffect(.regular, in: Circle())}
                     VStack(alignment:.leading,spacing:4) {
-                        Text(profile?.nickname ?? profile?.remoteName ?? accountLabel).font(.headline).lineLimit(1)
+                        Text(profile?.platformName ?? accountLabel).font(.headline).lineLimit(1)
                         Text(platform+" · "+game.name).font(.caption).lineLimit(1)
                     }.foregroundStyle(.white)
                 }.padding(14)
@@ -201,87 +234,65 @@ private struct GamePlayerPanel:View {
             Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
     }
-    @ViewBuilder private var allAchievements:some View {
-        if let base=context.base,let version,canReadSteam {
-            ScrollView {
-                VStack(spacing:14) {
-                    NavigationLink("Steam 公共成就目录") {publicCatalogue}.buttonStyle(.bordered)
-                    SteamAchievements(base:base,key:context.key,versions:[version])
-                }.padding(PlayLogUI.pageMargin)
-            }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"全部成就"))
-        } else {publicCatalogue}
+    private var allAchievements:some View {
+        SteamPublicAchievementsPage(appID:game.id,initial:availableCatalogue,gateway:context.gateway(proof),
+                                    title:game.name,account:platform=="Steam" ? profile:nil,
+                                    version:platform=="Steam" ? version:nil,duration:durationLabel,
+                                    earned:platform=="Steam" ? progress.earned:nil,
+                                    total:platform=="Steam" ? progress.total:game.achievementTotal,
+                                    personalRows:individual)
     }
-    private var publicCatalogue:some View {SteamPublicAchievementsPage(appID:game.id,initial:game.achievementSamples,gateway:context.gateway(proof))}
     private var achievements:some View {
-        VStack(alignment:.leading,spacing:12) {
+        let list=AchievementCatalogue.combined(availableCatalogue,personal:individual)
+        let ordered=AchievementCatalogue.select(list,mode:"全部",query:"",order:.recent,rate:.all,showHidden:true)
+        return LazyVStack(alignment:.leading,spacing:10) {
             NavigationLink {allAchievements} label:{
-                HStack {
-                    Text("成就进度").font(.headline)
-                    Text(shortProgress).font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing:8) {
+                    Text(hasPersonal ? "成就进度":"成就").font(.title3.bold())
+                    if hasPersonal,progress.earned != nil {Text(shortProgress).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)}
                     Spacer()
-                    Text(canReadSteam ? "全部成就":"Steam 目录").font(.caption.bold())
-                    Image(systemName:"chevron.right").font(.caption)
-                }.frame(minHeight:36).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+                    Text("全部").font(.subheadline)
+                    Image(systemName:"chevron.right").font(.caption.bold())
+                }.frame(minHeight:44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("stats.achievements")
             if let earned=progress.earned,let total=progress.total,total>0 {
                 ProgressView(value:Double(earned),total:Double(total)).tint(accent)
                     .accessibilityValue("\(earned) / \(total)")
             }
-            if let snapshot {
-                let rates=snapshot.entries.compactMap(\.rarity)
-                if !rates.isEmpty {AchievementBands(rates:rates)}
-            }
-            if loading {ProgressView().controlSize(.small)}
-            if unavailable || snapshot?.stale==true {
+            if loading || loadingCatalogue {ProgressView().controlSize(.small)}
+            if unavailable || catalogueFailed || snapshot?.stale==true {
                 HStack {
-                    Text(snapshot==nil && cache==nil ? "未读到个人进度":"上次同步的进度").font(.caption).foregroundStyle(.secondary)
+                    Text(unavailable || snapshot?.stale==true ? "个人进度未更新":"成就资料未更新").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("重试"){retry+=1}.font(.caption).buttonStyle(.bordered)
                 }
+            } else if list.isEmpty && !loading && !loadingCatalogue {
+                Text("暂无成就").foregroundStyle(.secondary)
             }
-            if progress.earned==nil && !loading && !unavailable && progress.total != 0 {
-                Text("暂无个人解锁记录").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(preview) {entry in
-                HStack(spacing:10) {
-                    PublicArtwork(url:URL(string:entry.icon),resolution:.thumbnail) {
-                        Image(systemName:entry.unlocked ? "trophy.fill":"lock.fill").foregroundStyle(.secondary)
-                    }.frame(width:40,height:40).clipShape(.rect(cornerRadius:8)).saturation(entry.unlocked ? 1:0)
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(entry.name).font(.subheadline.bold()).lineLimit(1)
-                        if entry.unlocked,let time=entry.unlockTime,time>0 {
-                            Text(Date(timeIntervalSince1970:Double(time)),format:.dateTime.year().month().day().hour().minute())
-                                .font(.caption2).foregroundStyle(.secondary)
-                        } else {
-                            Text(entry.unlocked ? "已解锁":"未解锁").font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    if let rate=entry.rarity {
-                        VStack(alignment:.trailing,spacing:4) {
-                            Text(String(format:"%.1f%%",rate)).font(.caption.monospacedDigit())
-                            ProgressView(value:rate,total:100).tint(rate<=10 ? Color.orange:accent)
-                        }.frame(width:57).accessibilityLabel("全球解锁率")
-                    }
-                }
+            ForEach(ordered.prefix(hasPersonal ? 5:ordered.count)) {row in
+                NavigationLink {
+                    AchievementDetails(row:row,appID:game.id,version:platform=="Steam" ? version:nil)
+                } label:{AchievementLine(row:row,appID:game.id)}.buttonStyle(.plain)
             }
         }.modifier(PlayLogCard())
     }
     var body:some View {
         let info=DetailPlaySummary(rows:sessions,version:version,platform:observation?.game,candidate:candidate)
-        VStack(alignment:.leading,spacing:14) {
-            banner
-            metrics(info)
-            if version==nil && candidate==nil && sessions.isEmpty {
-                Label("尚未入库，暂无个人游玩记录",systemImage:"books.vertical").font(.subheadline).foregroundStyle(.secondary)
+        LazyVStack(alignment:.leading,spacing:14) {
+            if hasPersonal {
+                banner
+                metrics(info)
+                if failed {Text("平台活动未刷新，显示已有记录").font(.caption).foregroundStyle(.secondary)}
+                if !sessions.isEmpty || !completionDates.isEmpty {
+                    GameHistoryStrip(sessions:sessions,completions:completionDates,info:info)
+                }
             }
-            if failed {Text("平台活动未刷新，显示已有记录").font(.caption).foregroundStyle(.secondary)}
-            GameHistoryStrip(sessions:sessions,completions:completionDates,info:info)
             achievements
             if platform=="Steam" {
                 DetailCollectibles(game:game,context:context,region:region,account:account,profile:profile,ownerID:sourceAccount?.id)
             }
         }.task(id:[refresh,retry]) {await read()}
+         .task(id:[refresh,retry]) {await readCatalogue()}
     }
 }
 
@@ -322,7 +333,7 @@ private struct GameHistoryStrip:View {
         let timeline=events
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text("游玩时间轴").font(.headline)
+                Text("游玩时间轴").font(.title3.bold())
                 Spacer()
                 if !timeline.isEmpty {
                     NavigationLink {
@@ -337,9 +348,7 @@ private struct GameHistoryStrip:View {
                     } label:{Text("全部 ›").font(.caption.bold()).frame(minHeight:32)}.buttonStyle(.plain)
                 }
             }
-            if timeline.isEmpty {
-                Text("没有可定位到具体时间的场次").font(.caption).foregroundStyle(.secondary)
-            } else {
+            if !timeline.isEmpty {
                 ScrollView(.horizontal,showsIndicators:false) {
                     LazyHStack(spacing:0) {
                         ForEach(timeline.prefix(24)) {item in event(item)}
@@ -356,15 +365,11 @@ private struct GameHistoryStrip:View {
                     Text("单次最长 "+DetailPlaySummary.duration(info.longest))
                 }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
-            if info.total != nil {
-                Text("总时长取自"+info.source+(info.source=="平台累计" && !sessions.isEmpty ? "，时间轴取自本地记录":""))
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
         }.modifier(PlayLogCard())
     }
 }
 
-/// Only an account-scoped, manually entered count. No cookies or identities in defaults.
+/// Retain existing account-specific counts while opening the full catalogue directly.
 private struct DetailCollectibles:View {
     let game:StoreItem
     let context:GameContext
@@ -373,9 +378,7 @@ private struct DetailCollectibles:View {
     let profile:BrowserProfile?
     let ownerID:UUID?
     @State private var saved=[String:Int]()
-    private let pointsName="Steam 点数余额"
     private var scopeKey:String? {key(gameID:String(game.id))}
-    private var balanceKey:String? {key(gameID:"balance")}
     private func key(gameID:String)->String? {
         if context.base != nil && context.archive==nil {return nil}
         let location=context.base.map{Archive.scope($0.absoluteString,context.archive ?? "")} ?? "local"
@@ -398,50 +401,29 @@ private struct DetailCollectibles:View {
         if matched.isEmpty {return ids.isEmpty ? "—":"已列出 \(ids.count) 款"}
         return "已匹配 \(matched.count) / \(ids.count)"
     }
-    private func entry(_ title:String,_ icon:String,_ url:URL)->some View {
-        NavigationLink {DetailBrowser(title:title,url:url)} label:{
-            HStack(spacing:7) {
-                Image(systemName:icon)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(title).font(.caption.bold())
-                    Text(saved[title].map{"\($0) 件 · 自填"} ?? "—").font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer(minLength:1)
-                Image(systemName:"chevron.right").font(.caption2)
-            }.padding(10).frame(maxWidth:.infinity).background(Color.secondary.opacity(0.07),in:.rect(cornerRadius:10))
-        }.buttonStyle(.plain)
+    private func row(_ title:String,_ symbol:String,_ value:String?=nil)->some View {
+        HStack(spacing:8) {
+            Image(systemName:symbol).foregroundStyle(.tint).frame(width:22)
+            Text(title).font(.headline)
+            if let value,value != "—" {Text(value).font(.caption).foregroundStyle(.secondary)}
+            Spacer(minLength:4)
+            Text("全部").font(.subheadline)
+            Image(systemName:"chevron.right").font(.caption.bold())
+        }.frame(minHeight:44).contentShape(Rectangle())
+    }
+    private func entry(_ title:String,_ symbol:String,_ url:URL)->some View {
+        NavigationLink { DetailBrowser(title:title,url:url) } label:{
+            row(title,symbol,saved[title].map{"\($0) 件"})
+        }.buttonStyle(.plain).modifier(PlayLogCard(inset:12))
     }
     private var collection:some View {
         StoreCollectionScreen(parent:game,expansion:true,entries:context.rows,base:context.base,key:context.key,region:region)
     }
     var body:some View {
         let owned=matched
-        VStack(alignment:.leading,spacing:12) {
-            HStack {
-                Text("游戏收藏").font(.headline)
-                Spacer()
-                if let scopeKey {
-                    NavigationLink {
-                        ManualCollectionCounts(values:saved) { value in
-                            saved=value
-                            var here=value
-                            let balance=here.removeValue(forKey:pointsName)
-                            if let balanceKey {UserDefaults.standard.set(balance,forKey:balanceKey)}
-                            if here.isEmpty {UserDefaults.standard.removeObject(forKey:scopeKey)}
-                            else {UserDefaults.standard.set(here,forKey:scopeKey)}
-                        }
-                    } label:{Label("补录",systemImage:"pencil").font(.caption.bold()).frame(minHeight:32)}
-                        .buttonStyle(.plain)
-                }
-            }
-            NavigationLink {collection} label:{
-                HStack {
-                    Text("DLC").font(.subheadline.bold())
-                    Text(count).font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("全部 ›").font(.caption.bold())
-                }.frame(minHeight:34).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+        VStack(alignment:.leading,spacing:8) {
+            NavigationLink {collection} label:{row("DLC","square.stack.3d.up",count)}
+                .buttonStyle(.plain).accessibilityIdentifier("stats.dlc")
             if !ids.isEmpty {
                 ScrollView(.horizontal,showsIndicators:false) {
                     LazyHStack(spacing:8) {
@@ -462,48 +444,12 @@ private struct DetailCollectibles:View {
                     }
                 }
             }
-            HStack {
-                entry("游戏徽章","medal",URL(string:"https://steamcommunity.com/my/gamecards/\(game.id)/")!)
-                entry("Steam 点数物品","sparkles",URL(string:"https://store.steampowered.com/points/shop/app/\(game.id)")!)
-            }
-            HStack {
-                Text(pointsName)
-                Spacer()
-                Text(saved[pointsName].map{"\($0) · 自填"} ?? "—").monospacedDigit()
-            }.font(.caption).foregroundStyle(.secondary)
-        }.modifier(PlayLogCard()).task(id:scopeKey) {
+        }.modifier(PlayLogCard(inset:12)).task(id:scopeKey) {
             saved=scopeKey.flatMap{UserDefaults.standard.dictionary(forKey:$0) as? [String:Int]} ?? [:]
-            if let balanceKey {saved[pointsName]=UserDefaults.standard.object(forKey:balanceKey) as? Int}
         }
-    }
-}
-
-private struct ManualCollectionCounts:View {
-    @State private var draft:[String:String]
-    let save:([String:Int])->Void
-    @Environment(\.dismiss) private var dismiss
-    private let fields=["DLC","游戏徽章","Steam 点数物品","Steam 点数余额"]
-    init(values:[String:Int],save:@escaping ([String:Int])->Void) {
-        _draft=State(initialValue:values.mapValues{String($0)})
-        self.save=save
-    }
-    var body:some View {
-        Form {
-            Section {
-                ForEach(fields,id:\.self) { name in
-                    HStack {
-                        Text(name)
-                        TextField("未记录",text:Binding(get:{draft[name] ?? ""},set:{draft[name]=$0}))
-                            .multilineTextAlignment(.trailing).keyboardType(.numberPad)
-                    }
-                }
-            } footer:{Text("点数余额按账号保存，其他数量按游戏保存。仅保存在本机，留空可清除。")}
-        }.modifier(PlayLogPageChrome(title:"拥有数量"))
-            .toolbar {
-                ToolbarItem(placement:.confirmationAction) {
-                    Button("保存"){save(draft.compactMapValues{Int($0)});dismiss()}
-                        .disabled(draft.values.contains{!$0.isEmpty && !(0...1_000_000_000).contains(Int($0) ?? -1)})
-                }
-            }
+        entry("游戏徽章","medal",URL(string:"https://steamcommunity.com/my/gamecards/\(game.id)/")!)
+            .accessibilityIdentifier("stats.badges")
+        entry("Steam 点数物品","sparkles",URL(string:"https://store.steampowered.com/points/shop/app/\(game.id)")!)
+            .accessibilityIdentifier("stats.points")
     }
 }

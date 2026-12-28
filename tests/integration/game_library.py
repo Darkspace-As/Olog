@@ -10,7 +10,27 @@ from tests.integration.game_recovery import ROOT, declaration
 
 def main():
     activity = declaration("Library/Library.swift", "enum SteamActivityService ")
+    profile = (ROOT / "Accounts/PlatformProfiles.swift").read_text(encoding="utf-8")
+    owner = profile.index("    func publicPlayer(")
     parts = model_sources() + [
+        "extension LibrarySite {\n" + profile[owner:profile.index("\n}", owner)+2],
+        *(declaration("Library/PriceWatch.swift", name) for name in (
+            "struct PricePoint:", "struct PriceLow:", "struct WatchedGame:",
+        )),
+        declaration("Library/Library.swift", "enum WishSelection "),
+        *(declaration("Library/SteamAchievements.swift", name) for name in (
+            "struct SteamAchievement:", "enum AchievementRate:", "enum SteamAchievementQuery ",
+            "struct AchievementSnapshot:",
+        )),
+        "typealias AchievementItem = StoreSearch.PublicAchievement",
+        """enum SteamStore {
+            typealias Object = [String:Any]
+            enum Failure:Error {case invalid}
+            struct Gateway {
+                func read(_ path:String,_ query:[String:String]) async throws -> Object { fatalError("no network") }
+            }
+        }""",
+        declaration("Library/SteamAchievements.swift", "enum AchievementCatalogue "),
         declaration("Accounts/PlayerShelf.swift", "struct AccountLibraryOverview "),
         *(declaration("Library/Library.swift", name) for name in (
             "private func hours(", "struct SteamGameActivity:", "struct SteamAccountActivity:",
@@ -45,6 +65,47 @@ def main():
         declaration("Library/Discover.swift", "struct DetailAccountScope "),
         declaration("Library/DiscoveryFeed.swift", "enum DiscoveryFeed "),
         r"""
+do {
+    let html=#"<div class="achieveRow" data-api-name="KEY"><img src="bad" data-src="//cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/42/h.jpg"><h3>启航</h3><h5>A &amp; B</h5><span class="achieveUnlockTime">已解锁 2026</span><div class="achievePercent">5,3%</div></div><div class="achieveRow hidden"><img src="https://invalid.example/apps/42/wrong.jpg"><h3>隐藏成就</h3></div>"#
+    let url=URL(string:"https://steamcommunity.com/id/owner/stats/slug/")!
+    precondition(StoreSearch.statisticsPath(url,appID:42,owner:"id/owner",html:html))
+    precondition(!StoreSearch.statisticsPath(url,appID:42,owner:"id/another",html:html))
+    precondition(!StoreSearch.statisticsPath(url,appID:43,owner:"id/owner",html:html))
+    let publicRows=try StoreSearch.parseAchievements(html,appID:42)
+    let mine=try StoreSearch.parseAchievements(html,appID:42,personal:true)
+    precondition(publicRows.count==2 && publicRows.allSatisfy{$0.unlocked==nil})
+    precondition(publicRows[0].icon != nil && publicRows[1].icon==nil && publicRows[1].hidden)
+    precondition(publicRows[0].percent==5.3 && publicRows[0].description=="A & B")
+    precondition(mine[0].unlocked==true && mine[1].unlocked==nil)
+    precondition(StoreSearch.verifiedProgress(mine,earned:1,total:3)[1].unlocked==nil)
+    let verified=StoreSearch.verifiedProgress(mine,earned:1,total:2)
+    precondition(verified[1].unlocked==false)
+    let locked=AchievementCatalogue.select(verified,mode:"未完成",query:"",order:.recent,rate:.all,showHidden:true)
+    precondition(locked.count==1 && locked[0].hidden)
+    let filtered=AchievementCatalogue.select(verified,mode:"全部",query:"B",order:.rare,rate:.ten,showHidden:false)
+    precondition(filtered.count==1 && filtered[0].name=="启航")
+    let raw=[AchievementItem(id:0,name:"KEY",description:"",icon:nil,percent:5.3,apiOnly:true),
+             AchievementItem(id:1,name:"OTHER",description:"",icon:nil,percent:4,apiOnly:true)]
+    let mix=AchievementCatalogue.combined(raw,personal:[mine[0]])
+    precondition(mix.count==2 && mix[0].icon != nil && mix[0].unlocked==true && mix[1].unlocked==nil)
+    var player=BrowserProfile(site:.steam,alias:"local",id:UUID())
+    try player.receive([Candidate(title:"Title",appId:"42",cover:"")],owner:"id/owner")
+    precondition(AchievementCatalogue.owner(player,appID:42)=="id/owner")
+    precondition(AchievementCatalogue.owner(player,appID:43)==nil)
+    let avatar="https://avatar.gog-statics.com/player.jpg"
+    precondition(PublicPlayerCard.avatarURL(avatar,site:.gog) != nil && PublicPlayerCard.avatarURL(avatar,site:.epic)==nil)
+    precondition(PublicPlayerCard.avatarURL("https://evil.example/a.jpg",site:.steam)==nil)
+    print("PASS: personal and public achievements, lazy icons, owner, wall, locked/unknown and hidden rows")
+}
+do {
+    let a=WatchedGame(appid:1,region:"cn",name:"A",image:"",added:1,comingSoon:true)
+    let b=WatchedGame(appid:2,region:"cn",name:"B",image:"",added:2,price:PricePoint(stamp:3,currency:"CNY",amount:27,label:"27"))
+    precondition(WishSelection.apply([a,b],query:"",filter:"全部",order:"添加时间").first?.appid==2)
+    precondition(WishSelection.apply([a,b],query:"a",filter:"即将推出",order:"名称").count==1)
+    precondition(WishSelection.apply([a,b],query:"",filter:"有价格",order:"价格↑").map{$0.appid}==[2])
+    precondition(WishSelection.apply([a,b],query:"",filter:"全部",order:"价格↑").first?.appid==2)
+    print("PASS: wishlist compact search, filtering, price and added order")
+}
 func copy(_ platform:String, _ id:String, _ title:String, _ minutes:Int?=nil) -> Session {
     Session(id:platform+id,title:title,platform:platform,device:"fixture",start:0,end:0,rev:1,
             account:"A",kind:"library",appId:id,minutes:minutes)

@@ -8,7 +8,7 @@ def main():
     file = "Accounts/Accounts.swift"
     session = declaration(file, "struct SteamLoginSession:")
     methods = session[session.index("    private func importGames("):session.index("    private func finishPartial(")]
-    pending = session[session.index("    private struct Supplement {"):session.index("    @State private var supplement:")]
+    pending = session[session.index("    private struct Supplement {"):session.index("    @State private var supplementedProfile:")]
     # Test-only IDs for the synthetic products. No production ledger or web data.
     sources = [s.replace("enum LocalJournal {", "enum DisabledJournal {")
                .replace('fatalError("use explicit fixture IDs")', 'Array(data)')
@@ -25,9 +25,9 @@ enum LocalJournal {
     static var reject=false
     static func read() throws ->[Session] {rows}
     static func save(_ changes:[Session]) throws ->[Session] {
-        precondition(rows.isEmpty)
+        precondition(Set(rows.map(\.id)).isDisjoint(with:changes.map(\.id)))
         if reject {throw LedgerError.invalid}
-        rows=changes
+        rows+=changes
         writes+=1
         return rows
     }
@@ -37,7 +37,7 @@ enum QuoteError:Error {case noData}
     static let shared=ReferencePrices()
     var calls=0
     func quotes(_ ids:[Int]) async throws -> [Int:Int] {
-        precondition(LocalJournal.rows.count==602)
+        precondition([591,602].contains(LocalJournal.rows.count))
         calls+=1
         if calls==2 {throw CancellationError()}
         if calls==4 || calls==5 {throw QuoteError.noData}
@@ -48,7 +48,7 @@ extension LibrarySite {
     func publicPlayer(_ value:String)->String? {value=="id/sample" ? value:nil}
 }
 extension BrowserProfile {
-    func preview(in browser:AccountReading) async throws ->AccountReading {browser}
+    func preview(in browser:AccountReading,allowSubset:Bool=false) async throws ->AccountReading {browser}
 }
 @MainActor final class Driver {
     let profile:BrowserProfile
@@ -68,9 +68,10 @@ extension BrowserProfile {
         return true
     }
     func storeCounts(_ owner:String) async -> (Int?,Int?) {
-        precondition(owner=="id/sample" && LocalJournal.writes==1)
+        precondition(owner=="id/sample" && LocalJournal.writes>=1)
         return countsAvailable ? (12,0):(nil,nil)
     }
+    private var supplementedProfile:BrowserProfile?
     private var supplement:Supplement?
 """,
         pending,
@@ -114,6 +115,20 @@ extension BrowserProfile {
     try await reopened.begin()
     precondition(reopened.status.done && LocalJournal.writes==1 && LocalJournal.rows.count==602)
     precondition(reopened.written.last?.steamWishlistCount==12 && reopened.written.last?.steamCartCount==0)
+    LocalJournal.rows=[];LocalJournal.writes=0
+    let scan=try AccountReading(old,rows:Array(items.prefix(591)),owner:"id/sample",name:nil,expected:602,verifiedSubset:true)
+    precondition((try? scan.checkedSteamOwner())==nil)
+    let subset=Driver(scan)
+    try await subset.begin()
+    precondition(subset.status.done && subset.status.missing==11 && subset.status.read==591)
+    precondition(LocalJournal.rows.count==591 && subset.written.last?.issue != nil)
+    let retry=try Driver(AccountReading(subset.written.last!,rows:items,owner:"id/sample",name:nil,expected:602))
+    try await retry.begin()
+    precondition(LocalJournal.rows.count==602 && LocalJournal.writes==2 && retry.status.missing==0)
+    let shortAgain=try Driver(AccountReading(retry.written.last!,rows:Array(items.prefix(591)),owner:"id/sample",name:nil,expected:602,verifiedSubset:true))
+    try await shortAgain.begin()
+    precondition(shortAgain.written.last?.library.count==602 && LocalJournal.rows.count==602 && LocalJournal.writes==2)
+    print("PASS: verified 591 saved, 11 backfilled once, subsequent short read preserves all 602")
     print("PASS: stale profile refused, failed save leaves recoverable snapshot, re-read preserves counts and skips duplicates")
 }
 try await test()

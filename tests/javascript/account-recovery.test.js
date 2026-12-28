@@ -154,3 +154,37 @@ main().catch(error=>{console.error(error);process.exitCode=1})
  assert.ok(now-start<12000)
  console.log('PASS: 197 timed + 405 untimed Steam cards, unrelated art, bounded short read')
 })().catch(e=>{console.error(e);process.exitCode=1})
+
+// A late gap is more than 8 seconds into the scan. A complete second sweep
+// must still reach it, or positively report a stable, short end of list.
+;(async()=>{
+ const parse=new AsyncFunction('platform','location','fetch','document','globalThis','setTimeout','Date',
+   fs.readFileSync('ios/AccountRead.js','utf8'))
+ for(const [recover,slow] of [[true,false],[false,false],[true,true],[false,true]]){
+  let y=0,now=0,round=0
+  const scope={},clock={now:()=>now}
+  const scroll={clientHeight:400,scrollHeight:340*150+400,get scrollTop(){return y},
+   set scrollTop(v){y=Math.max(0,Math.min(v,this.scrollHeight-this.clientHeight))}}
+  const doc={body:{innerText:'所有游戏 (602)'},scrollingElement:scroll,querySelectorAll(q){
+   if(q!=='a[href]')return []
+   const first=4*Math.floor(y/340)+1
+   return Array.from({length:4},(_,n)=>first+n)
+     .filter(n=>n<=602&&(n<558||n>=569||(recover&&round)))
+     .map(n=>link(n,'Fixture '+n,'20 min'))
+  }}
+  const scan=async()=>JSON.parse(await parse('Steam',steam,assert.fail,doc,scope,(fn,ms)=>{now+=slow&&round?Math.max(370,ms):ms;fn()},clock))
+  assert.equal((await scan()).length,591)
+  assert.ok(!scope.playlogReadState.exhausted)
+  round++
+  if(slow){
+   assert.equal((await scan()).length,591)
+   assert.equal(scope.playlogReadState.advancing,true)
+   assert.equal(scope.playlogReadState.exhausted,false)
+  }
+  assert.equal((await scan()).length,recover?602:591)
+  assert.equal(scope.playlogReadState.complete,recover)
+  assert.equal(!!scope.playlogReadState.exhausted,!recover)
+  assert.equal(y,0)
+ }
+ console.log('PASS: 591/602 gap recovered late or marked partial only after rechecking to the end')
+})().catch(e=>{console.error(e);process.exitCode=1})

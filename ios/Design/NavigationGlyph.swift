@@ -138,12 +138,12 @@ struct PlayLogRootStack<Root: View>: View {
                     route.makeView().modifier(PlayLogTabVisibility(hidden: true))
                 }
                 .navigationDestination(for: GameHelpRoute.self) { route in
-                    GameHelpDestination(route:route)
+                    GameHelpDestination(route:route).modifier(PlayLogTabVisibility(hidden:true))
                 }
                 .navigationDestination(for: GameSettingsRoute.self) { route in
                     switch route {
-                    case .help: PlayLogHelpCenter()
-                    case .diagnostics: GameDiagnosticsPage()
+                    case .help: PlayLogHelpCenter().modifier(PlayLogTabVisibility(hidden:true))
+                    case .diagnostics: GameDiagnosticsPage().modifier(PlayLogTabVisibility(hidden:true))
                     }
                 }
         }

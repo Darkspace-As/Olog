@@ -132,7 +132,10 @@ final class NavigationUITests: XCTestCase {
         selectRoot(app,"我的")
         let bar=app.navigationBars["我的"]
         XCTAssertFalse(bar.buttons["library.shelves"].exists)
-        let ids=["library.versions","library.filters","library.sort","library.presentation"]
+        XCTAssertFalse(bar.buttons["library.sort"].exists)
+        XCTAssertFalse(bar.buttons["library.filters"].exists)
+        XCTAssertTrue(app.buttons["library.filters"].waitForExistence(timeout:8))
+        let ids=["library.versions","library.presentation","profile.settings"]
         for id in ids {XCTAssertTrue(bar.buttons[id].waitForExistence(timeout:5))}
         let positions=ids.map {bar.buttons[$0].frame.midX}
         XCTAssertEqual(positions,positions.sorted())
@@ -299,16 +302,14 @@ final class NavigationUITests: XCTestCase {
         tap(app,"profile.appearance")
         expectPage(app,"外观与主题")
         evidence(app,"appearance-page")
-        tap(app,"appearance.colors")
-        expectPage(app,"配色与显示")
+        XCTAssertFalse(app.buttons["appearance.colors"].exists)
+        XCTAssertFalse(app.buttons["appearance.shelf"].exists)
         for (id,title) in [("appearance.palette","主题配色"),("appearance.mode","显示模式"),("appearance.material","液态玻璃")] {
             tap(app,id)
             expectPage(app,title)
             back(app)
-            expectPage(app,"配色与显示")
+            expectPage(app,"外观与主题")
         }
-        back(app)
-        expectPage(app,"外观与主题")
         back(app)
         expectPage(app,"设置")
         back(app)
@@ -571,13 +572,15 @@ final class NavigationUITests: XCTestCase {
         XCTAssertTrue(app.textFields["library.search"].waitForExistence(timeout:12))
         XCTAssertEqual(app.buttons.matching(identifier:"拥有游戏").count,1)
         XCTAssertFalse(app.textFields["profile.search"].exists)
-        tap(app,"拥有游戏")
-        evidence(app,"library-owned")
-        tap(app,"完美通关")
-        evidence(app,"library-perfect")
-        tap(app,"我的评分")
-        tap(app,"心愿单")
-        evidence(app,"library-wishes")
+        for (name,tag) in [("拥有游戏","owned"),("完美通关","perfect"),("我的评分","rated"),("心愿单","wishes")] {
+            tap(app,name)
+            let search=app.textFields[name=="心愿单" ? "library.wishSearch":"library.search"]
+            let filter=app.buttons["library.filters"]
+            XCTAssertTrue(search.waitForExistence(timeout:5))
+            XCTAssertTrue(filter.waitForExistence(timeout:5))
+            XCTAssertLessThan(search.frame.midX,filter.frame.midX)
+            evidence(app,"library-"+tag)
+        }
         tap(app,"拥有游戏")
         for _ in 0..<3 where !app.buttons["profile.achievements"].isHittable {app.swipeDown()}
         for id in ["profile.achievements","profile.wishlist","profile.devices","profile.tools"] {
@@ -607,11 +610,15 @@ final class NavigationUITests: XCTestCase {
         expectRoot(app,"我的")
         tap(app,"profile.accounts")
         expectPage(app,"导入来源")
-        tap(app,"accounts.layout")
-        evidence(app,"sources-strip")
-        tap(app,"accounts.layout")
-        // The account button and the SwiftUI disclosure triangle share a label.
-        // The leading swipe action belongs to the cell, not either child.
+        XCTAssertFalse(app.buttons["accounts.layout"].exists)
+        XCTAssertFalse(app.buttons["source.account.Switch"].exists)
+        tap(app,"source.Switch")
+        expectPage(app,"导入来源")
+        evidence(app,"sources-expanded")
+        tap(app,"source.account.Switch")
+        expectPage(app,"Switch1")
+        back(app)
+        expectPage(app,"导入来源")
         let rows=app.cells.containing(.any,identifier:"source.Switch")
         let source=rows.firstMatch
         XCTAssertTrue(source.waitForExistence(timeout:8))
