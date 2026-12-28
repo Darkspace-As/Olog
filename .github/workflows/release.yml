@@ -8,12 +8,12 @@ permissions:
 jobs:
   simulator:
     if: ${{ !contains(github.event.head_commit.message, '[device only]') }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 62
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: aa33d8953ee45457785d721c42c3d8e690f5cdf3
+          ref: 93d14d7e60cc9bc59446c4ff8ba96638f8f0a720
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -137,8 +137,9 @@ jobs:
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
+          test "$(git rev-parse HEAD:ios)" = "8ddbdcb1c5a54a5ee942657a902fd14299571f64"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "aa33d8953ee45457785d721c42c3d8e690f5cdf3"
+          test "$(git rev-parse HEAD)" = "93d14d7e60cc9bc59446c4ff8ba96638f8f0a720"
           xcodegen generate
           xcrun simctl list runtimes
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
@@ -256,7 +257,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: aa33d8953ee45457785d721c42c3d8e690f5cdf3
+          ref: 93d14d7e60cc9bc59446c4ff8ba96638f8f0a720
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -291,7 +292,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "aa33d8953ee45457785d721c42c3d8e690f5cdf3"
+          test "$(git rev-parse HEAD)" = "93d14d7e60cc9bc59446c4ff8ba96638f8f0a720"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
