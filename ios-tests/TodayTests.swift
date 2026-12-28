@@ -178,6 +178,11 @@ final class TodayTests:XCTestCase {
         XCTAssertEqual(Set(stats.devices.map(\.id)),Set(["PC","Deck"]))
         XCTAssertEqual(stats.platforms.first(where:{$0.id=="Steam"})?.libraryCount,2)
         XCTAssertEqual(RecordedPlatformStatistics([duplicate]).devices.count,0)
+        XCTAssertEqual(Set(stats.highlights.map(\.id)),Set(["play","overlap"]))
+        let imports=RecordedPlatformStatistics([library,duplicate,other])
+        XCTAssertEqual(imports.highlights.count,1)
+        XCTAssertEqual(imports.highlights.first?.subtitle,"Steam")
+        XCTAssertTrue(RecordedPlatformStatistics([library]).highlights.isEmpty)
     }
 
     func testAchievementTotalsAndExplicitRegion() throws {

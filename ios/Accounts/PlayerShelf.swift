@@ -219,6 +219,7 @@ struct AccountAchievementSummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PlayLogUI.small) {
             PlayLogSectionHeading(title: site == .psn ? "我的奖杯" : "我的成就")
+                .accessibilityIdentifier("account.progress.heading")
             PlayLogDetailMetrics(values: [
                 (overview.knownEarned.map { $0.formatted() } ?? "—", "已知解锁"),
                 (overview.completion.map { $0.formatted(.percent.precision(.fractionLength(1))) } ?? "—", "已知完成度"),
@@ -272,7 +273,6 @@ struct AccountAchievementList: View {
             Section {
                 AccountAchievementSummary(overview: overview, site: profile.site)
                     .padding(.vertical, PlayLogUI.tight)
-                    .accessibilityIdentifier("account.progress.summary")
             }
             Section {
                 Picker("进度筛选", selection: $filter) {

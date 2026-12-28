@@ -120,7 +120,7 @@ struct AccountBadge:View {
             } else {
                 PlatformMark(site:profile.site,size:29).foregroundStyle(profile.site.ink)
             }
-        }.frame(width:48,height:48).background(.thinMaterial,in:.circle).clipShape(.circle)
+        }.frame(width:42,height:42).background(Color(uiColor:.secondarySystemGroupedBackground),in:.circle).clipShape(.circle)
     }
 }
 
