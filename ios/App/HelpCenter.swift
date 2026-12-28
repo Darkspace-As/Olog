@@ -3,10 +3,17 @@ import SwiftUI
 // Both levels use the root NavigationPath, including interactive back.
 enum GameSettingsRoute: Hashable { case help, diagnostics }
 
-struct PlayLogSettingsHelp: View {
+struct PlayLogSettingsHelp<SyncPage:View>: View {
+    let sync: () -> SyncPage
     var body: some View {
         List {
             GameSwitcherButton()
+            DisclosureGroup { AppearanceSettings() } label: {
+                Label("外观与主题", systemImage:"paintpalette.fill").accessibilityIdentifier("profile.appearance")
+            }
+            NavigationLink { sync() } label: {
+                Label("同步与备份",systemImage:"arrow.triangle.2.circlepath.icloud.fill")
+            }.accessibilityIdentifier("profile.sync")
             NavigationLink { DiscoverySettings() } label: {
                 Label("发现与商店地区", systemImage: "globe")
             }.accessibilityIdentifier("settings.discover")

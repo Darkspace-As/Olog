@@ -9,6 +9,7 @@ struct AccountPanel:View {
     @State private var profile:BrowserProfile
     let base:URL?
     let key:String
+    let sources:[ImportedLibrary]
     let viewer:GamePublicRunner.Viewer
     let ledgerIsCurrent:()->Bool
     let save:(BrowserProfile)->Bool
@@ -29,7 +30,8 @@ struct AccountPanel:View {
     @State private var profileGeneration = UUID()
     @State private var compareFailed=false
 
-    init(profile:BrowserProfile,base:URL?,key:String,startWeb:Bool,viewer:GamePublicRunner.Viewer,isCurrent:@escaping ()->Bool,save:@escaping (BrowserProfile)->Bool) {
+    init(profile:BrowserProfile,base:URL?,key:String,startWeb:Bool,sources:[ImportedLibrary] = [],viewer:GamePublicRunner.Viewer,isCurrent:@escaping ()->Bool,save:@escaping (BrowserProfile)->Bool) {
+        self.sources=sources
         self.viewer=viewer;self.base=base;self.key=key;self.ledgerIsCurrent=isCurrent;self.save=save
         _profile=State(initialValue:profile)
         _nickname=State(initialValue:profile.nickname ?? "")
@@ -75,16 +77,16 @@ struct AccountPanel:View {
     @State private var publicAssociation:String?
     @State private var askPublicAssociation=false
     @ViewBuilder private var publicLookup:some View {
-        if base==nil && profile.externalID==nil && (profile.site == .gog || profile.site == .steam) {
+        if base==nil && profile.externalID==nil && profile.site == .gog {
             Section {
-                TextField(profile.site == .gog ? "GOG 用户名或公开主页链接":"SteamID64 或 Steam 社区资料链接",text:$player)
+                TextField("GOG 用户名或公开主页链接",text:$player)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 if lookup != nil {
                     HStack {ProgressView();Text("正在检查公开游戏…");Spacer();Button("停止"){lookup=nil;publicAssociation=nil}}
                 } else {
                     Button("读取公开游戏") {
-                        guard let owner=(profile.site == .gog ? GOGPublic.username(player):LibrarySite.steam.publicPlayer(player)) else {
-                            message=profile.site == .gog ? "请输入 GOG 用户名或 https://www.gog.com/u/ 下的公开主页链接。":"请填写 17 位 SteamID64，或粘贴 Steam 社区玩家资料链接。";return
+                        guard let owner=GOGPublic.username(player) else {
+                            message="请输入 GOG 用户名或 https://www.gog.com/u/ 下的公开主页链接。";return
                         }
                         message=""
                         if !profile.library.isEmpty {
@@ -491,8 +493,6 @@ struct AccountPanel:View {
                     }.buttonStyle(.plain).accessibilityIdentifier("account.games.expand")
                 }
                 if !overview.games.isEmpty && !filtering && !selectingGames {
-                    Text("游戏卡片中的条形表示相对本账号最长的已知平台时长。")
-                        .font(.caption2).foregroundStyle(.secondary)
                     AccountTimeDistribution(overview: overview)
                     AccountAchievementSummary(overview: overview, site: profile.site)
                     NavigationLink {
@@ -593,10 +593,20 @@ struct AccountPanel:View {
     private var management:some View {
         List {
             header.disabled(lookup != nil)
-            publicLookup
+            if !sources.isEmpty {
+                Section("导入详情") {
+                    ForEach(sources) { source in
+                        LabeledContent(source.displayType,value:"\(source.games) 款")
+                        if source.synced>0 {
+                            LabeledContent("最近入库",value:Date(timeIntervalSince1970:Double(source.synced)).formatted())
+                        }
+                    }
+                }
+            }
+            if !profile.library.isEmpty {publicLookup}
             if !message.isEmpty {Text(message).font(.footnote)}
-            actions
-        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"管理账号"))
+            if !profile.library.isEmpty {actions}
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"账号设置"))
     }
 
     private var emptyAccount:some View {
@@ -614,7 +624,7 @@ struct AccountPanel:View {
             publicLookup
             if !message.isEmpty {Text(message).font(.footnote)}
             actions
-            NavigationLink {management} label:{Label("管理账号",systemImage:"slider.horizontal.3")}
+            NavigationLink {management} label:{Label("账号设置",systemImage:"slider.horizontal.3")}
                 .accessibilityIdentifier("account.manage")
         }.modifier(PlayLogListChrome())
     }

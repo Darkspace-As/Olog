@@ -306,7 +306,7 @@ struct Discover: View {
                     }.padding(.horizontal, 14)
                     if category == "推荐" {
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 18) {
+                            LazyVStack(alignment: .leading, spacing: 13) {
                                 recommendations
                             }.padding(.horizontal, 14).padding(.bottom, 24).id("discover.top")
                         }.refreshable { await load(force: true) }

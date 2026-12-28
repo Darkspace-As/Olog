@@ -41,6 +41,47 @@ enum SaleOrder: String, CaseIterable {
     }
 }
 
+/// Only the vertical list drives the platform strip. Ignore horizontal pans,
+/// rubber-banding and re-layout when the header changes height.
+struct BoardScrollDirection {
+    private var delta: CGFloat = 0
+    mutating func update(from old: CGFloat, to new: CGFloat, hidden: Bool) -> Bool {
+        if new <= 2 { delta = 0; return false }
+        let step = new - old
+        if step * delta < 0 { delta = 0 }
+        delta += step
+        if !hidden && new >= 38 && delta >= 14 { delta = 0; return true }
+        if hidden && delta <= -10 { delta = 0; return false }
+        return hidden
+    }
+}
+
+private struct BoardScroll: ViewModifier {
+    @Binding var hidden: Bool
+    @State private var direction = BoardScrollDirection()
+    @State private var dragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollPhaseChange { _, phase in
+                dragging = phase == .interacting || phase == .decelerating
+                if phase == .idle { direction = BoardScrollDirection() }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                let inset = geometry.contentInsets
+                let limit = geometry.contentSize.height + inset.top + inset.bottom - geometry.containerSize.height
+                return max(0, min(geometry.contentOffset.y + inset.top, limit))
+            } action: { old, new in
+                guard dragging || new <= 2 else { return }
+                let next = direction.update(from: old, to: new, hidden: hidden)
+                if next != hidden {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { hidden = next }
+                }
+            }
+    }
+}
+
 struct DiscoveryBoard: View {
     let context: GameContext
     let region: String
@@ -64,6 +105,7 @@ struct DiscoveryBoard: View {
     @State private var lowFailure = false
     @State private var lowScope: [String]?
     @State private var top = 0
+    @State private var platformsHidden = false
 
     private var root: Bool { pageTitle == nil }
     private var boards: [String] {
@@ -78,6 +120,11 @@ struct DiscoveryBoard: View {
         return seeds[board] ?? []
     }
     private var filtered: [StoreItem] {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-PlayLogBoardScrollTest") {
+            return (1...32).map {StoreItem(id:9000000+$0,name:"榜单滚动测试 · "+String($0))}
+        }
+        #endif
         let rows = loaded == scope ? games : fallback
         let extras = seeds[board] ?? []
         let merged = DiscoveryFeed.merge(rows, with: extras, board: board)
@@ -118,6 +165,7 @@ struct DiscoveryBoard: View {
                             }
                         }.contentShape(Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits(platform == site ? .isSelected : [])
+                    .accessibilityIdentifier("discover.platform."+site.rawValue)
             }
         }.padding(4).glassEffect(.regular, in: Capsule())
          .animation(reducedMotion ? nil : .snappy, value: platform)
@@ -161,16 +209,27 @@ struct DiscoveryBoard: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if root { platforms; categories }
+            if root {
+                if !platformsHidden {
+                    platforms
+                        .transition(reducedMotion ? .identity : .move(edge: .top).combined(with: .opacity))
+                }
+                categories
+            }
             if board != "关注在线" { DiscoveryFilterBar(filter: $filter, region: platform.console ? "us" : region, console: platform.console) }
             if platform.console {
                 ConsoleBoard(site: platform, board: board, context: context, region: region, filter: filter, sale: sale, top: top)
+                    .modifier(BoardScroll(hidden: root ? $platformsHidden : .constant(false)))
             } else if board == "关注在线" {
                 FollowedDiscovery(context: context, region: region)
+                    .modifier(BoardScroll(hidden: root ? $platformsHidden : .constant(false)))
             } else {
                 steamList
+                    .modifier(BoardScroll(hidden: root ? $platformsHidden : .constant(false)))
             }
         }.padding(.horizontal, 12)
+        .onChange(of: top) { _, _ in platformsHidden = false }
+        .onChange(of: platform) { _, _ in platformsHidden = false }
         .onChange(of: region) { _, _ in filter.price = 0...100 }
         .onChange(of: filter) { _, _ in pages.filtersChanged(); top += 1 }
         .onChange(of: scrollSignal) { _, _ in top += 1 }
@@ -193,7 +252,7 @@ struct DiscoveryBoard: View {
         let rows = filtered
         return ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 7) {
                     Color.clear.frame(height: 1).id("discover.top")
                     if board == "特惠", sale == .newest || sale == .ending {
                         let hasDates = rows.contains { (sale == .newest ? $0.saleStart : $0.saleEnd) != nil }
@@ -246,6 +305,9 @@ struct DiscoveryBoard: View {
     }
 
     @MainActor private func load(more: Bool = false, refresh: Bool = false) async {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-PlayLogBoardScrollTest") {return}
+        #endif
         if more && (loading || loaded != scope || pages.next == nil) { return }
         let token = ScopedRequest(scope: scope)
         let start = more ? pages.next ?? 0 : 0

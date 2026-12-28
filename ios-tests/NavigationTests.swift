@@ -4,6 +4,23 @@ import SwiftUI
 @testable import PlayLog
 
 final class NavigationTests: XCTestCase {
+    func testRemovingAnImportPreviewOnlyAppliesToThatArchiveAndSnapshot() {
+        let item=ImportedLibrary(platform:"Steam",account:"Sample",source:"local",synced:123,games:2)
+        let newer=ImportedLibrary(platform:"Steam",account:"Sample",source:"local",synced:124,games:2)
+        XCTAssertNotEqual(item.visibilityKey(scope:"local"),item.visibilityKey(scope:"other"))
+        XCTAssertNotEqual(item.visibilityKey(scope:"local"),newer.visibilityKey(scope:"local"))
+        XCTAssertEqual(item.visibilityKey(scope:"local"),item.visibilityKey(scope:"local"))
+    }
+
+    func testPlatformStripTracksDirectionWithoutJitter() {
+        var scroll = BoardScrollDirection()
+        XCTAssertFalse(scroll.update(from: 0, to: 18, hidden: false))
+        XCTAssertTrue(scroll.update(from: 18, to: 46, hidden: false))
+        XCTAssertTrue(scroll.update(from: 46, to: 42, hidden: true))
+        XCTAssertFalse(scroll.update(from: 42, to: 31, hidden: true))
+        XCTAssertFalse(scroll.update(from: 6, to: 0, hidden: true))
+    }
+
     @MainActor func testConsoleSnapshotsAreBoundedAndScoped() {
         let cache = ConsoleSnapshots()
         let xbox = ConsoleCatalog.url(.xbox, "热销")
@@ -32,10 +49,12 @@ final class NavigationTests: XCTestCase {
     }
 
     @MainActor func testTabSymbolsAndPreferences() {
-        XCTAssertEqual(NavigationGlyph.ordered(""),[.today,.discover,.library,.footprint,.profile])
+        XCTAssertEqual(NavigationGlyph.ordered(""),[.today,.discover,.library,.profile])
         let tabs = NavigationGlyph.ordered("profile,footprint,library,discover,today")
-        XCTAssertEqual(tabs,[.profile,.footprint,.library,.discover,.today])
-        XCTAssertEqual(Set(tabs.map(\.symbol)).count,5)
+        XCTAssertEqual(tabs,[.profile,.library,.discover,.today])
+        XCTAssertEqual(Set(tabs.map(\.symbol)).count,4)
+        XCTAssertEqual(NavigationGlyph.ordered("profile,library,discover,today"), tabs)
+        XCTAssertEqual(NavigationGlyph.ordered("profile,footprint,footprint,library,discover,today"),NavigationGlyph.standard)
         for tab in tabs { XCTAssertNotNil(UIImage(systemName:tab.symbol)) }
         XCTAssertEqual(NavigationGlyph.ordered("profile,profile"),NavigationGlyph.standard)
         XCTAssertEqual(PlayLogLayout.allCases.count,6)
@@ -49,7 +68,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertNil(NavigationGlyph.moved(.today,in:"",by:-1))
         XCTAssertNil(NavigationGlyph.moved(.profile,in:"",by:1))
         let order=try XCTUnwrap(NavigationGlyph.moved(.library,in:"bad",by:-1))
-        XCTAssertEqual(NavigationGlyph.ordered(order),[.today,.library,.discover,.footprint,.profile])
+        XCTAssertEqual(NavigationGlyph.ordered(order),[.today,.library,.discover,.profile])
         let restored=try XCTUnwrap(NavigationGlyph.moved(.library,in:order,by:1))
         XCTAssertEqual(NavigationGlyph.ordered(restored),NavigationGlyph.standard)
         let topics=GameHelpTopic.all
