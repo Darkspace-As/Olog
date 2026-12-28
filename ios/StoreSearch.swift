@@ -253,21 +253,45 @@ enum StoreSearch {
     // unlock history, and cannot be used to mark achievements completed.
     struct PublicAchievement: Identifiable, Equatable {
         let id:Int
-        let name:String
-        let description:String
-        let icon:String?
-        let percent:Double?
+        var name:String
+        var description:String
+        var icon:String?
+        var percent:Double?
         var apiOnly=false
+        var unlocked:Bool?=nil
+        var stamp:Int?=nil
+        var dateText:String?=nil
+        var hidden=false
+        var apiName:String?=nil
     }
-    static func parseAchievements(_ html:String,appID:Int) throws -> [PublicAchievement] {
+    static func achievementIcon(_ text:String?,appID:Int)->URL? {
+        guard let text,!text.isEmpty,text.utf8.count<=2048,
+              var parts=URLComponents(string:text.hasPrefix("//") ? "https:"+text:text),
+              parts.scheme=="https",parts.user==nil,parts.password==nil,parts.port==nil,
+              let host=parts.host,host.hasSuffix(".steamstatic.com") || host.hasSuffix(".steamusercontent.com") || host=="steamcdn-a.akamaihd.net",
+              parts.path.contains("/apps/\(appID)/"),!parts.path.contains("/../"),!parts.path.hasSuffix("/") else {return nil}
+        parts.query=nil;parts.fragment=nil
+        return parts.url
+    }
+    static func hiddenAchievementName(_ value:String)->Bool {
+        ["hidden achievement","隐藏成就","隱藏成就"].contains(value.lowercased())
+    }
+    static func parseAchievements(_ html:String,appID:Int,personal:Bool=false) throws -> [PublicAchievement] {
         guard appID>0,appID<=Int(UInt32.max),html.utf8.count<=4_000_000 else {throw Issue.format}
         let flags:NSRegularExpression.Options=[.caseInsensitive,.dotMatchesLineSeparators]
-        let rows=try NSRegularExpression(pattern:#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachieveRow\b[^"']*["'][^>]*>"#,options:flags)
+        func pattern(_ text:String)throws->NSRegularExpression {try NSRegularExpression(pattern:text,options:flags)}
+        let rows=try pattern(#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachieveRow\b[^"']*["'][^>]*>"#)
         let marks=rows.matches(in:html,range:NSRange(html.startIndex...,in:html))
         guard !marks.isEmpty,marks.count<=5000 else {throw Issue.format}
-        func first(_ pattern:String,in input:String)->String? {
-            guard let regex=try? NSRegularExpression(pattern:pattern,options:flags),
-                  let match=regex.firstMatch(in:input,range:NSRange(input.startIndex...,in:input)),
+        let title=try pattern(#"<h3\b[^>]*>(.*?)</h3>"#)
+        let details=try pattern(#"<h5\b[^>]*>(.*?)</h5>"#)
+        let image=try pattern(#"(?:\b(?:data-src|data-original|src)\s*=\s*["']|url\(\s*["']?)((?:https:)?//[^"'\s)]+)"#)
+        let rate=try pattern(#"\bachievePercent\b[^>]*>(?:\s|<[^>]+>)*(\d{1,3}(?:[.,]\d+)?)\s*%"#)
+        let time=try pattern(#"\bachieveUnlockTime\b[^>]*>(.*?)</(?:div|span)>"#)
+        let stamp=try pattern(#"\bdata-(?:unlock-time|unlocktime|timestamp)=["']([0-9]{1,11})["']"#)
+        let key=try pattern(#"\bdata-(?:apiname|api-name)=["']([^"']+)["']"#)
+        func first(_ regex:NSRegularExpression,in input:String)->String? {
+            guard let match=regex.firstMatch(in:input,range:NSRange(input.startIndex...,in:input)),
                   let range=Range(match.range(at:1),in:input) else {return nil}
             return String(input[range])
         }
@@ -279,30 +303,103 @@ enum StoreSearch {
                 .trimmingCharacters(in:.whitespacesAndNewlines)
         }
         var result=[PublicAchievement]()
+        let source=html as NSString
         for (index,mark) in marks.enumerated() {
-            let start=mark.range.location+mark.range.length
-            let end=index+1<marks.count ? marks[index+1].range.location:(html as NSString).length
-            guard let range=Range(NSRange(location:start,length:end-start),in:html) else {throw Issue.format}
-            let row=String(html[range])
-            guard let text=first(#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachieveTxt\b[^"']*["'][^>]*>(.*?)</div>"#,in:row),
-                  let rawName=first(#"<h3\b[^>]*>(.*?)</h3>"#,in:text) else {continue}
+            let start=mark.range.location
+            let end=index+1<marks.count ? marks[index+1].range.location:source.length
+            let row=source.substring(with:NSRange(location:start,length:min(end-start,32000)))
+            guard let rawName=first(title,in:row) else {continue}
             let name=plain(rawName)
             guard !name.isEmpty,name.count<=300 else {continue}
-            let description=String(plain(first(#"<h5\b[^>]*>(.*?)</h5>"#,in:text) ?? "").prefix(2000))
+            let description=String(plain(first(details,in:row) ?? "").prefix(2000))
             var icon:String?
-            if let raw=first(#"<img\b[^>]*\bsrc\s*=\s*["'](https://[^"']+)["']"#,in:row),
-               let url=URL(string:plain(raw)),url.scheme=="https",url.user==nil,url.password==nil,url.port==nil,
-               let host=url.host,(host.hasSuffix(".steamstatic.com") || host.hasSuffix(".steamusercontent.com") || host=="steamcdn-a.akamaihd.net"),
-               url.path.contains("/apps/\(appID)/") {
-                icon=url.absoluteString
+            for match in image.matches(in:row,range:NSRange(row.startIndex...,in:row)) {
+                guard let range=Range(match.range(at:1),in:row),
+                      let url=achievementIcon(plain(String(row[range])),appID:appID) else {continue}
+                icon=url.absoluteString;break
             }
-            let rate=first(#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachievePercent\b[^"']*["'][^>]*>(?:\s|<[^>]+>)*(\d{1,3}(?:[.,]\d+)?)\s*%"#,in:row)
-                .flatMap{Double($0.replacingOccurrences(of:",",with:"."))}
+            let percent=first(rate,in:row).flatMap{Double($0.replacingOccurrences(of:",",with:"."))}
                 .flatMap{(0...100).contains($0) ? $0:nil}
-            result.append(PublicAchievement(id:index,name:name,description:description,icon:icon,percent:rate))
+            var item=PublicAchievement(id:index,name:name,description:description,icon:icon,percent:percent)
+            let tag=source.substring(with:mark.range).lowercased()
+            item.hidden=tag.range(of:#"\bhidden\b"#,options:.regularExpression) != nil ||
+                hiddenAchievementName(name)
+            if personal {
+                let stampValue=first(stamp,in:row).flatMap(Int.init)
+                let text=plain(first(time,in:row) ?? "")
+                let confirmed=text.lowercased().hasPrefix("unlocked ") || text.contains("解锁于") || text.contains("已解锁") || text.hasPrefix("解锁时间") || text.hasSuffix(" 解锁")
+                if let value=stampValue,value>0,value<=Int(Date.now.timeIntervalSince1970)+300 {item.stamp=value}
+                if confirmed {item.dateText=String(text.prefix(90))}
+                if confirmed || item.stamp != nil || tag.range(of:#"\b(unlocked|achieved)\b"#,options:.regularExpression) != nil {
+                    item.unlocked=true
+                } else if tag.range(of:#"\b(locked|unachieved)\b"#,options:.regularExpression) != nil {
+                    item.unlocked=false
+                }
+            }
+            item.apiName=first(key,in:tag)?.trimmingCharacters(in:.whitespacesAndNewlines)
+            result.append(item)
         }
         guard !result.isEmpty else {throw Issue.format}
         return result
+    }
+
+    // An API id alone carries no display name, icon or personal status.
+    // Only join unambiguous names or API keys. Never join rows by percentage.
+    static func enriched(_ items:[PublicAchievement],from supplements:[PublicAchievement])->[PublicAchievement] {
+        func key(_ value:String)->String {value.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()}
+        let names=Dictionary(grouping:supplements,by:{key($0.name)})
+        let codes=Dictionary(grouping:supplements.filter{!($0.apiName ?? "").isEmpty || $0.apiOnly},
+                             by:{key($0.apiName ?? $0.name)})
+        return items.map { item in
+            var row=item
+            let matches=item.apiName.flatMap{codes[key($0)]} ?? (item.apiOnly ? codes[key(item.name)]:nil) ?? names[key(item.name)]
+            guard let matches,matches.count==1,let extra=matches.first else {return item}
+            if row.apiOnly && !extra.apiOnly {row.apiName=row.name;row.name=extra.name;row.apiOnly=false}
+            if row.description.isEmpty {row.description=extra.description}
+            row.percent=row.percent ?? extra.percent
+            row.icon=row.icon ?? extra.icon
+            row.hidden=row.hidden || extra.hidden
+            return row
+        }
+    }
+
+    // Steam sometimes redirects a numeric stats path to an app slug.
+    // Accept only a matching owner and an app-specific icon in that case.
+    static func statisticsPath(_ url:URL,appID:Int,owner:String?=nil,html:String)->Bool {
+        guard url.scheme=="https",url.host=="steamcommunity.com",url.port==nil,
+              url.user==nil,url.password==nil else {return false}
+        let path=url.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
+        let prefix=owner.map{$0+"/stats/"} ?? "stats/"
+        let suffix=owner==nil ? "/achievements":""
+        if path==prefix+String(appID)+suffix {return true}
+        guard path.hasPrefix(prefix),path.hasSuffix(suffix) || suffix.isEmpty else {return false}
+        let slug=String(path.dropFirst(prefix.count).dropLast(suffix.count))
+        guard slug.range(of:"^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$",options:.regularExpression) != nil else {return false}
+        return html.contains("/steamcommunity/public/images/apps/\(appID)/")
+    }
+    static func playerAchievements(_ appID:Int,owner:String,earned:Int?,total:Int?) async throws->[PublicAchievement] {
+        guard appID>0,appID<=Int(UInt32.max),
+              owner.range(of:"^(profiles/[0-9]{17}|id/[A-Za-z0-9_-]{1,64})$",options:.regularExpression) != nil,
+              let url=URL(string:"https://steamcommunity.com/\(owner)/stats/\(appID)/?tab=achievements&l=schinese") else {throw Issue.format}
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
+        request.httpShouldHandleCookies=false
+        let (body,response)=try await publicSession.data(for:request)
+        guard let http=response as? HTTPURLResponse,http.statusCode==200,let final=http.url,
+              body.count<=4_000_000,let html=String(data:body,encoding:.utf8),
+              statisticsPath(final,appID:appID,owner:owner,html:html) else {throw Issue.unavailable}
+        let rows=try parseAchievements(html,appID:appID,personal:true)
+        return verifiedProgress(rows,earned:earned,total:total)
+    }
+
+    static func verifiedProgress(_ rows:[PublicAchievement],earned:Int?,total:Int?)->[PublicAchievement] {
+        // Inferring the remaining locks requires an exact, complete personal count.
+        let count=rows.filter{$0.unlocked==true}.count
+        guard total==rows.count,let earned,earned==count else {return rows}
+        return rows.map { row in
+            var entry=row
+            if entry.unlocked==nil {entry.unlocked=false}
+            return entry
+        }
     }
     static func cataloguePath(_ url:URL,appID:Int) -> Bool {
         guard url.scheme=="https",url.host=="steamcommunity.com",
@@ -345,8 +442,8 @@ enum StoreSearch {
     static func publicAchievements(_ appID:Int) async throws -> [PublicAchievement] {
         guard appID>0,appID<=Int(UInt32.max) else {throw Issue.format}
         let sources=[
-            "https://steamcommunity.com/stats/\(appID)/achievements?l=schinese",
-            "https://steamcommunity.com/achievements/\(appID)?l=english",
+            "https://steamcommunity.com/stats/\(appID)/achievements/?l=schinese",
+            "https://steamcommunity.com/achievements/\(appID)/?l=english",
             "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=\(appID)"
         ]
         for source in sources {
@@ -359,7 +456,8 @@ enum StoreSearch {
                 guard let http=response as? HTTPURLResponse,http.statusCode==200,
                       let final=http.url,data.count<=4_000_000 else {continue}
                 if url.host=="api.steampowered.com",final==url {return try globalRates(data)}
-                guard cataloguePath(final,appID:appID),let html=String(data:data,encoding:.utf8) else {continue}
+                guard let html=String(data:data,encoding:.utf8),
+                      cataloguePath(final,appID:appID) || statisticsPath(final,appID:appID,html:html) else {continue}
                 return try parseAchievements(html,appID:appID)
             } catch {try Task.checkCancellation()}
         }

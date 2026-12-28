@@ -149,6 +149,25 @@ struct PublicPlayerCard: Codable {
               u.path.range(of:"/[a-fA-F0-9]{40}(_medium|_full)?[.]jpg$",options:.regularExpression) != nil else {return nil}
         return u
     }
+    static func avatarURL(_ text:String,site:LibrarySite)->URL? {
+        if site == .steam {return imageURL(text)}
+        let domains:[String]
+        switch site {
+        case .epic:domains=["epicgames.com","unrealengine.com"]
+        case .gog:domains=["gog-statics.com"]
+        default:return nil
+        }
+        guard text.utf8.count<=512,let url=URL(string:text),url.scheme=="https",
+              url.user==nil,url.password==nil,url.port==nil,url.query==nil,url.fragment==nil,
+              let host=url.host,domains.contains(where:{host.hasSuffix("."+$0)}),
+              url.path.count>1 else {return nil}
+        return url
+    }
+    func merged(over old:Self?,site:LibrarySite)->Self {
+        let address=[avatar,old?.avatar].compactMap{$0}.compactMap{Self.avatarURL($0,site:site)}.first
+        return Self(level:level ?? old?.level,friendCount:friendCount ?? old?.friendCount,avatar:address?.absoluteString,
+                    presence:presence ?? old?.presence,friends:friends.isEmpty ? (old?.friends ?? []):sanitized.friends)
+    }
     var sanitized:Self {
         Self(level:level,friendCount:friendCount,avatar:avatar.flatMap(Self.imageURL)?.absoluteString,
              presence:presence,friends:friends.prefix(10).compactMap{Self.imageURL($0)?.absoluteString})
@@ -159,6 +178,14 @@ struct BrowserProfile: Codable, Identifiable {
     var playerCard:PublicPlayerCard?
     var steamWishlistCount:Int?
     var steamCartCount:Int?
+    // Counts belong to the same verified scan, never the merged local library.
+    var steamScanTotal:Int?
+    var steamScanRead:Int?
+    var pendingSteamCount:Int? {
+        guard site == .steam, let total=steamScanTotal, let read=steamScanRead,
+              (1...10000).contains(total), read>0, read<total else {return nil}
+        return total-read
+    }
     let site: LibrarySite
     let alias: String
     let id: UUID
@@ -194,6 +221,7 @@ struct BrowserProfile: Codable, Identifiable {
     var accessIssue: ProfileAccess?
     var readStatus: String {
         if let accessIssue { return accessIssue.title }
+        if let pendingSteamCount {return "待补读 \(pendingSteamCount) 款"}
         if issue != nil { return "等待重试" }
         if lastRead != nil { return "已读取" }
         if !library.isEmpty { return "本机已保存" }
@@ -219,6 +247,13 @@ struct BrowserProfile: Codable, Identifiable {
         }
         games=next
         chosenCovers=chosen;pendingCovers=pending
+    }
+    var platformName:String {
+        if let name=remoteName?.trimmingCharacters(in:.whitespacesAndNewlines),!name.isEmpty {return name}
+        if let name=nickname,!name.isEmpty {return name}
+        if let externalID,site == .gog {return externalID}
+        if site == .steam,let externalID,externalID.hasPrefix("id/") {return String(externalID.dropFirst(3))}
+        return site.rawValue
     }
     var display:String {
         for name in [nickname,remoteName,externalID] {
@@ -416,6 +451,7 @@ struct BrowserProfile: Codable, Identifiable {
 // Keep the rows actually observed in this request separate from the durable
 // library. Missing games and missing fields must not roll back a newer import.
 struct SteamReadFailure: Error {
+    var advancing=false
     let received:Int
     let expected:Int?
     var summary:String {
@@ -434,11 +470,20 @@ struct AccountReading {
     // A cached owner can survive a partial read. Refresh requires fresh evidence.
     let observedOwner:String?
     let expected:Int?
-    init(_ previous:BrowserProfile,rows:[Candidate],owner:String?,name:String?,expected:Int?=nil) throws {
+    // Only the visible login workflow can opt in after a verified second
+    // end-of-list scan. A timeout or a short background refresh is not proof.
+    let verifiedSubset:Bool
+    init(_ previous:BrowserProfile,rows:[Candidate],owner:String?,name:String?,expected:Int?=nil,
+         verifiedSubset:Bool=false) throws {
+        self.verifiedSubset=verifiedSubset
         var copy=previous
         try copy.receive(rows,owner:owner,name:name)
         self.observedOwner=owner
         self.expected=expected
+        if copy.site == .steam, let expected, expected==rows.count || verifiedSubset {
+            copy.steamScanRead=rows.count
+            copy.steamScanTotal=expected
+        }
         if let expected,expected>rows.count {
             copy.issue="本次读取 \(rows.count) / \(expected) 项，尚未读全；未显示的记录已保留。"
         }
@@ -450,9 +495,10 @@ struct AccountReading {
             !previous.library.isEmpty && !old.isEmpty && !new.isEmpty && old != new
     }
     // Use only the owner and products observed on this page, never the previous library.
-    func checkedSteamOwner() throws -> String {
+    func checkedSteamOwner(allowSubset:Bool=false) throws -> String {
         guard profile.site == .steam,let owner=observedOwner,!owner.isEmpty,owner==profile.externalID else {throw LedgerError.identity}
-        guard !rows.isEmpty,expected==nil || expected==rows.count else {
+        let subset=allowSubset && verifiedSubset && (expected.map { $0>rows.count && $0<=10000 } ?? false)
+        guard !rows.isEmpty,expected==nil || expected==rows.count || subset else {
             throw SteamReadFailure(received:rows.count,expected:expected)
         }
         return owner

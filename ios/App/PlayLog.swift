@@ -624,6 +624,12 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 }
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:NavigationGlyph.library.title,root:true))
              .toolbar {
+                 ToolbarItem(placement:.topBarLeading) {
+                     PlayLogRootLink {
+                         CareerTimeline(rows:rows,scope:ActivityScope(base:connected ? URL(string:host):nil,key:key,archive:archiveId))
+                     } label:{Label("生涯时间轴",systemImage:"clock.arrow.circlepath")}
+                         .accessibilityIdentifier("footprint.career")
+                 }
                  ToolbarItem(placement:.topBarTrailing) {
                      Button {selected=Date.now} label:{Label("回到今天",systemImage:"calendar.badge.clock")}
                          .disabled(Calendar.current.isDateInToday(selected))
@@ -714,7 +720,10 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             } label: {
                 PlayerShortcut(title:"降价与发行提醒",symbol:"bell.fill",tint:.pink)
             }.accessibilityIdentifier("profile.wishlist")
-            PlayLogRootLink {DevicePlatformStatistics(context:GameContext(rows:source,base:connected ? URL(string:host):nil,key:key,archive:archiveId))} label:{
+            PlayLogRootLink {
+                DevicePlatformStatistics(context:GameContext(rows:source,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
+                                         scope:toolScope,catalogue:linked ? playerCatalogue:CatalogueVersionIndex([]))
+            } label:{
                 PlayerShortcut(title:"设备与平台统计",symbol:"chart.pie.fill",tint:palette.accent)
             }.accessibilityIdentifier("profile.devices")
             if let toolScope {

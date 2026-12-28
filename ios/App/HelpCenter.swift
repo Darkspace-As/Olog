@@ -7,7 +7,6 @@ struct PlayLogSettingsHelp<SyncPage:View>: View {
     let sync: () -> SyncPage
     var body: some View {
         List {
-            GameSwitcherButton()
             NavigationLink {
                 List { AppearanceSettings() }
                     .modifier(PlayLogListChrome())

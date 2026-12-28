@@ -138,12 +138,12 @@ struct PlayLogRootStack<Root: View>: View {
                     route.makeView().modifier(PlayLogTabVisibility(hidden: true))
                 }
                 .navigationDestination(for: GameHelpRoute.self) { route in
-                    GameHelpDestination(route:route)
+                    GameHelpDestination(route:route).modifier(PlayLogTabVisibility(hidden:true))
                 }
                 .navigationDestination(for: GameSettingsRoute.self) { route in
                     switch route {
-                    case .help: PlayLogHelpCenter()
-                    case .diagnostics: GameDiagnosticsPage()
+                    case .help: PlayLogHelpCenter().modifier(PlayLogTabVisibility(hidden:true))
+                    case .diagnostics: GameDiagnosticsPage().modifier(PlayLogTabVisibility(hidden:true))
                     }
                 }
         }
@@ -158,18 +158,29 @@ struct PlayLogRootStack<Root: View>: View {
 /// Use this at TAB ROOTS only. Nested pages keep their original native links
 /// and destination bindings, so the first path entry remains authoritative.
 struct PlayLogRootLink<Destination: View, LinkLabel: View>: View {
+    @Namespace private var transition
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private let coverZoom:Bool
     @State private var id = UUID()
     private let destination: @MainActor () -> Destination
     private let label: LinkLabel
 
-    init(@ViewBuilder destination: @escaping @MainActor () -> Destination,
+    init(coverZoom:Bool=false,@ViewBuilder destination: @escaping @MainActor () -> Destination,
          @ViewBuilder label: () -> LinkLabel) {
+        self.coverZoom=coverZoom
         self.destination = destination
         self.label = label()
     }
 
     var body: some View {
-        NavigationLink(value: PlayLogRootRoute(id: id, destination: destination)) { label }
+        if coverZoom && !reduced {
+            let source=id, space=transition
+            NavigationLink(value:PlayLogRootRoute(id:source) {
+                destination().navigationTransition(.zoom(sourceID:source,in:space))
+            }) {label.matchedTransitionSource(id:source,in:space)}
+        } else {
+            NavigationLink(value: PlayLogRootRoute(id: id, destination: destination)) { label }
+        }
     }
 }
 

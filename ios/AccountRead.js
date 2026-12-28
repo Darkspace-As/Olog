@@ -147,7 +147,8 @@ if(consolePage){
    return url.pathname.match(/^\/app\/([1-9]\d{0,9})(?:\/|$)/)?.[1]
   }catch{}
  }
- const rowSelector='.gameListRow, .gameListRowItem, [data-appid], [class*="gamelistitem" i], [class*="gameslistitem" i], [class*="gamelistrow" i], [data-testid="game-card"]'
+ const rowSelector='.gameListRow, .gameListRowItem, [data-appid], [data-game-appid], [data-testid="game-row"], [class*="gamelistitem" i], [class*="gameslistitem" i], [class*="gamelistrow" i], [data-testid="game-card"]'
+ const rowOwner=card=>card?.getAttribute?.('data-appid')||card?.getAttribute?.('data-game-appid')
  const imageSelector='img[src*="/apps/"], img[data-src*="/apps/"], img[srcset*="/apps/"], img[data-srcset*="/apps/"]'
  const titleSelector='.gameListRowItemName, .game_name, [data-testid="game-title"], [class*="gamename" i], [class*="gametitle" i]'
  const timeSelector='.hours_played, .gameListRowItemHours, [data-testid="playtime"], [class*="playtime" i]'
@@ -194,7 +195,7 @@ if(consolePage){
    const links=[...(card.querySelectorAll?.('a[href]')||[])].map(appID).filter(Boolean)
    for(const linked of links)ids.add(linked)
    if(ids.size>1){sharedAncestors.add(card);break}
-   const owner=card.getAttribute?.('data-appid')
+   const owner=rowOwner(card)
    if((owner&&owner!==id)||ids.size!==1||!ids.has(id))break
    const body=card.innerText||card.textContent||''
    if(body.length>1200)break
@@ -209,7 +210,7 @@ if(consolePage){
  }
  function capture(id,card,link,image,inferred=false){
   if(!id||!/^[1-9]\d{0,9}$/.test(id)||Number(id)>4294967295||hidden(card))return
-  const owner=card?.getAttribute?.('data-appid')
+  const owner=rowOwner(card)
   if(owner&&owner!==id)return
   const body=card?.innerText||card?.textContent||''
   const title=[card?.querySelector?.(titleSelector)?.textContent,card?.querySelector?.('h2,h3,h4')?.textContent,
@@ -298,7 +299,7 @@ if(consolePage){
  const visited=new WeakMap()
  function unchanged(node,marker){
   if(!node||!node.textContent)return false
-  const stamp=marker+'|'+node.textContent
+  const stamp=marker+'|'+node.textContent+'|'+(node.querySelector?.(imageSelector)?.alt||'')
   if(visited.get(node)===stamp)return true
   visited.set(node,stamp)
   return false
@@ -311,6 +312,7 @@ if(consolePage){
    const card=link.closest?.(rowSelector)
    // Community app links identify a game only inside a library row.
    if(!card && !link.href.startsWith('https://store.steampowered.com/'))continue
+   if(!card && link.closest?.('aside,nav,footer,[role="complementary"],[data-testid="recommendations"]'))continue
    if(card&&unchanged(card,'card:'+id))continue
    capture(id,card,link,card?.querySelector?.(imageSelector))
   }
@@ -318,7 +320,9 @@ if(consolePage){
    if(hidden(card))continue
    const link=card.querySelector?.('a[href*="/app/"]')
    const image=card.querySelector?.(imageSelector)
-   const id=card.getAttribute?.('data-appid')||appID(link||{})||imageID(image)
+   const run=card.querySelector?.('a[href^="steam://run/"],a[href^="steam://rungameid/"]')
+   const runID=run?.href?.match(/^steam:\/\/(?:run|rungameid)\/([1-9]\d{0,9})\/?$/)?.[1]
+   const id=rowOwner(card)||appID(link||{})||imageID(image)||runID
    if(!unchanged(card,'card:'+id))capture(id,card,link,image)
    if(id&&cards.has(id))scrollSample=card
   }
@@ -381,18 +385,23 @@ if(consolePage){
  if(scroll&&incomplete()&&(progress.expected||scroll.scrollHeight>scroll.clientHeight+8)){
   const original=scroll.scrollTop
   let stalled=0,noNew=0,position=0
+  // A second traversal covers the gaps, including those more than eight
+  // seconds from the top. Advance over known IDs with an overlapping stride.
+  const restart=!!(resume&&prior.atBottom)
+  const sweep=restart||!!(resume&&prior.sweeping)
+  const checkpointSize=sweep&&!restart?prior.checkpointSize:cards.size
   let lastGrowth=Date.now()
   progress.rechecking=!!resume
   const wait=async ms=>{await new Promise(resolve=>setTimeout(resolve,ms));collect()}
   try{
    // Start at the top even if this tab was previously scrolled. Revisit
    // the last screen on continuation to cover slow, recycled React rows.
-   const start=resume?Math.max(0,prior.position-scroll.clientHeight):0
+   const start=resume&&!restart?Math.max(0,prior.position-scroll.clientHeight):0
    if(original!==start){scroll.scrollTop=start;await wait(160)}
    for(let page=2;page<=1800&&Date.now()+850<deadline&&incomplete();page++){
     const before=cards.size,top=scroll.scrollTop,height=scroll.scrollHeight
-    scroll.scrollTop=Math.min(height,top+Math.max(1,Math.floor(scroll.clientHeight*0.85)))
-    await wait(top===scroll.scrollTop?350:85)
+    scroll.scrollTop=Math.min(height,top+Math.max(1,Math.floor(scroll.clientHeight*(sweep?0.61:0.85))))
+    await wait(top===scroll.scrollTop?350:(sweep?120:85))
     progress.page=page
     if(!progress.structured&&stalled===2)structured()
     // Re-reading previously collected rows should not incur a network wait
@@ -403,15 +412,18 @@ if(consolePage){
     position=scroll.scrollTop
     stalled=cards.size===before&&top===position&&height===scroll.scrollHeight?stalled+1:0
     noNew=cards.size===before?noNew+1:0
-    if(stalled>=7||Date.now()-lastGrowth>=8000)break
+    if(stalled>=7||(!resume && Date.now()-lastGrowth>=8000))break
     if(!resume&&noNew>=(cards.size===0?4:20))break
    }
    checkCancelled()
    progress.bottom=stalled>=7&&position+scroll.clientHeight>=scroll.scrollHeight-8
    if(cards.size&&incomplete()&&(progress.expected||!progress.bottom)){
     progress.more=true
+    progress.advancing=!progress.bottom&&position>(restart||!resume?0:prior.position)
+    progress.exhausted=!!(sweep && progress.bottom && cards.size===checkpointSize &&
+      progress.expected>cards.size && scroll.clientHeight>0 && document===prior.document)
     // A short count at the bottom is a reason to rescan gaps from the top.
-    globalThis.playlogSteamCheckpoint={document,scroll,key,position:stalled>=7?0:position,
+    globalThis.playlogSteamCheckpoint={document,scroll,key,position,atBottom:progress.bottom,sweeping:sweep,checkpointSize,
       time:Date.now(),expected:progress.expected,rows:cards,layouts:rowLayouts}
    }
   }finally{scroll.scrollTop=original}

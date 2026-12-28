@@ -49,17 +49,35 @@ enum TodayModule: String, CaseIterable, Identifiable, Codable {
 struct TodayLayout: Codable, Equatable {
     var order = TodayModule.allCases
     var hidden = Set<TodayModule>()
+    var sizes: [String:String]?
+    static let dimensions = ["紧凑","标准","大号"]
+    func size(_ item:TodayModule)->String {
+        guard let name=sizes?[item.rawValue],Self.dimensions.contains(name) else {return "标准"}
+        return name
+    }
+    mutating func resize(_ item:TodayModule,_ name:String) {
+        if sizes == nil {sizes=[:]}
+        sizes?[item.rawValue]=name
+    }
     var visible: [TodayModule] { order.filter { !hidden.contains($0) } }
     static let original: Set<TodayModule> = [.week, .resume, .metrics, .tools, .reports, .recent]
     static func key(_ scope: String) -> String { "playlog.today.v1." + scope }
-    static func home(_ data:Data,dashboard:Bool,platformTime:Bool,hasPlays:Bool)->Self {
-        read(data,dashboard:dashboard || platformTime,importedOnly:platformTime && !hasPlays)
+    static func suggestAchievements(scope:String,rows:[Session],profiles:[PersonalProfile])->Bool {
+        if scope != "local" {return true}
+        if rows.contains(where:{$0.countsAsPlay && !($0.achievement ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) {return true}
+        let profilesWithGoals=Set(profiles.filter{$0.challenges.contains(where:{$0.doneAt != nil})}.map(\.identity))
+        return !profilesWithGoals.isEmpty && rows.contains{$0.deleted != true && profilesWithGoals.contains(PersonalIdentity($0))}
+    }
+    static func home(_ data:Data,dashboard:Bool,platformTime:Bool,hasPlays:Bool,achievements:Bool=true)->Self {
+        var config=read(data,dashboard:dashboard || platformTime,importedOnly:platformTime && !hasPlays)
+        if data.isEmpty && !achievements {config.hidden.insert(.achievements)}
+        return config
     }
     static func standard(dashboard: Bool, importedOnly: Bool = false) -> Self {
         let primary: [TodayModule] = importedOnly
             ? [.metrics, .statistics, .resume, .picks, .week, .recent]
             : [.week, .statistics, .recent, .picks, .metrics, .resume]
-        let first: [TodayModule] = primary + [.reports, .monthlyReview, .memories, .goal, .today, .heatmap, .tools]
+        let first: [TodayModule] = primary + [.achievements, .reports, .monthlyReview, .memories, .goal, .today, .heatmap, .tools]
         var value = Self(order: first + TodayModule.allCases.filter { !first.contains($0) },
                          hidden: Set(TodayModule.allCases).subtracting(first))
         if !dashboard && !importedOnly { value.hidden.insert(.metrics) }
@@ -125,18 +143,33 @@ struct HomeBlock: Identifiable, Equatable {
     }
 }
 
+private struct WidgetDimension: EnvironmentKey { static let defaultValue="标准" }
+extension EnvironmentValues {
+    var gameWidgetSize:String {
+        get {self[WidgetDimension.self]}
+        set {self[WidgetDimension.self]=newValue}
+    }
+}
+
 struct TodaySettings: View {
     @AppStorage private var saved: Data
     @Environment(\.playlogLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var type
     @State private var group = WidgetGroup.all
     @State private var onlyEnabled = false
+    @EnvironmentObject private var journal:PlayerJournalModel
+    let scope:String,rows:[Session]
     let platformTime,hasPlays:Bool
     init(scope:String,rows:[Session]) {
+        self.scope=scope;self.rows=rows
         platformTime=LibraryPlaytime.hasPlatformTime(rows)
         hasPlays=rows.contains(where:\.countsAsPlay)
         _saved = AppStorage(wrappedValue: Data(), TodayLayout.key(scope))
     }
-    private var config: TodayLayout { TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:platformTime,hasPlays:hasPlays) }
+    private var config: TodayLayout {
+        TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:platformTime,hasPlays:hasPlays,
+                         achievements:!saved.isEmpty || TodayLayout.suggestAchievements(scope:scope,rows:rows,profiles:journal.profiles))
+    }
     private func edit(_ change: (inout TodayLayout) -> Void) {
         var value = config
         change(&value)
@@ -168,11 +201,22 @@ struct TodaySettings: View {
             List {
                 Section {
                     ForEach(items) { module in
-                        Toggle(isOn: Binding(get: { !value.hidden.contains(module) },
-                                             set: { on in edit { $0.show(module, on) } })) {
-                            Label(module.title, systemImage: module.icon)
-                        }.disabled(value.visible == [module])
-                            .accessibilityIdentifier("today." + module.rawValue)
+                        let rowLayout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout())
+                        rowLayout {
+                            if [.recent,.resume,.today,.month,.week,.metrics,.random,.close,.dormant,.timeline,.achievements].contains(module) {
+                                Menu {
+                                    Picker("组件大小",selection:Binding(get:{value.size(module)},set:{ name in edit{$0.resize(module,name)} })) {
+                                        ForEach(TodayLayout.dimensions,id:\.self) {Text($0).tag($0)}
+                                    }
+                                } label:{Text(value.size(module)).font(.caption.bold()).frame(minHeight:44)}
+                                    .buttonStyle(.borderless).accessibilityLabel(module.title+"大小").accessibilityValue(value.size(module))
+                            }
+                            Toggle(isOn: Binding(get: { !value.hidden.contains(module) },
+                                                 set: { on in edit { $0.show(module, on) } })) {
+                                Label(module.title, systemImage: module.icon)
+                            }.disabled(value.visible == [module])
+                                .accessibilityIdentifier("today." + module.rawValue)
+                        }
                     }.onMove { offsets, to in edit { $0.move(offsets, to: to, within: items) } }
                     if items.isEmpty { Text("此分类没有已开启的组件").foregroundStyle(.secondary) }
                 } header: { Text("已开启 \(value.visible.count) 项") }

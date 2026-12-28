@@ -1216,7 +1216,7 @@ struct Accounts: View {
                     Button(link.automatic == 1 ? "暂停自动同步" : "恢复自动同步") {
                         Task { await manage(link,link.automatic == 1 ? "pause" : "resume") }
                     }
-                    if horizontal {Button("解绑",role:.destructive) { removal = link }}
+                    Button("解绑",role:.destructive) { removal = link }
                 } label: { Image(systemName:"ellipsis.circle").font(.title2) }
                 .disabled(syncing.contains(link.uid)).accessibilityLabel("Steam 账号操作")
             }
@@ -1234,7 +1234,9 @@ struct Accounts: View {
     let reload: () async -> Void
     var initialPlayer:UUID?=nil
     @State private var presented=false
-    @AppStorage("playlog.accountStrip") private var horizontal=false
+    @State private var expandedPlatforms=Set<LibrarySite>()
+    @State private var syncDetails=false
+    @State private var pendingScan:UUID?
     @AppStorage("playlog.deck.preferences") private var deckPreferences=Data()
     private var displayPreferences:PlayerPreferences {PlayerPreferences.decode(deckPreferences)}
     private func promote(_ item:BrowserProfile) {
@@ -1361,21 +1363,68 @@ struct Accounts: View {
     }
 
     private func accountRow(_ item:BrowserProfile)->some View {
-        Button {route=AccountRoute(item)} label:{
-            HStack(spacing:10) {
-                AccountBadge(profile:item)
-                VStack(alignment:.leading,spacing:3) {
-                    Text(item.bannerTitle).font(.subheadline.bold())
-                    Text(item.site.rawValue+" · "+item.alias).font(.caption).foregroundStyle(.secondary)
-                    if base==nil && item.hasPublicOptIn { GamePublicStatusLabel(account:item).font(.caption).foregroundStyle(.secondary) }
+        HStack(spacing:6) {
+            Button {route=AccountRoute(item)} label:{
+                HStack(spacing:10) {
+                    AccountBadge(profile:item,size:36,preferPlatform:true)
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(item.platformName).font(.subheadline.bold()).lineLimit(1)
+                        if let source=imports(for:item).first {
+                            Text("\(source.games) 款").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        if base==nil && item.hasPublicOptIn {
+                            GamePublicStatusLabel(account:item).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength:0)
+                }.frame(minHeight:48).contentShape(Rectangle()).accessibilityElement(children:.combine)
+            }.buttonStyle(.plain).accessibilityIdentifier("source.account."+item.site.rawValue)
+            let primary=displayPreferences.primary(item,among:browsers)
+            Menu {
+                if let count=item.pendingSteamCount {
+                    Button("补读 \(count) 款", systemImage:"arrow.clockwise") {route=AccountRoute(item,start:.login)}
+                        .disabled(revision==nil || refreshingID != nil)
                 }
-                Spacer(minLength:2)
-                if let source=imports(for:item).first {
-                    Text("\(source.games) 款").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button(primary ? "当前主账号":"设为主账号"){promote(item)}.disabled(primary)
+                removeAccount(item)
+            } label:{
+                Image(systemName:primary ? "star.fill":"ellipsis.circle").frame(width:44,height:44)
+                    .accessibilityLabel(primary ? "主账号操作":"账号操作")
+            }
+        }.swipeActions(edge:.leading,allowsFullSwipe:false) {removeAccount(item)}
+    }
+    @ViewBuilder private func platformGroup(_ site:LibrarySite,choices:[BrowserProfile],imports:[ImportedLibrary])->some View {
+        let linked=site == .steam ? links:[]
+        let count=choices.count+linked.count+imports.count
+        let expanded=expandedPlatforms.contains(site)
+        Button {
+            if expanded {expandedPlatforms.remove(site)} else {expandedPlatforms.insert(site)}
+        } label:{
+            HStack(spacing:12) {
+                PlatformMark(site:site,size:26)
+                Text(site.rawValue).font(.headline)
+                Spacer()
+                Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
+                Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(expanded ? 90:0))
+            }.frame(minHeight:48).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("source."+site.rawValue)
+         .accessibilityValue(expanded ? "已展开":"已收起")
+         .swipeActions(edge:.leading,allowsFullSwipe:false) {if count==1,let main=choices.first {removeAccount(main)}}
+        if expanded {
+            ForEach(choices) { item in accountRow(item).padding(.leading,14) }
+            ForEach(linked) { link in
+                linkedRow(link).padding(.leading,14).swipeActions(edge:.leading,allowsFullSwipe:false) {
+                    Button(role:.destructive) {removal=link} label:{Label("解绑",systemImage:"link.badge.minus")}
+                        .disabled(syncing.contains(link.uid))
                 }
-                if horizontal {Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)}
-            }.contentShape(Rectangle()).accessibilityElement(children:.combine)
-        }.buttonStyle(.plain).accessibilityIdentifier("source."+item.site.rawValue)
+            }
+            ForEach(imports) { item in importSource(item).padding(.leading,14) }
+            if base==nil {
+                Button {open(site,publicOnly:site == .gog)} label:{Label("添加账号",systemImage:"plus")}
+                    .disabled(revision==nil).padding(.leading,14)
+            }
+        }
     }
 
     private func removeAccount(_ item:BrowserProfile)->some View {
@@ -1385,54 +1434,22 @@ struct Accounts: View {
         Button(role:.destructive) {setRemoved([item],hidden:true)} label:{Label("移除来源",systemImage:"minus.circle")}
     }
 
+    private func importSource(_ item:ImportedLibrary)->some View {
+        importedRow(item)
+            .swipeActions(edge:.leading,allowsFullSwipe:false) {removePreview(item)}
+            .contextMenu {removePreview(item)}
+    }
+
     @ViewBuilder private func sourceRows(_ others:[ImportedLibrary])->some View {
-        if horizontal {
-            ForEach(displayPreferences.ordered(browsers,includeHidden:true)) {item in
-                accountRow(item).contextMenu {removeAccount(item)}
-            }
-        } else {
-            let ordered=displayPreferences.ordered(browsers,includeHidden:true)
-            ForEach(LibrarySite.deckLeaders(ordered)) { first in
-                let site=first.site
-                let choices=ordered.filter{$0.site==site}
-                if let main=choices.first(where:{displayPreferences.primary($0,among:browsers)}) ?? choices.first {
-                    DisclosureGroup {
-                        ForEach(choices) { item in
-                            HStack(spacing:6) {
-                                Button {route=AccountRoute(item)} label:{
-                                    VStack(alignment:.leading,spacing:3) {
-                                        Text(item.bannerTitle).font(.subheadline.bold())
-                                        Text(item.externalID ?? item.alias).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                    }.frame(maxWidth:.infinity,alignment:.leading)
-                                }
-                                let primary=displayPreferences.primary(item,among:browsers)
-                                Button(primary ? "当前主账号":"设为主账号"){promote(item)}
-                                    .font(.caption.bold()).disabled(primary)
-                                removeAccount(item).labelStyle(.iconOnly).frame(width:34,height:44)
-                            }.buttonStyle(.borderless)
-                        }
-                        if base==nil {
-                            Button {open(site,publicOnly:site == .gog)} label:{Label("添加账号",systemImage:"plus")}
-                                .disabled(revision==nil)
-                        }
-                    } label:{
-                        accountRow(main).buttonStyle(.borderless)
-                    }.swipeActions(edge:.leading,allowsFullSwipe:false) {removeAccount(main)}
-                        .contextMenu {removeAccount(main)}
-                }
-            }
+        let ordered=displayPreferences.ordered(browsers,includeHidden:true)
+        let known=LibrarySite.deckLeaders(ordered).map(\.site)
+        let extra=LibrarySite.allCases.filter {site in
+            !known.contains(site) && ((site == .steam && !links.isEmpty) || others.contains{$0.platform==site.rawValue})
         }
-        ForEach(links) { link in
-            linkedRow(link).swipeActions(edge:.leading,allowsFullSwipe:false) {
-                Button(role:.destructive) {removal=link} label:{Label("解绑",systemImage:"link.badge.minus")}
-                    .disabled(syncing.contains(link.uid))
-            }
+        ForEach(known+extra,id:\.self) { site in
+            platformGroup(site,choices:ordered.filter{$0.site==site},imports:others.filter{$0.platform==site.rawValue})
         }
-        ForEach(others) { item in
-            importedRow(item)
-                .swipeActions(edge:.leading,allowsFullSwipe:false) {removePreview(item)}
-                .contextMenu {removePreview(item)}
-        }
+        ForEach(others.filter{LibrarySite(rawValue:$0.platform)==nil}) {item in importSource(item)}
     }
 
     private var sourcesList:some View {
@@ -1445,21 +1462,17 @@ struct Accounts: View {
         return List {
             if !browsers.isEmpty || !links.isEmpty || !visible.isEmpty {
                 Section("已绑定平台") {
-                    if horizontal {
-                        ScrollView(.horizontal,showsIndicators:false) {
-                            HStack(spacing:10) {
-                                sourceRows(visible)
-                                    .padding(10)
-                                    .frame(width:textSize.isAccessibilitySize ? 295:238,alignment:.leading)
-                                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:8))
-                            }.scrollTargetLayout()
-                        }.scrollTargetBehavior(.viewAligned)
-                            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                    } else {sourceRows(visible)}
+                    sourceRows(visible)
                 }
             }
             if !browsers.isEmpty {
                 Section {
+                    Button {syncDetails=true} label:{
+                        let gaps=browsers.compactMap(\.pendingSteamCount).reduce(0,+)
+                        LabeledContent {
+                            if gaps>0 {Text("待补读 \(gaps) 款").foregroundStyle(.orange)}
+                        } label:{Label("同步状态",systemImage:"arrow.triangle.2.circlepath")}
+                    }.accessibilityIdentifier("accounts.sync.overview")
                     NavigationLink {AccountPresentationPage(profiles:browsers)} label:{
                         Label("平台偏好管理",systemImage:"list.number")
                     }.accessibilityIdentifier("accounts.preferences")
@@ -1509,11 +1522,6 @@ struct Accounts: View {
             if !attempt.isEmpty { Button("取消等待",role:.cancel) { attempt = "";message = "已停止等待。若已完成授权，账号将在刷新后显示。" } }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"导入来源"))
         .toolbar {
-            ToolbarItem(placement:.topBarTrailing) {
-                Button {horizontal.toggle()} label:{
-                    Label(horizontal ? "每行一个账号":"单行横排",systemImage:horizontal ? "list.bullet":"rectangle.split.3x1")
-                }.accessibilityIdentifier("accounts.layout")
-            }
             if canRestore {
                 ToolbarItem(placement:.topBarTrailing) {
                     Button {setRemoved(unmatched,hidden:false)} label:{Label("恢复移除的来源",systemImage:"arrow.uturn.backward")}
@@ -1562,6 +1570,16 @@ struct Accounts: View {
             Button("取消",role:.cancel) {}
         } message: { item in
             Text("停止同步 "+item.uid+"，保留所有已导入游戏和游玩记录。")
+        }
+        .sheet(isPresented:$syncDetails,onDismiss:{
+            defer {pendingScan=nil}
+            guard let pendingScan, let current=browsers.first(where:{$0.id==pendingScan}),
+                  current.pendingSteamCount != nil, revision != nil else {return}
+            route=AccountRoute(current,start:.login)
+        }) {
+            NavigationStack {
+                PlatformSyncOverview(accounts:browsers) { pendingScan=$0.id }
+            }
         }
         .sheet(isPresented:$gogSheet) {
             NavigationStack {
@@ -1719,6 +1737,8 @@ struct SteamImportStatus {
     }
     var stage=Stage.library
     var rechecking=false
+    var scanPage=0
+    var missing:Int {committed ? max(0,total-read):0}
     var read=0,total=0,scored=0,earned=0,processed=0
     var prices=AccountValue()
     var wishes:Int?
@@ -1769,7 +1789,8 @@ struct SteamImportScreen:View {
         let active=status.stage==item && !status.done
         let failed=active && status.failure != nil
         let available=status.available(item)
-        let tone:Color=failed ? .orange:(finished && !available ? .secondary:.cyan)
+        let partial=item == .library && status.missing>0
+        let tone:Color=failed || partial ? .orange:(finished && !available ? .secondary:.cyan)
         return VStack(alignment:.leading,spacing:9) {
             HStack(spacing:9) {
                 Image(systemName:item.glyph).foregroundStyle(active || finished ? tone:Color.secondary).frame(width:21)
@@ -1779,14 +1800,14 @@ struct SteamImportScreen:View {
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                     .contentTransition(.numericText())
                 if finished || failed {
-                    Image(systemName:failed ? "exclamationmark.circle.fill":(available ? "checkmark.circle.fill":"minus.circle"))
+                    Image(systemName:failed || partial ? "exclamationmark.circle.fill":(available ? "checkmark.circle.fill":"minus.circle"))
                         .font(.caption).foregroundStyle(tone)
                 }
             }
             if active && !failed && status.fraction(item)==nil {
                 ProgressView().progressViewStyle(.linear).tint(tone)
             } else {
-                ProgressView(value:finished ? 1:(status.fraction(item) ?? 0)).tint(tone)
+                ProgressView(value:finished && !partial ? 1:(status.fraction(item) ?? 0)).tint(tone)
             }
         }.accessibilityElement(children:.combine)
     }
@@ -1796,10 +1817,13 @@ struct SteamImportScreen:View {
                 VStack(alignment:.leading,spacing:23) {
                     HStack {
                         PlatformMark(site:.steam,size:32)
-                        Text(status.failure != nil ? "读取失败":(status.done ? "读取完成":"正在同步 Steam"))
+                        Text(status.failure != nil ? "读取失败":(status.done ? (status.missing>0 ? "已部分同步":"读取完成"):"正在同步 Steam"))
                             .font(.title2.bold())
                     }.padding(.top,24)
                     ForEach(SteamImportStatus.Stage.allCases,id:\.rawValue) {row($0)}
+                    if status.missing>0 {
+                        Text("还有 \(status.missing) 款待补读，已有记录已保留。").font(.callout).foregroundStyle(.orange)
+                    }
                     if status.supplementalIssue {
                         Text("游戏库已保存，部分附加资料暂未更新").font(.caption).foregroundStyle(.secondary)
                     }
@@ -1813,6 +1837,7 @@ struct SteamImportScreen:View {
                     Button("返回",action:close).buttonStyle(.glass)
                     Button("重试",action:retry).buttonStyle(.glassProminent)
                 } else if status.done {
+                    if status.missing>0 {Button("补读",action:retry).buttonStyle(.glass)}
                     Button("完成",action:close).buttonStyle(.glassProminent).accessibilityIdentifier("steam.finish")
                 } else {
                     Button(status.committed ? "完成": "取消",action:close).buttonStyle(.glass)
@@ -1845,6 +1870,7 @@ struct SteamLoginSession:View {
         let games:[Candidate]
         let owner:String
     }
+    @State private var supplementedProfile:BrowserProfile?
     @State private var supplement:Supplement?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -1869,25 +1895,25 @@ struct SteamLoginSession:View {
     // runs independently of polling and invalidates that attempt before retry.
     private func watchLibrary() async {
         let ticket=attempt
-        var last=status.read
+        var last=(status.read,status.scanPage)
         while active && status.stage == .library && !status.terminal && valid(ticket) {
             do {try await Task.sleep(for:.seconds(25))} catch {return}
             guard valid(ticket),active,status.stage == .library,!status.terminal else {return}
-            if last==status.read {
+            if last==(status.read,status.scanPage) {
                 status.failure="Steam 暂时没有返回更多游戏，原有记录已保留。"
                 stop()
                 return
             }
-            last=status.read
+            last=(status.read,status.scanPage)
         }
     }
     private func updateProgress() async {
         let ticket=attempt
         while active && !status.terminal && status.stage == .library && valid(ticket) {
-            let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0,s?.rechecking ? 1:0]"
+            let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0,s?.rechecking ? 1:0,s?.page||0]"
             if let pair=try? await browser.callAsyncJavaScript(js,arguments:[:],in:nil,contentWorld:.defaultClient) as? [Int],
-                pair.count==5,valid(ticket),status.stage == .library,!status.terminal {
-                status.rechecking=pair[4]==1
+                pair.count==6,valid(ticket),status.stage == .library,!status.terminal {
+                status.rechecking=pair[4]==1;status.scanPage=pair[5]
                 status.read=max(status.read,pair[0]);status.total=max(status.total,pair[1])
                 status.scored=max(status.scored,pair[2]);status.earned=max(status.earned,pair[3])
             }
@@ -1934,11 +1960,11 @@ struct SteamLoginSession:View {
         var reading:AccountReading?
         for pass in 0..<4 {
             guard valid(ticket) else {throw CancellationError()}
-            do {reading=try await profile.preview(in:browser);break}
+            do {reading=try await (supplementedProfile ?? profile).preview(in:browser,allowSubset:true);break}
             catch ProfileReadIssue.empty where pass<3 {try await Task.sleep(for:.seconds(2))}
         }
         guard let reading else {throw ProfileReadIssue.empty}
-        let owner=try reading.checkedSteamOwner()
+        let owner=try reading.checkedSteamOwner(allowSubset:true)
         guard profile.site.publicPlayer(owner)==owner else {throw LedgerError.identity}
         guard valid(ticket),isCurrent() else {throw LedgerError.stale}
         let games=reading.rows
@@ -1961,6 +1987,7 @@ struct SteamLoginSession:View {
             status.result="新增 \(plan.inserted) · 更新 \(plan.updated)"
         } else {status.result="已保存账号资料"}
         guard save(updated) else {throw SteamWriteProblem.account}
+        supplementedProfile=updated
         status.committed=true
         supplement=Supplement(profile:updated,games:games,owner:owner)
         try await enrich(ticket)
@@ -2011,7 +2038,7 @@ struct SteamLoginSession:View {
         status.cart=counts.1
         if let wishes=counts.0 {updated.steamWishlistCount=wishes}
         if let cart=counts.1 {updated.steamCartCount=cart}
-        if !save(updated) {status.supplementalIssue=true}
+        if !save(updated) {status.supplementalIssue=true} else {supplementedProfile=updated}
         supplement=nil
         status.done=true
     }
@@ -2105,5 +2132,47 @@ struct SteamLoginSession:View {
         .task(id:active) {await updateProgress()}
         .task(id:active) {await watchLibrary()}
         .task(id:[String(status.committed),String(phase == .active),attempt.uuidString]) {await watchSupplement()}
+    }
+}
+
+private struct PlatformSyncOverview: View {
+    let accounts:[BrowserProfile]
+    let retry:(BrowserProfile)->Void
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        List {
+            ForEach(accounts) { profile in
+                Section {
+                    LabeledContent("游戏库",value:"\(profile.library.count) 款")
+                    if let last=profile.lastRead {
+                        LabeledContent("最近读取",value:last.formatted(date:.abbreviated,time:.shortened))
+                    }
+                    if let gap=profile.pendingSteamCount,let total=profile.steamScanTotal {
+                        ProgressView(value:Double(total-gap),total:Double(total)) {
+                            Text("上次读取 \(total-gap) / \(total)").monospacedDigit()
+                        }.tint(.orange)
+                        Button("补读 \(gap) 款",systemImage:"arrow.clockwise") {
+                            retry(profile)
+                            dismiss()
+                        }
+                    }
+                    if profile.site == .steam {
+                        if let count=profile.steamWishlistCount {LabeledContent("心愿单",value:"\(count) 款")}
+                        if let count=profile.steamCartCount {LabeledContent("购物车",value:"\(count) 项")}
+                    }
+                    if let issue=profile.issue,profile.pendingSteamCount==nil {
+                        Text(issue).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header:{
+                    HStack {
+                        PlatformMark(site:profile.site,size:20)
+                        Text(profile.bannerTitle)
+                        Spacer()
+                        Text(profile.readStatus)
+                    }.textCase(nil)
+                }
+            }
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"同步状态"))
+         .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
     }
 }

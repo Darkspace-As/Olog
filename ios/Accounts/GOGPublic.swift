@@ -52,6 +52,7 @@ enum GOGPublic {
         let page,pages,total:Int
         let rows:[Candidate]
         let player:String?
+        var card:PublicPlayerCard?
     }
     static func decode(_ data:Data)throws->Page {
         guard data.count<=4*1024*1024,
@@ -86,11 +87,21 @@ enum GOGPublic {
             rows.append(row)
         }
         guard players.count<=1 else {throw LedgerError.identity}
-        return Page(page:page,pages:pages,total:total,rows:rows,player:players.first)
+        var result=Page(page:page,pages:pages,total:total,rows:rows,player:players.first)
+        if let player=players.first,let user=(embedded["user"] ?? root["user"]) as? [String:Any],
+           identifier(user["id"])==player {
+            let raw=(user["avatar"] as? String) ?? (user["avatar"] as? [String:Any])?["large"] as? String
+            let avatar=raw.flatMap{PublicPlayerCard.avatarURL($0,site:.gog)?.absoluteString}
+            let friends=integer(user["friendsCount"],max:1_000_000)
+            if avatar != nil || friends != nil {
+                result.card=PublicPlayerCard(level:nil,friendCount:friends,avatar:avatar,presence:nil,friends:[])
+            }
+        }
+        return result
     }
 
     // Dependency injection permits deterministic full pagination/identity tests.
-    static func collect(owner:String,pinned:String?=nil,fetch:(URL) async throws->Data) async throws->(rows:[Candidate],player:String?) {
+    static func collect(owner:String,pinned:String?=nil,fetch:(URL) async throws->Data) async throws->(rows:[Candidate],player:String?,card:PublicPlayerCard?) {
         try Task.checkCancellation()
         if let pinned,identifier(pinned) != pinned {throw LedgerError.identity}
         guard let firstURL=requestURL(owner:owner,page:1) else {throw LedgerError.invalid}
@@ -122,7 +133,7 @@ enum GOGPublic {
         try Task.checkCancellation()
         if let pinned,player != pinned {throw LedgerError.identity}
         guard rows.count==first.total else {throw LedgerError.invalid}
-        return (rows,player)
+        return (rows,player,first.card)
     }
 
     // The public endpoint may limit an entire device, not a single alias.
@@ -188,7 +199,7 @@ enum GOGPublic {
                         newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void) {completionHandler(nil)}
     }
 
-    static func read(owner:String,pinned:String?=nil) async throws->(rows:[Candidate],player:String?) {
+    static func read(owner:String,pinned:String?=nil) async throws->(rows:[Candidate],player:String?,card:PublicPlayerCard?) {
         let config=URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies=false;config.httpCookieStorage=nil;config.urlCredentialStorage=nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -229,6 +240,10 @@ extension BrowserProfile {
         // A newly identified player needs a fresh opt-in, even on legacy profiles.
         if publicPlayerID==nil {copy.automatic=false}
         copy.publicPlayerID=result.player
+        if let card=result.card {
+            copy.playerCard=PublicPlayerCard(level:nil,friendCount:card.friendCount ?? playerCard?.friendCount,
+                                             avatar:card.avatar ?? playerCard?.avatar,presence:nil,friends:[])
+        }
         return try AccountReading(copy,rows:result.rows,owner:owner,name:owner,expected:result.rows.count)
     }
 }

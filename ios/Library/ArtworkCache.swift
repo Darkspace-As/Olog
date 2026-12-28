@@ -268,3 +268,56 @@ struct GameCover:View {
         }.clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
+
+// Bounded 8×8 sRGB sampling of the hero already requested by the view.
+// The URL and resolution share the in-flight image pool, including retries.
+private struct ArtworkWash:ViewModifier {
+    let urls:[URL]
+    @Environment(\.artworkRetry) private var retry
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @AppStorage("playlog.artTone") private var enabled=true
+    @State private var sample:(URL,Color)?
+    private var current:Color {
+        guard enabled,!opaque,let sample,urls.contains(sample.0) else {return .clear}
+        return sample.1
+    }
+    func body(content:Content)->some View {
+        let paths=enabled && !opaque ? Array(urls.filter(PublicArtworkSession.allows).prefix(3)):[]
+        content.background {
+            LinearGradient(colors:[current.opacity(0.32),current.opacity(0.09),.clear],
+                           startPoint:.topLeading,endPoint:.bottomTrailing)
+                .padding(.horizontal,-PlayLogUI.pageMargin).padding(.top,-12)
+                .allowsHitTesting(false).animation(reduced ? nil:.easeOut(duration:0.35),value:current)
+        }.task(id:ArtworkRequest(paths:paths,retry:retry,resolution:.hero)) {
+            for address in paths {
+                guard !Task.isCancelled else {return}
+                guard let image=try? await ArtworkPool.shared.fetch(address,retry:retry,resolution:.hero),
+                      let bitmap=image.cgImage,!Task.isCancelled else {continue}
+                let rgb=await Task.detached(priority:.utility) {Self.sampleColor(bitmap)}.value
+                guard !Task.isCancelled else {return}
+                if let rgb {sample=(address,Color(red:rgb.0,green:rgb.1,blue:rgb.2));return}
+            }
+        }
+    }
+    nonisolated static func sampleColor(_ image:CGImage)->(Double,Double,Double)? {
+        guard let space=CGColorSpace(name:CGColorSpace.sRGB),
+              let buffer=CGContext(data:nil,width:8,height:8,bitsPerComponent:8,bytesPerRow:32,
+                space:space,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes=buffer.data?.assumingMemoryBound(to:UInt8.self) else {return nil}
+        buffer.interpolationQuality = .medium
+        buffer.draw(image,in:CGRect(x:0,y:0,width:8,height:8))
+        var red=0.0,green=0.0,blue=0.0,total=0.0
+        for index in stride(from:0,to:256,by:4) where bytes[index+3]>200 {
+            let r=Double(bytes[index]),g=Double(bytes[index+1]),b=Double(bytes[index+2])
+            let weight=max(r,g,b)-min(r,g,b)
+            guard weight>18 else {continue}
+            red+=r*weight;green+=g*weight;blue+=b*weight;total+=weight
+        }
+        guard total>0 else {return nil}
+        return (red/total/255,green/total/255,blue/total/255)
+    }
+}
+extension View {
+    func artworkWash(_ urls:[URL])->some View {modifier(ArtworkWash(urls:urls))}
+}

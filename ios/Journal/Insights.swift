@@ -215,7 +215,15 @@ struct UsageReportInput:Equatable {
         let sessions=clipped(filtered,subset)
         let identity=GameIdentity(identityRows.isEmpty ? rows:identityRows,links:links)
         let ranking=ReportRanking.make(identity.groups(sessions),identity:identity)
-        return UsageReportResult(chart: chart, subset: subset, sessions: sessions.count, ranking: ranking,
+        var previous=[String:Int]()
+        if let start=subset.first?.id,let stop=subset.last?.stop,
+           let span=calendar.dateComponents([.day],from:start,to:stop).day,span>0,
+           let before=calendar.date(byAdding:.day,value: -span,to:start) {
+            let interval=UsageBar(id:before,stop:start,seconds:0,active:0)
+            let past=ReportRanking.make(identity.groups(clipped(filtered,[interval])),identity:identity)
+            for (i,game) in past.enumerated() {previous[game.id]=i+1}
+        }
+        return UsageReportResult(chart: chart, subset: subset, sessions: sessions.count, ranking: ranking,previous:previous,
                                  breakdown: ReportBreakdown(sessions, calendar: calendar))
     }
 }
@@ -223,14 +231,24 @@ struct UsageReportResult {
     let chart:[UsageBar],subset:[UsageBar]
     let sessions:Int
     let ranking:[ReportRanking]
+    let previous:[String:Int]
     let breakdown: ReportBreakdown
 }
 
 struct ReportBreakdown {
-    let hours, platforms: [PlayBreakdown]
+    let hours, platforms, weekdays: [PlayBreakdown]
     let longest: Int
     init(_ rows: [Session], calendar: Calendar) {
         hours = PlayBreakdown.times(rows, calendar: calendar)
+        let end=rows.map(\.end).max() ?? 0
+        let anchor=Date(timeIntervalSince1970:Double(end-1))
+        let start=rows.map(\.date).min() ?? anchor
+        let count=calendar.dateComponents([.day],from:calendar.startOfDay(for:start),to:anchor).day ?? 0
+        var totals=Array(repeating:0,count:7)
+        for d in daily(rows,count:min(366,max(0,count)+1),ending:anchor,calendar:calendar) {
+            totals[(calendar.component(.weekday,from:d.id)+5)%7]+=d.seconds
+        }
+        weekdays=["周一","周二","周三","周四","周五","周六","周日"].enumerated().map{PlayBreakdown(title:$0.element,value:totals[$0.offset])}
         platforms = PlayBreakdown.sorted(Dictionary(grouping: rows, by: \.platform).mapValues { playedSeconds($0) })
         longest = rows.map { $0.end - $0.start }.max() ?? 0
     }
@@ -336,14 +354,14 @@ struct PlayReport: View {
                     StatGrid(metrics: [("活跃日均", shortTime(total / max(1, active))),
                                        ("场均净时长", shortTime(total / value.sessions)),
                                        ("最长单场", shortTime(value.breakdown.longest))])
-                    PlayBars(values: value.breakdown.hours)
+                    PlayRhythm(data:value.breakdown)
                 }
                 Section("平台时长") { PlayBars(values: value.breakdown.platforms) }
                 Section("类型分布") { GenreBars(ranking: ranking) }
             }
             Section("游戏排行") {
                 if value != nil && ranking.isEmpty { Text("这段时间没有游玩记录").foregroundStyle(.secondary) }
-                ForEach(ranking) { rank in
+                ForEach(Array(ranking.enumerated()),id:\.element.id) { index,rank in
                     let games = rank.rows
                     let title = rank.title
                     NavigationLink {
@@ -358,7 +376,12 @@ struct PlayReport: View {
                             }
                         }.navigationTitle(title).toolbar(.hidden,for:.tabBar)
                     } label: {
-                        RankLabel(rank: rank, peak: ranking.first?.seconds ?? 0)
+                        VStack(alignment:.leading,spacing:5) {
+                            if let value {
+                                RankChange(position:index+1,previous:value.previous[rank.id],hasHistory:!value.previous.isEmpty)
+                            }
+                            RankLabel(rank: rank, peak: ranking.first?.seconds ?? 0)
+                        }
                     }
                 }
             }
@@ -419,6 +442,7 @@ struct AnnualReportResult {
 
 private struct YearCalendar: View {
     let days: [PlayDay]
+    let rows:[Session]
     @Environment(\.playlogAccent) private var accent
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
 
@@ -449,7 +473,14 @@ private struct YearCalendar: View {
         let groups = Dictionary(grouping: days) { Calendar.current.component(.month, from: $0.id) }
         let peak = max(1, days.map(\.seconds).max() ?? 0)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 80, maximum: 140), spacing: 14)], alignment: .leading, spacing: 14) {
-            ForEach(1...12, id: \.self) { month in block(month, groups[month] ?? [], peak: peak) }
+            ForEach(1...12, id: \.self) { month in
+                let dates=groups[month] ?? []
+                NavigationLink {
+                    MonthDrillDown(rows:rows,dates:dates)
+                } label:{
+                    block(month,dates,peak:peak).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("\(month) 月，"+shortTime(dates.reduce(0){$0+$1.seconds}))
+            }
         }
     }
 }
@@ -534,10 +565,10 @@ struct AnnualPlayReport: View {
                 RankLabel(rank: rank, peak: value.ranking.first?.seconds ?? 0)
             }
         }
-        Section("活动日历") { YearCalendar(days: value.days) }
+        Section("活动日历") { YearCalendar(days: value.days,rows:rows) }
         if value.seconds > 0 {
             Section("平台时长") { PlayBars(values: value.breakdown.platforms) }
-            Section("游玩时段") { PlayBars(values: value.breakdown.hours) }
+            Section("游玩习惯") { PlayRhythm(data:value.breakdown) }
             Section("游戏类型") { GenreBars(ranking: value.ranking) }
         }
     }
@@ -604,5 +635,142 @@ struct DayCoverSummary:View {
                 }
             }
         }.padding(.vertical,5)
+    }
+}
+
+private struct MonthDrillDown:View {
+    let rows:[Session],dates:[PlayDay]
+    var body:some View {
+        List {
+            ForEach(dates.filter{$0.seconds>0}) { day in
+                NavigationLink {
+                    DayActivityPage(snapshot:DayActivitySnapshot(rows:rows,day:day.id),day:day.id)
+                } label:{
+                    LabeledContent(day.id.formatted(.dateTime.month().day().weekday()),value:shortTime(day.seconds))
+                }
+            }
+        }.overlay {
+            if !dates.contains(where:{$0.seconds>0}) {ContentUnavailableView("本月暂无场次",systemImage:"calendar")}
+        }.navigationTitle(dates.first?.id.formatted(.dateTime.year().month()) ?? "游玩日历")
+         .navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
+    }
+}
+
+private struct RankChange:View {
+    let position:Int,previous:Int?,hasHistory:Bool
+    var body:some View {
+        HStack(spacing:8) {
+            Text("第 \(position) 名").bold()
+            if let previous {
+                let delta=previous-position
+                Label(delta==0 ? "与上期持平":"较上期 \(abs(delta)) 名",
+                      systemImage:delta==0 ? "equal":(delta>0 ? "arrow.up":"arrow.down"))
+                    .foregroundStyle(delta>0 ? Color.accentColor:Color.secondary)
+                    .accessibilityLabel(delta==0 ? "与上期持平":(delta>0 ? "上升":"下降")+"\(abs(delta)) 名")
+            } else if hasHistory {Text("本期上榜").foregroundStyle(.secondary)}
+        }.font(.caption.monospacedDigit())
+    }
+}
+
+private struct PlayRhythm:View {
+    let data:ReportBreakdown
+    @State private var days=false
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Picker("游玩习惯",selection:$days) {
+                Text("时段").tag(false);Text("星期").tag(true)
+            }.pickerStyle(.segmented)
+            let values=days ? data.weekdays:data.hours
+            if let peak=values.max(by:{$0.value<$1.value}),peak.value>0 {
+                Text("最常游玩  "+peak.title+" · "+shortTime(peak.value)).font(.subheadline.bold())
+            }
+            PlayBars(values:values).id(days)
+        }.gameSelection(days)
+    }
+}
+
+struct CareerEvents {
+    struct Event:Identifiable {
+        let id,title,detail,symbol:String
+        let date:Date
+    }
+    struct Year:Identifiable {
+        let id:Int,events:[Event]
+    }
+    let years:[Year]
+    init(rows:[Session],links:[GameGroup],profiles:[PersonalProfile],calendar:Calendar) {
+        let live=rows.filter{$0.deleted != true}
+        let identity=GameIdentity(live,links:links)
+        var entries=[Event]()
+        let index=Dictionary(live.map{(PersonalIdentity($0),$0)},uniquingKeysWith:{a,_ in a})
+        for (key,plays) in identity.groups(live.filter(\.countsAsPlay)) {
+            guard let first=plays.min(by:{$0.start<$1.start}) else {continue}
+            entries.append(Event(id:"play:"+key,title:identity.title(plays),detail:"首次记录游玩",symbol:"play.fill",date:first.date))
+        }
+        for profile in profiles {
+            guard let row=index[profile.identity] else {continue}
+            for time in profile.completionDates where time>0 {
+                entries.append(Event(id:"done:"+row.id+"-\(time)",title:row.title,detail:"通关",symbol:"flag.checkered",date:Date(timeIntervalSince1970:Double(time))))
+            }
+            for goal in profile.challenges {
+                guard let time=goal.doneAt,time>0 else {continue}
+                entries.append(Event(id:"goal:"+row.id+"-"+goal.id,title:row.title,detail:goal.title,symbol:"trophy.fill",date:Date(timeIntervalSince1970:Double(time))))
+            }
+        }
+        let byYear=Dictionary(grouping:entries){calendar.component(.year,from:$0.date)}
+        years=byYear.keys.sorted(by:>).map{ year in
+            let sorted=(byYear[year] ?? []).sorted{$0.date==$1.date ? $0.id<$1.id:$0.date>$1.date}
+            return Year(id:year,events:sorted)
+        }
+    }
+}
+
+struct CareerTimeline:View {
+    let rows:[Session],scope:ActivityScope
+    @EnvironmentObject private var groups:GameGroupsModel
+    @EnvironmentObject private var journal:PlayerJournalModel
+    private struct Input:Equatable {
+        let rows:[Session],links:[GameGroup],profiles:[PersonalProfile],calendar:Calendar
+    }
+    @State private var data:CareerEvents?
+    var body:some View {
+        let request=Input(rows:rows,links:groups.snapshot.groups,profiles:journal.profiles,calendar:.current)
+        List {
+            Section {
+                NavigationLink {AnnualPlayReport(rows:rows,identityRows:rows,scope:scope)} label:{Label("年度游戏报告",systemImage:"calendar")}
+                NavigationLink {PlayReport(rows:rows,identityRows:rows)} label:{Label("游玩统计",systemImage:"chart.bar.fill")}
+            }
+            if let data {
+                if data.years.isEmpty {Text("暂无有日期的游玩或里程碑").foregroundStyle(.secondary)}
+                ForEach(data.years) { year in
+                    Section(String(year.id)+" 年") {
+                        ForEach(year.events) { item in
+                            NavigationLink {
+                                DayActivityPage(snapshot:DayActivitySnapshot(rows:rows,day:item.date),day:item.date)
+                            } label:{
+                                HStack(spacing:12) {
+                                    Image(systemName:item.symbol).foregroundStyle(Color.accentColor).frame(width:26)
+                                    VStack(alignment:.leading,spacing:4) {
+                                        Text(item.title).font(.headline)
+                                        Text(item.detail).font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(item.date,format:.dateTime.month().day()).font(.caption.monospacedDigit())
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {ProgressView()}
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"生涯时间轴"))
+         .toolbar(.hidden,for:.tabBar)
+         .task(id:request) {
+             data=nil
+             let worker=Task.detached(priority:.userInitiated) {
+                 CareerEvents(rows:request.rows,links:request.links,profiles:request.profiles,calendar:request.calendar)
+             }
+             let result=await worker.value
+             if !Task.isCancelled {data=result}
+         }
     }
 }

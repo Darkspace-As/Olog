@@ -424,7 +424,7 @@ struct AccountAchievementList: View {
 
 struct PlayerStats {
     let minutes:Int?,earned:Int?,perfect:Int,top:[Candidate]
-    let count:Int,timeKnown:Int,achievementsKnown:Int,pairedCoverage:Int
+    let count:Int,timeKnown:Int,achievementsKnown:Int,pairedCoverage:Int,eligibleForPerfect:Int
     init(_ source:[Candidate],site:LibrarySite? = nil) {
         let games=source.filter(AccountLibraryOverview.included)
         let overview=AccountLibraryOverview(games)
@@ -434,6 +434,10 @@ struct PlayerStats {
         earned=overview.knownEarned
         perfect=overview.perfect
         pairedCoverage=overview.pairedCoverage
+        eligibleForPerfect=games.filter{game in
+            guard let earned=game.earned,let total=game.total else {return false}
+            return total>0 && (0...total).contains(earned)
+        }.count
         // Keep known platform metrics consistent with the account overview.
         // Keep unknown statistics unknown. Prefer usable artwork for the five
         // actual previews, even when another game has more recorded minutes.
@@ -462,7 +466,7 @@ struct PlayerBanner:View {
     }
     private func stat(_ value:String,_ caption:String)->some View {
         VStack(alignment:.leading,spacing:4){
-            Text(value).font(.system(.title3,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
+            Text(value).gameNumber(value).font(.system(compact ? .title2:.title3,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(caption).font(.caption2).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -479,10 +483,10 @@ struct PlayerBanner:View {
     }
     private var identity:some View {
         HStack(spacing:9) {
-            AccountBadge(profile:profile,size:compact ? 36:62)
+            AccountBadge(profile:profile,size:compact ? 48:62,preferPlatform:compact)
             VStack(alignment:.leading,spacing:3) {
                 HStack(spacing:6) {
-                    Text(profile.bannerTitle).font(.headline).lineLimit(type.isAccessibilitySize ? nil:1)
+                    Text(compact ? profile.platformName:profile.bannerTitle).font(.headline).lineLimit(type.isAccessibilitySize ? nil:1)
                     if let level=profile.playerCard?.level {
                         Text((profile.site == .psn ? "★ ":"Lv.")+String(level)).font(.caption2.bold()).padding(3)
                             .overlay(RoundedRectangle(cornerRadius:3).stroke(.orange,lineWidth:1))
@@ -519,7 +523,7 @@ struct PlayerBanner:View {
                 if xbox {stat(points.isEmpty ? "—":points.reduce(0,+).formatted(),"成就点数")}
                 else {stat(stats.earned?.formatted() ?? "—","成就数")}
             }
-        }.padding(.vertical,compact ? 1:7)
+        }.padding(.vertical,7)
     }
     @ViewBuilder private var social:some View {
         if profile.site == .psn {
@@ -558,6 +562,17 @@ struct PlayerBanner:View {
         VStack(alignment:.leading,spacing:7) {
             identity
             metrics
+            if stats.eligibleForPerfect>0 {
+                let ratio=Double(stats.perfect)/Double(stats.eligibleForPerfect)
+                VStack(alignment:.leading,spacing:6) {
+                    HStack {
+                        Label("全成就",systemImage:"trophy.fill")
+                        Spacer()
+                        Text("\(stats.perfect) / \(stats.eligibleForPerfect) 款可统计").gameNumber(stats.perfect)
+                    }.font(.caption.bold())
+                    ProgressView(value:ratio).tint(.mint)
+                }.padding(.bottom,5)
+            }
             if !compact,let owner=profile.externalID {
                 let id=owner.hasPrefix("profiles/") ? String(owner.dropFirst(9)):owner
                 HStack {
@@ -575,11 +590,11 @@ struct PlayerBanner:View {
                     if let count=profile.steamCartCount {Label("购物车 "+count.formatted(),systemImage:"cart")}
                 }.font(.caption)
             }
-            if !compact && (profile.site != .nintendo || profile.playerCard != nil) {
+            if profile.site != .nintendo || profile.playerCard != nil {
                 Divider().overlay(.white.opacity(0.12))
                 social
             }
-        }.padding(compact ? 11:14).foregroundStyle(.white)
+        }.padding(14).foregroundStyle(.white)
         .background {
             ZStack {
                 tint
@@ -588,7 +603,7 @@ struct PlayerBanner:View {
                 } else {PlatformMark(site:profile.site,size:120).opacity(0.13).offset(x:86)}
                 LinearGradient(colors:[tint.opacity(0.35),.black.opacity(0.64)],startPoint:.topTrailing,endPoint:.bottomLeading)
             }
-        }.clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
+        }.clipShape(.rect(cornerRadius:compact ? 0:PlayLogUI.cardRadius))
     }
     var body:some View {
         if sharedValue == nil {panel.modifier(LoadAccountValue(profile:profile,value:$estimate))}
@@ -614,10 +629,10 @@ struct AccountDeck:View {
             withAnimation(reduced ? nil:.snappy) {select(name)}
         } label:{
             Group {
-                if let site { PlatformMark(site:site,size:19) }
+                if let site { PlatformMark(site:site,size:22) }
                 else {Text(name.isEmpty ? "其他":name).font(.caption.bold()).lineLimit(1).padding(.horizontal,6)}
             }
-            .frame(minWidth:46,minHeight:44)
+            .frame(minWidth:50,minHeight:46)
             .foregroundStyle(active ? Color.white:Color.white.opacity(0.68))
             .background {
                 if active {
@@ -641,11 +656,12 @@ struct AccountDeck:View {
             }
             if hasPlayers {
                 Button(action:more) {
-                    Image(systemName:"ellipsis").foregroundStyle(.white).frame(minWidth:44,minHeight:44)
-                }.accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
+                    Label("更多",systemImage:"person.2.fill").font(.caption.bold()).foregroundStyle(.white)
+                        .fixedSize().padding(.horizontal,9).frame(minWidth:52,minHeight:46).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
             }
-        }.buttonStyle(.plain).padding(.horizontal,4).padding(.vertical,2)
-            .background(palette.hero[0],in:.rect(cornerRadius:PlayLogUI.controlRadius))
+        }.buttonStyle(.plain).padding(.horizontal,4).padding(.vertical,4)
+            .background(palette.hero[0])
     }
 }
 
@@ -925,9 +941,11 @@ private struct PlayerProductRecord:View {
                         }.modifier(PlayLogCard(inset:PlayLogUI.small))
                     }.buttonStyle(.plain)
                     NavigationLink {
-                        SteamPublicAchievementsPage(appID:id)
+                        SteamPublicAchievementsPage(appID:id,title:game.displayTitle,account:profile.site == .steam ? profile:nil,
+                                                    duration:game.minutes.map{shelfHours($0)},earned:profile.site == .steam ? game.earned:nil,
+                                                    total:profile.site == .steam ? game.total:nil)
                     } label:{
-                        PlayLogDisclosureRow(title:"Steam 公共成就目录",symbol:"trophy")
+                        PlayLogDisclosureRow(title:"全部成就",symbol:"trophy")
                     }.buttonStyle(.plain)
                 } else {
                     Button {picker=true} label:{Label("从 Steam 匹配封面",systemImage:"photo.badge.plus")}.buttonStyle(.bordered)
@@ -1078,10 +1096,10 @@ struct PlayerShortcut:View {
     var body:some View {
         let short=["成就与里程碑":"成就","降价与发行提醒":"提醒","设备与平台统计":"统计"][title] ?? title
         HStack(spacing:5) {
-            Image(systemName:symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true)
+            Image(systemName:symbol).font(.body.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true)
             Text(size.isAccessibilitySize ? title:short)
-                .font(.footnote.weight(.medium)).lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.8)
-        }.frame(minWidth:44,maxWidth:.infinity,minHeight:44)
+                .font(.subheadline.weight(.medium)).lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.8)
+        }.frame(minWidth:44,maxWidth:.infinity,minHeight:52)
          .contentShape(Rectangle())
          .accessibilityElement(children:.combine).accessibilityLabel(title)
     }

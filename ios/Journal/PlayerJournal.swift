@@ -730,6 +730,72 @@ struct PersonalAchievementCenter: View {
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:game.title))
     }
+    private var showcase:some View {
+        ScrollView {
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:138),spacing:12)],spacing:16) {
+                ForEach(cachedAccounts) { profile in
+                    ForEach(profile.library.filter{($0.total ?? 0)>0 && $0.earned==$0.total}) { item in
+                        NavigationLink {
+                            if profile.site == .steam,let id=Candidate.steamProduct(item.appId) {
+                                SteamPublicAchievementsPage(appID:id,title:item.displayTitle,account:profile,
+                                    earned:item.earned,total:item.total)
+                            } else {accountDetail(profile)}
+                        } label:{
+                            VStack(alignment:.leading,spacing:6) {
+                                item.artwork(profile.site,resolution:.thumbnail)
+                                    .aspectRatio(1.78,contentMode:.fit).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+                                Text(item.displayTitle).font(.subheadline.bold()).lineLimit(2)
+                                Label(item.trophyLabel,systemImage:"trophy.fill").foregroundStyle(.orange)
+                                Text(profile.alias).foregroundStyle(.secondary)
+                            }.font(.caption)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                ForEach(games.filter{$0.total>0 && $0.total==$0.unlocked && !pairedGames.contains($0.id)}) { cached in
+                    NavigationLink {gameDetail(cached)} label:{
+                        VStack(alignment:.leading,spacing:6) {
+                            GameCover(title:cached.title,steam:Int(cached.appId),resolution:.thumbnail)
+                                .aspectRatio(1.78,contentMode:.fit).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+                            Text(cached.title).font(.subheadline.bold())
+                            Label("\(cached.total)/\(cached.total)",systemImage:"trophy.fill").foregroundStyle(.orange)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }.padding(PlayLogUI.pageMargin)
+        }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"全成就展示柜"))
+    }
+    private var pairedGames:Set<String> {
+        var ids=Set<String>()
+        for profile in cachedAccounts where profile.site == .steam {
+            guard let uid=profile.externalID?.replacingOccurrences(of:"profiles/",with:"") else {continue}
+            for game in profile.library where (game.total ?? 0)>0 && game.total==game.earned {
+                ids.insert(uid+"/"+game.id)
+            }
+        }
+        return ids
+    }
+    private var trackedGames:[Session] {
+        let keys=Set(model.profiles.filter{$0.challenges.contains(where:{$0.doneAt==nil})}.map(\.identity))
+        var seen=Set<PersonalIdentity>()
+        return rows.filter{$0.deleted != true && keys.contains(PersonalIdentity($0)) && seen.insert(PersonalIdentity($0)).inserted}
+    }
+    private var tracking:some View {
+        List {
+            ForEach(trackedGames) { row in
+                let profile=model.profile(PersonalIdentity(row))
+                NavigationLink {PersonalProfileEditor(row:row,profile:profile)} label:{
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(row.title).font(.headline)
+                        ForEach(profile.challenges.filter{$0.doneAt==nil}) { target in
+                            Label(target.title,systemImage:"flag").font(.subheadline)
+                        }
+                        ProgressView(value:Double(profile.challenges.filter{$0.doneAt != nil}.count),
+                                     total:Double(max(1,profile.challenges.count)))
+                    }
+                }
+            }
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"追踪目标"))
+    }
     private var steamAccounts:[String:[CachedAchievement]] {
         Dictionary(grouping:games,by:\.uid)
     }
@@ -821,6 +887,19 @@ struct PersonalAchievementCenter: View {
                     }
                 }
                 if !visibleError.isEmpty {Text(visibleError).font(.caption).foregroundStyle(.secondary)}
+            }
+            if !trackedGames.isEmpty || cachedAccounts.contains(where:{account in
+                account.library.contains{($0.total ?? 0)>0 && $0.total==$0.earned}
+            }) || games.contains(where:{$0.total>0 && $0.unlocked==$0.total}) {
+                Section {
+                    if cachedAccounts.contains(where:{AccountLibraryOverview($0.library).perfect>0}) ||
+                        games.contains(where:{$0.total>0 && $0.unlocked==$0.total}) {
+                        NavigationLink {showcase} label:{Label("全成就展示柜",systemImage:"trophy.fill")}
+                    }
+                    if !trackedGames.isEmpty {
+                        NavigationLink {tracking} label:{Label("追踪目标",systemImage:"flag")}
+                    }
+                }
             }
             let events=timeline
             Section("个人里程碑") {

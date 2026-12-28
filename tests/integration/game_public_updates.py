@@ -204,6 +204,12 @@ enum SHA256 {static func hash(data:Data)->[UInt8] {fatalError("unexpected new ga
         } catch LedgerError.identity {}
         precondition(calls==(pair[0]=="18" ? 1:2))
     }
+    let cardJSON=#"{"page":1,"pages":1,"total":1,"_embedded":{"user":{"id":"17","avatar":"https://avatar.gog-statics.com/player.jpg","friendsCount":0},"items":[{"game":{"id":45,"title":"sample"},"stats":{"17":{"playtime":1}}}]}}"#
+    let card=try GOGPublic.decode(Data(cardJSON.utf8)).card
+    precondition(card?.avatar != nil && card?.friendCount==0)
+    let otherUser=cardJSON.replacingOccurrences(of:#""id":"17""#,with:#""id":"21""#)
+    let cardMismatch=try GOGPublic.decode(Data(otherUser.utf8))
+    precondition(cardMismatch.card==nil)
     var fetched=0
     let matched=try await GOGPublic.collect(owner:"sample",pinned:"17"){_ in
         fetched+=1

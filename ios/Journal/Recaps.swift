@@ -15,10 +15,18 @@ struct NextPlay: Identifiable {
             let tagged = choices.contains { $0.collections.contains("待玩") }
             let waiting = choices.contains { $0.status == "未玩" }
             let favorite = choices.contains { $0.favorite && !["通关","放弃"].contains($0.status) }
-            guard tagged || waiting || favorite else { return nil }
+            let continuing=choices.contains { $0.status=="在玩" }
+            let close=choices.contains { $0.collections.contains("即将通关") && !["通关","放弃"].contains($0.status) }
+            guard tagged || waiting || favorite || continuing || close else { return nil }
+            let reason:String
+            if tagged {reason="待玩收藏夹"}
+            else if waiting {reason="标记为未玩"}
+            else if close {reason="即将通关"}
+            else if continuing {reason="继续在玩"}
+            else {reason="收藏且未通关"}
             var seen = Set<Version>()
             let options = versions.filter { seen.insert(Version(identity:PersonalIdentity($0),account:$0.account)).inserted }
-            return Self(id:key,title:identity.title(versions),reason:tagged ? "待玩收藏夹" : waiting ? "标记为未玩" : "收藏且未通关",waiting:tagged || waiting,versions:options)
+            return Self(id:key,title:identity.title(versions),reason:reason,waiting:tagged || waiting,versions:options)
         }.sorted {
             if $0.waiting != $1.waiting { return $0.waiting }
             return $0.title == $1.title ? $0.id < $1.id : $0.title < $1.title

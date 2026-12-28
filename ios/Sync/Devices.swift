@@ -177,6 +177,8 @@ struct RecordedPlatformStatistics {
 }
 struct DevicePlatformStatistics: View {
     let context:GameContext
+    let scope:String?
+    let catalogue:CatalogueVersionIndex
     @Environment(\.playlogAccent) private var accent
     private func time(_ seconds:Int)->String {"\(seconds/3600) 小时 \(seconds%3600/60) 分"}
     var body:some View {
@@ -187,6 +189,14 @@ struct DevicePlatformStatistics: View {
                     .modifier(PlayLogModuleRow())
             }
             if stats.libraryCount>0 {
+                if let scope {
+                    Section {
+                        NavigationLink {
+                            GameAssetView(context:context,scope:scope,catalogue:catalogue).id(scope)
+                        } label:{Label("游戏资产与消费",systemImage:"chart.pie.fill")}
+                         .accessibilityIdentifier("profile.assets")
+                    }
+                }
                 Section("各平台入库版本") {
                     let items=stats.platforms.filter{$0.libraryCount>0}
                     Chart(items) { item in
@@ -242,5 +252,211 @@ struct DevicePlatformStatistics: View {
                 }
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"设备与平台统计"))
+    }
+}
+
+
+/// Keep the optional local ledger separate from credentials and transferable profile data.
+private actor PurchaseFiles {
+    static let shared=PurchaseFiles()
+    enum Failure:Error {case damaged,changed}
+    private func file(_ scope:String)->URL {
+        let account=AccountLedger(scope:scope)
+        return account.directory.appendingPathComponent("paid-v1-"+account.file.lastPathComponent)
+    }
+    func load(_ scope:String)throws->GamePurchases {
+        let url=file(scope)
+        let raw:Data
+        do {raw=try Data(contentsOf:url)}
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile {return GamePurchases()}
+        let ledger=try JSONDecoder().decode(GamePurchases.self,from:raw)
+        guard ledger.valid else {throw Failure.damaged}
+        return ledger
+    }
+    func save(_ scope:String,original:GamePurchases,id:String,amount:Int?)throws->GamePurchases {
+        var next=try load(scope)
+        guard next==original else {throw Failure.changed}
+        next.amounts[id]=amount
+        guard next.valid else {throw Failure.damaged}
+        let url=file(scope)
+        try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try JSONEncoder().encode(next).write(to:url,options:[.atomic,.completeFileProtection])
+        return next
+    }
+}
+
+private struct GameAssetView:View {
+    let context:GameContext,scope:String,catalogue:CatalogueVersionIndex
+    @EnvironmentObject private var groups:GameGroupsModel
+    @EnvironmentObject private var journal:PlayerJournalModel
+    @State private var ledger:GamePurchases?
+    @State private var result:GameAssets?
+    @State private var selectedCount:Int?
+    @State private var failed=false
+    @State private var reload=0
+    private struct Input:Equatable {
+        let rows:[Session],links:[GameGroup],profiles:[PersonalProfile],catalogue:CatalogueVersionIndex
+        let purchases:GamePurchases?
+    }
+    private func shelf(_ title:String,_ icon:String,_ games:[HomeGame],unit:String="款")->some View {
+        NavigationLink {
+            HomeGameList(title:title,games:games,context:context)
+        } label:{
+            LabeledContent {Text("\(games.count) "+unit).monospacedDigit()} label:{Label(title,systemImage:icon)}
+        }.disabled(games.isEmpty)
+    }
+    private func overview(_ stats:GameAssets)->some View {
+        VStack(alignment:.leading,spacing:14) {
+            StatGrid(metrics:[("游戏",String(stats.games)),("入库版本",String(stats.copies.count)),("已玩",String(stats.played.count))])
+            let parts=[
+                PlayBreakdown(title:"已玩",value:stats.played.count),
+                PlayBreakdown(title:"零时长",value:stats.waiting.count),
+                PlayBreakdown(title:"待核实",value:stats.unknown.count)
+            ]
+            Chart(parts.filter{$0.value>0}) { item in
+                SectorMark(angle:.value("游戏数",item.value),innerRadius:.ratio(0.72),angularInset:1.5)
+                    .cornerRadius(4).foregroundStyle(by:.value("进度",item.title))
+            }.chartForegroundStyleScale(["已玩":Color.accentColor,"零时长":Color.orange,"待核实":Color.secondary])
+             .chartLegend(position:.bottom,alignment:.center)
+             .chartAngleSelection(value:$selectedCount)
+             .frame(height:184)
+            if let i=PlayBreakdown.selectedIndex(selectedCount,in:parts) {
+                let lists=[stats.played,stats.waiting,stats.unknown]
+                let part=parts[i]
+                NavigationLink {
+                    HomeGameList(title:part.title,games:lists[i],context:context)
+                } label:{
+                    Text(part.title+" · \(part.value) 款").font(.subheadline.bold()).foregroundStyle(Color.accentColor)
+                }.buttonStyle(.borderless)
+            }
+        }.padding(.vertical,6)
+    }
+    @ViewBuilder private func expense(_ stats:GameAssets)->some View {
+        if let ledger {
+            if stats.paidCount>0 {
+                LabeledContent("已记录实付 · \(stats.paidCount) 份",value:currency(stats.paidCents))
+                if let hourly=stats.hourlyCNY {
+                    LabeledContent("每小时成本 · \(stats.timedCount) 份有平台时长",value:hourly.formatted(.currency(code:"CNY")))
+                }
+                ForEach(stats.spending) {part in
+                    VStack(spacing:6) {
+                        LabeledContent(part.title,value:currency(part.value)).font(.subheadline)
+                        ProgressView(value:Double(part.value),total:Double(max(1,stats.paidCents)))
+                    }
+                }
+            }
+            NavigationLink {
+                PurchaseEditor(rows:stats.copies,scope:scope,original:ledger) {updated in
+                    self.ledger=updated
+                }
+            } label:{Label(stats.paidCount>0 ? "管理实付记录":"记录实付金额",systemImage:"receipt")}
+        } else if failed {
+            Button("消费记录读取失败，重试"){reload+=1}
+        } else {ProgressView()}
+    }
+    var body:some View {
+        let input=Input(rows:context.rows,links:groups.snapshot.groups,profiles:journal.profiles,catalogue:catalogue,purchases:ledger)
+        List {
+            if let result {
+                Section {overview(result)}
+                Section("智能收藏夹") {
+                    shelf("已游玩","play.circle",result.played)
+                    shelf("零时长待玩","tray",result.waiting)
+                    shelf("浅尝不足一小时","clock",result.shortPlays)
+                    shelf("进行中","flag",result.unfinished)
+                    shelf("我的收藏","heart",result.favorites)
+                    shelf("同款多版本","square.stack",result.duplicates,unit:"份")
+                    shelf("时长或进度待核实","questionmark.circle",result.unknown)
+                }
+                Section {expense(result)} header:{Text("消费分析")} footer:{Text("实付金额仅保存在本机，不计入账号估值。")}
+            } else {ProgressView()}
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"游戏资产"))
+         .toolbar(.hidden,for:.tabBar)
+         .task(id:reload) {
+             do {ledger=try await PurchaseFiles.shared.load(scope);failed=false}
+             catch {failed=true}
+         }
+         .task(id:input) {
+             let worker=Task.detached(priority:.userInitiated) {
+                 GameAssets(rows:input.rows,links:input.links,profiles:input.profiles,catalogue:input.catalogue,
+                            purchases:input.purchases ?? GamePurchases())
+             }
+             let next=await worker.value
+             if !Task.isCancelled {result=next}
+         }
+    }
+}
+
+private func currency(_ cents:Int)->String {(Double(cents)/100).formatted(.currency(code:"CNY"))}
+
+private struct PurchaseEditor:View {
+    let rows:[Session],scope:String,original:GamePurchases
+    let update:(GamePurchases)->Void
+    @State private var ledger:GamePurchases?
+    @State private var query=""
+    @State private var recorded=false
+    @State private var editing:Session?
+    @State private var amount=""
+    @State private var saving=false
+    @State private var confirmDelete=false
+    @State private var failed=false
+    private var data:GamePurchases {ledger ?? original}
+    private func save(_ row:Session,_ value:Int?) {
+        guard !saving else {return}
+        saving=true
+        Task {
+            defer {saving=false}
+            do {
+                let next=try await PurchaseFiles.shared.save(scope,original:data,id:row.id,amount:value)
+                ledger=next;update(next);editing=nil
+            } catch {failed=true}
+        }
+    }
+    var body:some View {
+        let items=rows.filter{(!recorded || data.amounts[$0.id] != nil) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query))}
+        List {
+            Toggle("仅看已记录",isOn:$recorded)
+            ForEach(items) { row in
+                Button {
+                    amount=data.amounts[row.id].map{String(format:"%.2f",Double($0)/100)} ?? ""
+                    editing=row
+                } label:{
+                    HStack {
+                        VStack(alignment:.leading,spacing:5) {
+                            Text(row.title).font(.headline)
+                            Text([row.platform,row.account ?? ""].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(data.amounts[row.id].map(currency) ?? "未记录").foregroundStyle(Color.accentColor)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }.searchable(text:$query,prompt:"搜索游戏")
+         .modifier(PlayLogPageChrome(title:"实付记录")).toolbar(.hidden,for:.tabBar)
+         .sheet(item:$editing) { row in
+             NavigationStack {
+                 Form {
+                     Section(row.title) {
+                         TextField("人民币金额",text:$amount).keyboardType(.decimalPad)
+                         if !amount.isEmpty && GamePurchases.cents(amount)==nil {
+                             Text("请输入 0 至 999999.99 元，最多两位小数").font(.caption).foregroundStyle(.secondary)
+                         }
+                     }
+                     if data.amounts[row.id] != nil {
+                         Button("移除这笔记录",role:.destructive){confirmDelete=true}
+                     }
+                 }.navigationTitle("实付金额").navigationBarTitleDisplayMode(.inline)
+                  .toolbar {
+                      ToolbarItem(placement:.cancellationAction){Button("取消"){editing=nil}}
+                      ToolbarItem(placement:.confirmationAction){
+                          Button("保存"){if let value=GamePurchases.cents(amount){save(row,value)}}
+                              .disabled(GamePurchases.cents(amount)==nil)
+                      }
+                  }.disabled(saving)
+                  .confirmationDialog("移除这笔记录？",isPresented:$confirmDelete,titleVisibility:.visible){
+                      Button("移除",role:.destructive){save(row,nil)}
+                  }.alert("保存失败，请返回游戏资产重新读取",isPresented:$failed){Button("好",role:.cancel){}}
+             }.interactiveDismissDisabled(saving)
+         }
     }
 }

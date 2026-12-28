@@ -34,11 +34,12 @@ struct HomeDashboard: View {
         Group {
             if let result, source == target {
                 let modules=TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:result.libraryPlaytime != nil,
-                                             hasPlays:result.total>0).visible
-                ForEach(HomeBlock.arrange(modules)) { group in
-                    block(group, result)
+                                             hasPlays:result.total>0,
+                                             achievements:!saved.isEmpty || TodayLayout.suggestAchievements(scope:scope,rows:target.rows,profiles:target.profiles))
+                ForEach(HomeBlock.arrange(modules.visible)) { group in
+                    block(group, result).environment(\.gameWidgetSize,modules.size(group.first))
                 }
-            } else { ProgressView("正在整理游玩记录") }
+            } else { GameLoadingSurface(title:"正在整理游玩记录") }
         }
         .task(id: target) {
             guard source != target else { return }
@@ -270,8 +271,14 @@ private struct LifetimeSummary: View {
         }
     }
     private var barColor:Color {layout.neutralHero ? palette.accent : .mint}
-    private var chart:some View {
-        Chart {
+    @Environment(\.gameWidgetSize) private var density
+    @State private var selectedPart:String?
+    private var chartHeight:CGFloat {
+        let normal:CGFloat=mode == .horizontal ? 154:116
+        return density=="大号" ? normal+56:(density=="紧凑" && !type.isAccessibilitySize ? normal-26:normal)
+    }
+    @ViewBuilder private var chart:some View {
+        let bars=Chart {
             ForEach(Array(values.enumerated()),id:\.offset) { index,part in
                 switch mode {
                 case .number,.vertical,.ring,.pie:
@@ -284,7 +291,15 @@ private struct LifetimeSummary: View {
                         .accessibilityLabel(Text(part.title)).accessibilityValue(Text(shortTime(part.value)))
                 }
             }
-        }.frame(height:mode == .horizontal ? 154:116).id(mode)
+        }.frame(height:chartHeight).id(mode)
+        if mode == .horizontal {
+            bars.chartYSelection(value:$selectedPart)
+        } else {
+            bars.chartXSelection(value:$selectedPart)
+        }
+        if let selectedPart,let element=values.enumerated().first(where:{label($0.element,$0.offset)==selectedPart}) {
+            LabeledContent(element.element.title,value:shortTime(element.element.value)).font(.subheadline.bold())
+        }
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -302,7 +317,7 @@ private struct LifetimeSummary: View {
             }
             let summaryLayout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout())
             summaryLayout {
-                Text(shortTime(seconds)).font(.system(.title,design:.rounded,weight:.bold))
+                Text(shortTime(seconds)).gameNumber(seconds).font(.system(.title,design:.rounded,weight:.bold))
                     .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
                 if type < .xxLarge {Spacer(minLength:0)}
                 sourceMenu
@@ -327,6 +342,9 @@ private struct LifetimeSummary: View {
          .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
          .foregroundStyle(layout.heroInk)
          .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
+         .onChange(of:platform){_,_ in selectedPart=nil}
+         .onChange(of:mode){_,_ in selectedPart=nil}
+         .gameSelection(mode)
          .animation(reduced ? nil:.easeInOut(duration:0.28),value:mode)
     }
 }
@@ -338,6 +356,7 @@ struct GenreBars: View {
         let values = PlayBreakdown.genres(ranking, metadata: model.metadata, catalogue: model.catalogueGenres)
         if values.isEmpty { Text("暂无已获取的类型资料").font(.subheadline).foregroundStyle(.secondary) }
         else {
+            if values.count>=3 {GenreRadar(values:Array(values.prefix(6)),ranking:ranking)}
             PlayBars(values: values, time: false)
             Text("按有类型资料的游戏统计，一款游戏可属于多个类型。").font(.caption).foregroundStyle(.secondary)
         }
@@ -351,6 +370,8 @@ struct AchievementSummary {
     let games: [CachedAchievement]
     let totals: AchievementTotals
     let highlights: [String]
+    struct Unlock {let game:CachedAchievement; let entry:CachedAchievement.Entry}
+    let latest:[Unlock]
 
     init(rows: [Session], profiles: [PersonalProfile], snapshots: [CachedAchievement],
          year: Int?, calendar: Calendar = .current) {
@@ -365,10 +386,11 @@ struct AchievementSummary {
             .sorted { $0.end > $1.end }
         challenges = profiles.filter { available.contains($0.identity) }.flatMap(\.challenges).compactMap(\.doneAt).filter(matches).count
         let dated = snapshots.flatMap { game in
-            game.recent.filter { matches($0.time) }.map { ($0.time, game.title + " · " + $0.name) }
-        }.sorted { $0.0 > $1.0 }
+            game.recent.filter { matches($0.time) }.map { Unlock(game:game,entry:$0) }
+        }.sorted { $0.entry.time > $1.entry.time }
         unlocks = dated.count
-        highlights = dated.prefix(3).map { $0.1 }
+        latest=Array(dated.prefix(10))
+        highlights = dated.prefix(3).map { $0.game.title + " · " + $0.entry.name }
         games = snapshots.filter { game in
             game.total > 0 && (year == nil || game.recent.contains { matches($0.time) })
         }.sorted { $0.unlocked > $1.unlocked }
@@ -377,6 +399,8 @@ struct AchievementSummary {
 }
 
 struct AchievementPanel: View {
+    @Environment(\.gameWidgetSize) private var density
+    @Environment(\.dynamicTypeSize) private var type
     let rows: [Session]
     let scope: ActivityScope
     let year: Int?
@@ -392,19 +416,41 @@ struct AchievementPanel: View {
             Label(year == nil ? "游玩成就" : "年度成就", systemImage: "trophy.fill").font(.headline)
             StatGrid(metrics: [("手记", "\(value.notes.count) 条"), ("完成挑战", "\(value.challenges) 项"),
                                ("已知解锁", scope.base == nil || failed || loaded != scope ? "—" : "\(value.unlocks) 个")])
-            if !value.games.isEmpty {
+            if year == nil && !value.latest.isEmpty {
+                Text("最近解锁").font(.subheadline.bold())
+                ScrollView(.horizontal,showsIndicators:false) {
+                    LazyHStack(spacing:16) {
+                        ForEach(Array(value.latest.enumerated()),id:\.offset) { _, hit in
+                            HStack(spacing:9) {
+                                let url=Int(hit.game.appId).flatMap{StoreSearch.achievementIcon(hit.entry.icon,appID:$0)}
+                                PublicArtwork(url:url,resolution:.thumbnail) {
+                                    Image(systemName:"trophy.fill").foregroundStyle(.orange)
+                                }.frame(width:48,height:48).clipShape(.rect(cornerRadius:10))
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(hit.entry.name).font(.subheadline.bold())
+                                    Text(hit.game.title).font(.caption).foregroundStyle(.secondary)
+                                    Text(Date(timeIntervalSince1970:Double(hit.entry.time)),format:.dateTime.month().day().hour().minute())
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }.lineLimit(1)
+                            }.frame(maxWidth:type.isAccessibilitySize ? 305:224,alignment:.leading)
+                                .accessibilityElement(children:.combine)
+                        }
+                    }
+                }
+            }
+            if !value.games.isEmpty && density != "紧凑" {
                 Divider()
                 Text(year == nil ? "Steam · 当前进度" : "当年有解锁记录的游戏 · 当前进度").font(.subheadline.bold())
                 StatGrid(metrics: [("已解锁", "\(value.totals.unlocked)"), ("成就总数", "\(value.totals.total)"), ("全成就", "\(value.totals.perfect) 份")])
-                ForEach(value.games.prefix(4)) { item in
+                ForEach(value.games.prefix(density=="大号" ? 8:4)) { item in
                     LabeledContent(item.title, value: "\(item.unlocked) / \(item.total)").font(.caption)
                     ProgressView(value: Double(item.unlocked), total: Double(item.total))
                 }
             }
-            ForEach(Array(value.highlights.enumerated()), id: \.offset) { _, line in
+            ForEach(Array((year == nil ? []:value.highlights).enumerated()), id: \.offset) { _, line in
                 Label(line, systemImage: "checkmark.seal.fill").font(.subheadline)
             }
-            ForEach(value.notes.prefix(3)) { note in
+            ForEach(value.notes.prefix(density=="紧凑" ? 1:(density=="大号" ? 6:3))) { note in
                 Label(note.title + " · " + (note.achievement ?? ""), systemImage: "pencil").font(.subheadline)
             }
             if failed { Button("成就读取失败 · 重试") { retry += 1 }.buttonStyle(.borderless) }
@@ -424,5 +470,67 @@ struct AchievementPanel: View {
             snapshots = next
             loaded = scope
         } catch { if !Task.isCancelled { failed = true } }
+    }
+}
+
+private struct GenreRadar:View {
+    let values:[PlayBreakdown],ranking:[ReportRanking]
+    @EnvironmentObject private var model:PlayerJournalModel
+    @Environment(\.playlogAccent) private var accent
+    @State private var selected:String?
+    private func point(_ index:Int,_ scale:CGFloat,_ size:CGSize)->CGPoint {
+        let angle=Double(index)*2*Double.pi/Double(values.count)-Double.pi/2
+        let radius=max(0,min(size.width,size.height)/2-24)*scale
+        return CGPoint(x:size.width/2+radius*CGFloat(cos(angle)),y:size.height/2+radius*CGFloat(sin(angle)))
+    }
+    private func polygon(_ size:CGSize,_ scale:(Int)->CGFloat)->Path {
+        var outline=Path()
+        for index in values.indices {
+            let vertex=point(index,scale(index),size)
+            if index==0 {outline.move(to:vertex)} else {outline.addLine(to:vertex)}
+        }
+        outline.closeSubpath()
+        return outline
+    }
+    private func matches(_ name:String)->[ReportRanking] {
+        ranking.filter{ rank in
+            rank.rows.contains {row in
+                let key=PersonalIdentity(row)
+                return (model.metadata[key]?.genres ?? model.catalogueGenres[key] ?? []).contains(name)
+            }
+        }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            GeometryReader { region in
+                let size=region.size
+                let maxCount=CGFloat(max(1,values.first?.value ?? 0))
+                ZStack {
+                    ForEach(1...4,id:\.self) {level in
+                        polygon(size){_ in CGFloat(level)/4}.stroke(Color.secondary.opacity(0.22),lineWidth:1)
+                    }
+                    let area=polygon(size){CGFloat(values[$0].value)/maxCount}
+                    area.fill(accent.opacity(0.19))
+                    area.stroke(accent,style:StrokeStyle(lineWidth:2,lineJoin:.round))
+                    ForEach(values.indices,id:\.self) {i in
+                        let item=values[i]
+                        Button {selected=selected==item.title ? nil:item.title} label:{
+                            Text(item.title).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                                .frame(width:76,height:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(selected==item.title ? accent:Color.primary)
+                         .position(point(i,1.18,size))
+                         .accessibilityLabel(item.title+"，\(item.value) 款")
+                    }
+                }
+            }.frame(height:224).padding(.horizontal,16)
+            if let selected,values.contains(where:{$0.title==selected}) {
+                VStack(alignment:.leading,spacing:6) {
+                    Text(selected+" · 相关游戏").font(.subheadline.bold())
+                    ForEach(matches(selected)) {rank in
+                        LabeledContent(rank.title,value:shortTime(rank.seconds)).font(.caption)
+                    }
+                }
+            }
+        }.gameSelection(selected)
     }
 }

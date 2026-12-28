@@ -1,5 +1,9 @@
 # OneLog 文档中心
 
+**OneLog 0.4 · Build 18**　[方案 F 游戏模块与待验证项](product/PLAYLOG-PLAN-F.md) · 预览构建，游戏来源 Games fa87588。
+
+**游戏模块 · Build 17 反馈修正**　[Steam 短读、成就墙、个人页与设置](product/PLAYLOG-BUILD18.md) · 源码及本地验证
+
 **游戏库与个人页调整**　[五处修改及本地检查](product/PLAYLOG-PROFILE-REFINEMENT.md) · 本轮未运行模拟器
 
 **四栏导航**　[上轮模拟器实测与录屏](product/PLAYLOG-FOUR-TABS.md) · [固定运行截图](product/BASELINES.md) · [设计变更](architecture/UI_SPEC.md)

@@ -2,6 +2,37 @@ import XCTest
 @testable import PlayLog
 
 final class TodayTests:XCTestCase {
+    func testPlanFLayoutUpgradeDoesNotChangeHiddenModules() throws {
+        let before=TodayLayout.standard(dashboard:true)
+        let raw=try JSONEncoder().encode(before)
+        XCTAssertFalse(String(decoding:raw,as:UTF8.self).contains("sizes"))
+        var after=TodayLayout.home(raw,dashboard:false,platformTime:true,hasPlays:false,achievements:false)
+        XCTAssertEqual(after,before)
+        after.resize(.recent,"紧凑")
+        after.resize(.metrics,"大号")
+        after.show(.picks,false)
+        let restored=TodayLayout.read(try JSONEncoder().encode(after),dashboard:true)
+        XCTAssertEqual(restored,after)
+        XCTAssertEqual(restored.size(.week),"标准")
+        XCTAssertFalse(restored.visible.contains(.picks))
+    }
+
+    func testPlanFSpendingSeparatesFreeUnknownAndPaid() throws {
+        let row=Session(id:"one",title:"Test",platform:"Steam",device:"fixture",start:0,end:0,rev:1,account:"A",kind:"library",appId:"71",minutes:120)
+        var unknown=row
+        unknown.appId="72";unknown.id="two";unknown.minutes=nil
+        var free=row
+        free.appId="73";free.id="three";free.minutes=0
+        let price=try XCTUnwrap(GamePurchases.cents("12.50"))
+        let summary=GameAssets(rows:[row,unknown,free],links:[],profiles:[],catalogue:CatalogueVersionIndex([]),
+                               purchases:GamePurchases(amounts:["one":price,"three":0]))
+        XCTAssertEqual(summary.hourlyCNY,6.25)
+        XCTAssertEqual(summary.paidCount,2)
+        XCTAssertEqual(summary.unknown.map(\.id),["two"])
+        XCTAssertEqual(summary.waiting.map(\.id),["three"])
+        XCTAssertNil(GamePurchases.cents("-2.5"))
+    }
+
     func testBuild16MidnightAndDaylightSaving() throws {
         var cal=Calendar(identifier:.gregorian)
         cal.timeZone=try XCTUnwrap(TimeZone(identifier:"America/Los_Angeles"))
@@ -117,12 +148,12 @@ final class TodayTests:XCTestCase {
         XCTAssertEqual(PlayLogPalette.allCases.count, 8)
         XCTAssertEqual(PlayLogLayout.allCases.count, 6)
         for layout in PlayLogLayout.allCases {
-            XCTAssertTrue((16...20).contains(layout.radius), "Card radius must stay rounded in every preset")
-            XCTAssertTrue([12, 16, 24].contains(layout.gap))
+            XCTAssertTrue((20...24).contains(layout.radius), "Card radius must stay rounded in every preset")
+            XCTAssertTrue([10, 13, 18].contains(layout.gap))
             XCTAssertEqual(PlayLogUI.moduleHorizontalInset(layout),
                            layout == .focus || layout == .stream ? 16 : 0)
         }
-        XCTAssertEqual(PlayLogUI.coverRadius, 10)
+        XCTAssertEqual(PlayLogUI.coverRadius, 12)
         XCTAssertGreaterThanOrEqual(PlayLogUI.touchTarget, 44)
         XCTAssertEqual(PlayLogUI.metricWidth(total: 300, count: 3, spacing: 8), 284.0 / 3, accuracy: 0.001)
         XCTAssertEqual(PlayLogUI.metricWidth(total: 300, count: 1, spacing: 8), 300)
