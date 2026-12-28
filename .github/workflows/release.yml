@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 19 device and iPhone checks
+name: OneLog 0.4 build 19 device and iPhone checks (Intel fallback)
 on:
   push:
     branches: ['fix/ios-onelog-preview']
