@@ -282,7 +282,8 @@ jobs:
           retention-days: 7
 
   device:
-    runs-on: ${{ contains(github.event.head_commit.message, '[device only]') && 'macos-15' || 'macos-26' }}
+    # A device-only build can cross-compile for the same arm64 target on an Intel host.
+    runs-on: ${{ contains(github.event.head_commit.message, '[intel host]') && 'macos-15-intel' || contains(github.event.head_commit.message, '[device only]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
