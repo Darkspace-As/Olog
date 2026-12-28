@@ -63,7 +63,7 @@ struct RecorderStatusPanel: View {
                             Text(item.game.duration).font(.caption.monospacedDigit()).foregroundStyle(.green)
                         }
                     }
-                    if !lives.isEmpty { Text("显示最近一次采集的时长，结束后才加入足迹。").font(.caption2).foregroundStyle(.secondary) }
+                    if !lives.isEmpty { Text("显示最近一次采集的时长，结束后才加入踪迹。").font(.caption2).foregroundStyle(.secondary) }
                     PlayLogRootLink {
                         RecorderDeviceStatus(snapshot:snapshot,received:received,failed:failed)
                     } label: { Label("设备状态",systemImage:"desktopcomputer").font(.subheadline) }

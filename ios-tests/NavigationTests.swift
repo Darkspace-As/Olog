@@ -54,6 +54,7 @@ final class NavigationTests: XCTestCase {
 
     @MainActor func testTabSymbolsAndPreferences() {
         XCTAssertEqual(NavigationGlyph.ordered(""),[.today,.discover,.library,.profile])
+        XCTAssertEqual(NavigationGlyph.standard.map(\.title),["首页","发现","踪迹","我的"])
         let tabs = NavigationGlyph.ordered("profile,footprint,library,discover,today")
         XCTAssertEqual(tabs,[.profile,.library,.discover,.today])
         XCTAssertEqual(Set(tabs.map(\.symbol)).count,4)

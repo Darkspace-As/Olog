@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+**我的与踪迹**　[入口变更和本地验证](product/PLAYLOG-PROFILE-HISTORY.md) · 暂未在 iOS 设备上验收
+
 **Build 15 使用反馈**　[Steam 读取、图表、发现与版本管理](product/PLAYLOG-BUILD15-FEEDBACK.md) · 源码和本地检查
 
 **游戏库与个人页调整**　[五处修改及本地检查](product/PLAYLOG-PROFILE-REFINEMENT.md) · 本轮未运行模拟器

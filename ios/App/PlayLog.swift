@@ -571,21 +571,12 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             .id(ActivityScope(base:connected ? URL(string:host) : nil,key:key,archive:archiveChanged ? nil : archiveId))
     }
 
-    private var libraryTab: some View {
-        PlayLogRootStack { path in
-            GameShelf(entries:rows.filter { $0.deleted != true },base:connected ? URL(string:host) : nil,key:key,record:{ createEntry($0) },open:{ edit($0) },history:{ footprintContent },openAccount:{ id in
-                guard path.wrappedValue.isEmpty else {return}
-                path.wrappedValue.append(PlayLogRootRoute {accountPage(id)})
-            })
-        }
-    }
-
-    private var footprintContent: some View {
+    private var historyTab: some View {
+        PlayLogRootStack { _ in
             let day=DayActivitySnapshot(rows:rows,day:selected)
-            return List {
+            List {
                 Section {
                     ActivityCalendar(rows:visible,selected:$selected)
-                        .id("library.history.top")
                 }.listSectionSpacing(14)
                 Section {
                     PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{
@@ -610,16 +601,20 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                         if day.achievementNotes.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部成就记录")}}
                     }
                 }
-            }.modifier(PlayLogListChrome())
+            }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:NavigationGlyph.library.title,root:true))
              .toolbar {
                  ToolbarItem(placement:.topBarTrailing) {
                      Button {selected=Date.now} label:{Label("回到今天",systemImage:"calendar.badge.clock")}
                          .disabled(Calendar.current.isDateInToday(selected))
                  }
              }
+        }
     }
 
     @State private var players: [BrowserProfile] = []
+    @AppStorage("playlog.deck.preferences") private var playerPreferences=Data()
+    @State private var playerCatalogue = CatalogueVersionIndex([])
+    @State private var playerRequest = UUID()
     @State private var playerScope: String?
     @State private var playerReadError = false
     @State private var playerReload = 0
@@ -632,7 +627,12 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     }
 
     private func loadPlayers(_ target:String?) async {
-        guard let target else { players=[]; playerScope=nil; return }
+        let request = UUID()
+        playerRequest = request
+        guard let target else {
+            players=[]; playerCatalogue=CatalogueVersionIndex([]); playerScope=nil; playerReadError=false
+            return
+        }
         let ledger = AccountLedger(scope:target)
         do {
             // Reading and validating large libraries should not block the tab.
@@ -643,19 +643,22 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     return nil
                 }
             }.value
-            guard !Task.isCancelled, target == toolScope else { return }
+            guard !Task.isCancelled, target == toolScope, playerRequest == request else { return }
             let book = try snapshot ?? ledger.load()
+            let index = await Task.detached(priority:.userInitiated) { CatalogueVersionIndex(book.accounts) }.value
+            guard !Task.isCancelled, target == toolScope, playerRequest == request else { return }
             players = book.accounts
+            playerCatalogue = index
             playerReadError = false
         } catch {
-            guard !Task.isCancelled, target == toolScope else { return }
+            guard !Task.isCancelled, target == toolScope, playerRequest == request else { return }
             playerReadError = true
-            if playerScope != target { players = [] }
+            if playerScope != target { players = []; playerCatalogue=CatalogueVersionIndex([]) }
         }
         playerScope = target
     }
 
-    private func playerHeader(path: Binding<NavigationPath>) -> some View {
+    private var playerHeader: some View {
         Group {
             if let target=toolScope {
                 if playerScope != target {
@@ -667,17 +670,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                         PlayLogRootLink {accountPage()} label:{Label("导入来源",systemImage:"tray.and.arrow.down")}
                             .accessibilityIdentifier("profile.accounts")
                     }.modifier(PlayLogCard())
-                } else if !players.isEmpty {
-                    AccountDeck(profiles:players,context:GameContext(rows:rows.filter{$0.deleted != true},base:connected ? URL(string:host):nil,key:key,archive:archiveId),more:{
-                        guard path.wrappedValue.isEmpty else {return}
-                        path.wrappedValue.append(PlayLogRootRoute {accountPage()})
-                    }) { player in
-                        guard path.wrappedValue.isEmpty else {return}
-                        let id=player.id
-                        openedPlayerCard=true
-                        path.wrappedValue.append(PlayLogRootRoute {accountPage(id)})
-                    }
-                } else {
+                } else if players.isEmpty {
                     PlayLogRootLink {accountPage()} label:{NewPlayerHero()}
                         .buttonStyle(.plain).accessibilityIdentifier("profile.accounts")
                 }
@@ -715,13 +708,29 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
 
     private var profileTab: some View {
         PlayLogRootStack { path in
-            ScrollView {
-                VStack(alignment:.leading,spacing:14) {
-                    if players.isEmpty {playerHeader(path:path)}
-                    profileActions
-                    if !players.isEmpty {playerHeader(path:path)}
-                }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom,24)
-            }.scrollDismissesKeyboard(.interactively).modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
+            let current = playerScope == toolScope && toolScope != nil
+            let prefs=PlayerPreferences.decode(playerPreferences)
+            let hidden=current ? players.filter{prefs.hidden.contains($0.id)}:[]
+            GameShelf(entries:ShelfSelection.visibleRows(rows,hiding:hidden),allEntries:rows,
+                      base:connected ? URL(string:host):nil,key:key,record:{ createEntry($0) },open:{ edit($0) },
+                      players:current ? prefs.ordered(players):[],
+                      hasPlayers:current && !players.isEmpty && !playerReadError,
+                      catalogue:current ? playerCatalogue:CatalogueVersionIndex([]),
+                      header:{
+                          VStack(alignment:.leading,spacing:14) {
+                              playerHeader
+                              profileActions
+                          }.padding(.horizontal,PlayLogUI.pageMargin)
+                      },openAccount:{ id in
+                          guard path.wrappedValue.isEmpty else {return}
+                          openedPlayerCard=true
+                          path.wrappedValue.append(PlayLogRootRoute {accountPage(id)})
+                      },reloadAccounts:{
+                          if connected {await refresh()} else if !busy {loadLocal()}
+                          await loadPlayers(toolScope)
+                      })
+             .id(toolScope)
+             .modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
              .toolbar {
                  ToolbarItem(placement:.topBarTrailing) {
                      PlayLogRootLink {PlayLogSettingsHelp {syncSettings}} label:{Label("设置",systemImage:"gearshape")}
@@ -729,7 +738,6 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                  }
              }
              .task(id:[toolScope ?? "",String(playerReload)]) {await loadPlayers(toolScope)}
-             .refreshable {await loadPlayers(toolScope)}
              .onChange(of:path.wrappedValue.count) { old,new in
                  if old > 0 && new == 0 {
                      playerReload += 1
@@ -845,7 +853,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         switch tab {
         case .today: todayTab
         case .discover: discoverTab
-        case .library: libraryTab
+        case .library: historyTab
         case .profile: profileTab
         }
     }

@@ -9,7 +9,15 @@ from tests.integration.game_recovery import ROOT, declaration
 
 
 def main():
+    activity = declaration("Library/Library.swift", "enum SteamActivityService ")
     parts = model_sources() + [
+        declaration("Accounts/PlayerShelf.swift", "struct AccountLibraryOverview "),
+        *(declaration("Library/Library.swift", name) for name in (
+            "private func hours(", "struct SteamGameActivity:", "struct SteamAccountActivity:",
+            "struct SteamObservation ", "enum ShelfReading ", "struct ShelfSelection:",
+            "struct ShelfGame:", "struct ShelfQuery:", "struct ShelfResult ",
+        )),
+        "enum SteamActivityService {\n" + activity[activity.index("    static func index("):],
         *(declaration("Library/GameGroups.swift", name) for name in (
             "struct GroupMember:", "struct GameGroup:", "struct GroupSnapshot:",
         )),
@@ -18,6 +26,8 @@ def main():
         declaration("App/PlayLog.swift", "func playedSeconds("),
         declaration("Journal/PlayerJournal.swift", "struct GameMetadata:"),
         declaration("Journal/Insights.swift", "struct ReportRanking:"),
+        declaration("Journal/TodayModules.swift", "struct DayActivitySnapshot "),
+        (ROOT / "PlayDays.swift").read_text(encoding="utf-8"),
         declaration("Journal/HomeSnapshot.swift", "struct PlayBreakdown:"),
         declaration("Journal/HomeSnapshot.swift", "struct LibraryPlaytime "),
         "enum PublicArtworkSession { static func allows(_ url: URL) -> Bool { fatalError() } }",
@@ -61,6 +71,57 @@ precondition(suggestions([steam,deleted,session]).suggestions.isEmpty)
 let many=(1...10000).map{copy("Steam",String($0),"Game \($0)")}
 precondition(suggestions(many).suggestions.isEmpty)
 print("PASS: cross-store matches, ambiguity, DLC, ownership, confirmed grouping and 10k singletons")
+
+var steamAccount=BrowserProfile(site:.steam,alias:"A",id:UUID())
+try steamAccount.receive([Candidate(title:steam.title,appId:"71",cover:"",minutes:120,earned:8,total:8)])
+let same=BrowserProfile(site:.steam,alias:"waiting",id:UUID())
+let accounts=[account,steamAccount,same]
+let selected=ShelfSelection(steamAccount)
+precondition(selected.player(in:accounts)?.id==steamAccount.id)
+precondition(ShelfSelection.all.player(in:accounts)==nil)
+precondition(ShelfSelection(platform:"全部",account:"A") == .all)
+var profile=PersonalProfile(identity:PersonalIdentity(steam))
+profile.rating=9;profile.collections=["Finished"]
+let shelfRows=[steam,epic,gog,other,deleted,session]
+let visible=ShelfSelection.visibleRows(shelfRows,hiding:[steamAccount])
+precondition(visible==[epic,gog,other,session])
+precondition(ShelfSelection.visibleRows(shelfRows,hiding:[]).count==5)
+func shelf(_ selection:ShelfSelection,_ segment:String="拥有游戏",_ query:String="",_ collection:String="")->ShelfResult {
+    ShelfQuery(entries:shelfRows,groups:merged,profiles:[profile],observations:[],
+               platform:selection.platform,account:selection.account,order:"总时长",search:query,
+               progressFilter:"",collectionFilter:collection,day:.now,
+               catalogue:CatalogueVersionIndex(accounts),segment:segment).result()
+}
+precondition(shelf(.all).games.count==2 && shelf(.all).platformMinutes==120)
+precondition(shelf(.all).seconds==80 && shelf(.all).count==1)
+precondition(shelf(.all).perfect==1 && shelf(.all).earned==8)
+precondition(shelf(selected).games.count==1 && shelf(selected).games.first?.rating==9)
+precondition(shelf(selected,"我的评分").games.count==1 && shelf(selected,"完美通关").games.count==1)
+precondition(shelf(ShelfSelection(account),"我的评分").games.isEmpty)
+precondition(shelf(ShelfSelection(same)).games.isEmpty)
+precondition(shelf(ShelfSelection(account),"拥有游戏","A1").games.count==1)
+precondition(shelf(.all,"拥有游戏","","Finished").games.count==1)
+precondition(shelf(.all).accountChoices==[["Epic","A"],["GOG","A"],["Steam","A"]])
+print("PASS: unified profile shelf, scoped aliases, pending imports, merged totals, ratings, perfect and collection filters")
+
+var cal=Calendar(identifier:.gregorian)
+cal.timeZone=TimeZone(secondsFromGMT:0)!
+let day=Date(timeIntervalSince1970:2*86400)
+let midnight=Int(day.timeIntervalSince1970)
+var night=session
+night.start=midnight-1800;night.end=midnight+1200;night.achievement="Completed"
+var incoming=steam
+incoming.rev=0
+var plan=AccountImport()
+plan.changes=[incoming]
+let saved=plan.rowsForSave(now:day)
+let history=[night,deleted,gog]+saved
+let snapshot=DayActivitySnapshot(rows:history,day:day,calendar:cal)
+precondition(snapshot.plays==[night] && snapshot.imports==saved && snapshot.achievementNotes==[night])
+let previous=DayActivitySnapshot(rows:history,day:day.addingTimeInterval(-86400),calendar:cal)
+precondition(previous.plays==[night] && previous.imports.isEmpty && previous.achievementNotes.isEmpty)
+precondition(daily(history,count:2,ending:day,calendar:cal).map(\.seconds)==[1800,1200])
+print("PASS: history dates, midnight clipping, saved imports, achievement notes and unknown dates")
 
 let summary=LibraryPlaytime(rows,identity:GameIdentity(rows,links:merged))
 precondition(summary.seconds==7200 && summary.played==1 && summary.parts.count==1)

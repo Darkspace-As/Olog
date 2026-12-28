@@ -17,7 +17,7 @@ enum TodayModule: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .week: return ("游玩概况", "chart.bar.fill", .data)
         case .resume: return ("从游戏库开始", "rectangle.stack.fill", .tools)
-        case .metrics: return ("游玩足迹", "gamecontroller.fill", .data)
+        case .metrics: return ("总游玩时间", "gamecontroller.fill", .data)
         case .tools: return ("已固定的小程序", "square.grid.2x2", .tools)
         case .reports: return ("年度游戏报告", "calendar.badge.clock", .review)
         case .statistics: return ("游玩统计", "chart.xyaxis.line", .data)

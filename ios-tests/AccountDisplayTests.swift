@@ -52,20 +52,32 @@ final class AccountDisplayTests: XCTestCase {
         XCTAssertTrue(saved.primary(a,among:all))
     }
 
-    func testDashboardRatingsAndEarnedFilter() {
+    func testDashboardRatingsAndEarnedFilter() throws {
         let game=Candidate(title:"one",appId:"3",cover:"",minutes:0,earned:4,total:4)
         let other=Candidate(title:"two",appId:"4",cover:"",minutes:30,earned:0,total:0)
-        let row=Session(id:"one",title:"one",platform:"Steam",device:"",start:0,end:0,rev:0,appId:"3")
-        var profile=PersonalProfile(identity:PersonalIdentity(row))
+        var steam=BrowserProfile(site:.steam,alias:"shared",id:UUID())
+        try steam.receive([game,other])
+        let epic=BrowserProfile(site:.epic,alias:"shared",id:UUID())
+        let rows=[game,other].map { item in
+            Session(id:item.id,title:item.title,platform:"Steam",device:"",start:0,end:0,rev:0,
+                    account:"shared",kind:"library",appId:item.id,minutes:item.minutes)
+        }
+        var second=rows[0];second.id="epic";second.platform="Epic"
+        var profile=PersonalProfile(identity:PersonalIdentity(rows[0]))
         profile.rating=9
-        func results(_ site:LibrarySite,_ section:String)->[String] {
-            ProfileGames.Input(site:site,games:[other,game],profiles:[profile],segment:section,
-                               search:"",order:"总时长",pinned:[]).pick().0.map(\.id)
+        func results(_ site:LibrarySite,_ section:String,alias:String="shared")->[String] {
+            ShelfQuery(entries:rows+[second],groups:[],profiles:[profile],observations:[],
+                       platform:site.rawValue,account:alias,order:"总时长",search:"",progressFilter:"",
+                       collectionFilter:"",day:.now,catalogue:CatalogueVersionIndex([steam,epic]),
+                       segment:section).result().games.compactMap{$0.versions.first?.appId}
         }
         XCTAssertEqual(results(.steam,"完美通关"),["3"])
         XCTAssertEqual(results(.steam,"拥有游戏"),["4","3"])
         XCTAssertEqual(results(.steam,"我的评分"),["3"])
         XCTAssertEqual(results(.epic,"我的评分"),[])
+        XCTAssertEqual(results(.steam,"拥有游戏",alias:"waiting"),[])
+        XCTAssertEqual(ShelfSelection(steam).player(in:[epic,steam])?.id,steam.id)
+        XCTAssertNil(ShelfSelection.all.player(in:[steam]))
     }
 
     func testFriendCodeRequiresAnIndividualProfile() {

@@ -62,9 +62,12 @@ struct LibraryPlaytime {
             if minutes > (best[key]?.minutes ?? 0) { best[key] = row }
         }
         played = best.count
-        let values = best.map { key, row in
-            (key: key, name: identity.title([row]), time: (row.minutes ?? 0) * 60)
-        }.sorted { a,b in a.time == b.time ? a.key < b.key : a.time > b.time }
+        var values: [(key:String, name:String, time:Int)] = []
+        values.reserveCapacity(best.count)
+        for (key,row) in best {
+            values.append((key,identity.title([row]),(row.minutes ?? 0)*60))
+        }
+        values.sort { a,b in a.time == b.time ? a.key < b.key : a.time > b.time }
         seconds = values.reduce(0) { $0 + $1.time }
         var slices = values.prefix(5).map { PlayBreakdown(title:$0.name, value:$0.time) }
         if values.count > 5 {

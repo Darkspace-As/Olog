@@ -596,80 +596,55 @@ struct PlayerBanner:View {
     }
 }
 
+/// The profile and its library share this single platform selector. Local
+/// records remain reachable even when they have no linked platform account.
 struct AccountDeck:View {
-    let profiles:[BrowserProfile]
-    let context:GameContext
-    @AppStorage("playlog.deck.preferences") private var preferences=Data()
-    @Namespace private var rail
+    let sites:[String]
+    let platform:String
+    let hasPlayers:Bool
+    let select:(String)->Void
     let more:()->Void
-    let open:(BrowserProfile)->Void
-    @State private var selected:LibrarySite?
-    @State private var aggregate=false
+    @Namespace private var rail
     @Environment(\.accessibilityReduceMotion) private var reduced
-    var body:some View {
-        let all=PlayerPreferences.decode(preferences).ordered(profiles)
-        let visible=LibrarySite.deckLeaders(all)
-        let current=visible.first(where:{$0.site==selected}) ?? visible.first
-        VStack(alignment:.leading,spacing:PlayLogUI.small) {
-            HStack(spacing:PlayLogUI.tight) {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:PlayLogUI.tight) {
-                            if !visible.isEmpty {
-                                Button {
-                                    withAnimation(reduced ? nil:.snappy) {aggregate=true}
-                                } label:{
-                                    Text("全部").font(.caption.bold()).frame(width:46,height:42)
-                                        .foregroundStyle(aggregate ? Color.white:Color.white.opacity(0.68))
-                                        .background {
-                                            if aggregate {
-                                                RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius)
-                                                    .fill(.white.opacity(0.18)).matchedGeometryEffect(id:"platform",in:rail)
-                                            }
-                                        }.contentShape(Rectangle())
-                                }.accessibilityIdentifier("profile.all").accessibilityAddTraits(aggregate ? .isSelected:[])
-                            }
-                            ForEach(visible) { p in
-                                let active=(!aggregate && p.id==current?.id)
-                                Button {withAnimation(reduced ? nil:.easeInOut(duration:0.22)){selected=p.site;aggregate=false}} label:{
-                                    PlatformMark(site:p.site,size:19)
-                                        .frame(width:45,height:42)
-                                        .foregroundStyle(active ? Color.white:Color.white.opacity(0.51))
-                                        .background {
-                                            if active {
-                                                RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius).fill(p.site.ink)
-                                                    .matchedGeometryEffect(id:"platform",in:rail)
-                                            }
-                                        }.contentShape(Rectangle())
-                                }.id(p.site).accessibilityLabel(p.alias).accessibilityValue(p.bannerTitle).accessibilityAddTraits(active ? .isSelected:[])
-                            }
-                        }.scrollTargetLayout()
-                    }.contentMargins(.horizontal,PlayLogUI.tight,for:.scrollContent).scrollTargetBehavior(.viewAligned)
-                     .onChange(of:selected) {_,value in if let value {proxy.scrollTo(value,anchor:.center)}}
+    private func item(_ name:String)->some View {
+        let active=platform==name
+        let site=LibrarySite(rawValue:name)
+        return Button {
+            withAnimation(reduced ? nil:.snappy) {select(name)}
+        } label:{
+            Group {
+                if let site { PlatformMark(site:site,size:19) }
+                else {Text(name.isEmpty ? "其他":name).font(.caption.bold()).lineLimit(1).padding(.horizontal,6)}
+            }
+            .frame(minWidth:46,minHeight:44)
+            .foregroundStyle(active ? Color.white:Color.white.opacity(0.68))
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius)
+                        .fill(site?.ink ?? .white.opacity(0.18)).matchedGeometryEffect(id:"platform",in:rail)
                 }
+            }.contentShape(Rectangle())
+        }.id(name).accessibilityLabel(name.isEmpty ? "其他":name)
+            .accessibilityIdentifier(name=="全部" ? "profile.all":"library.platform."+name)
+            .accessibilityAddTraits(active ? .isSelected:[])
+    }
+    var body:some View {
+        HStack(spacing:PlayLogUI.tight) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:PlayLogUI.tight) { ForEach(sites,id:\.self) {item($0)} }.scrollTargetLayout()
+                }.contentMargins(.horizontal,PlayLogUI.tight,for:.scrollContent).scrollTargetBehavior(.viewAligned)
+                 .onChange(of:platform,initial:true) {_,value in
+                     withAnimation(reduced ? nil:.snappy) {proxy.scrollTo(value,anchor:.center)}
+                 }
+            }
+            if hasPlayers {
                 Button(action:more) {
-                    Image(systemName:"ellipsis").foregroundStyle(.white).frame(minWidth:44,minHeight:42)
-                }.buttonStyle(.plain)
-                    .accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
+                    Image(systemName:"ellipsis").foregroundStyle(.white).frame(minWidth:44,minHeight:44)
+                }.accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
             }
-            .padding(.horizontal,4).padding(.vertical,2).background(Color(red:0.065,green:0.10,blue:0.17),in:.rect(cornerRadius:PlayLogUI.controlRadius))
-            if visible.isEmpty {Button("管理隐藏的账号",action:more).frame(maxWidth:.infinity,minHeight:44)}
-            if aggregate && !all.isEmpty {
-                CombinedPlayerShelf(accounts:all,context:context)
-            } else if let current {
-                Button { open(current) } label: {
-                    PlayerBanner(current,compact:true).frame(maxWidth:.infinity).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("player."+current.site.rawValue)
-                 .id("banner-"+current.id.uuidString).transition(reduced ? .identity : .opacity)
-                .simultaneousGesture(DragGesture(minimumDistance:36).onEnded { value in
-                    guard abs(value.translation.width)>abs(value.translation.height),
-                          let index=visible.firstIndex(where:{$0.id==current.id}) else {return}
-                    let next=index+(value.translation.width<0 ? 1 : -1)
-                    if visible.indices.contains(next) { withAnimation(reduced ? nil : .snappy) { selected=visible[next].site } }
-                })
-                ProfileGames(player:current,context:context).id(current.id)
-            }
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).padding(.horizontal,4).padding(.vertical,2)
+            .background(Color(red:0.065,green:0.10,blue:0.17),in:.rect(cornerRadius:PlayLogUI.controlRadius))
     }
 }
 
@@ -1165,122 +1140,5 @@ struct BattleCardSettings:View {
         }.searchable(text:$query,prompt:"搜索账号中的游戏")
             .toolbar{ToolbarItem(placement:.topBarTrailing){EditButton()}}
             .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"战绩卡管理"))
-    }
-}
-
-struct CombinedPlayerShelf:View {
-    let accounts:[BrowserProfile]
-    let context:GameContext
-    @EnvironmentObject private var personal:PlayerJournalModel
-    @AppStorage("playlog.epic.showUncovered") private var includeMissing=true
-    @State private var category="拥有游戏"
-    @State private var term=""
-    @State private var sort="总时长"
-    @State private var output=ResultList()
-    struct Entry:Identifiable {
-        let player:UUID
-        let site:LibrarySite
-        let alias:String
-        let game:Candidate
-        let rating:Int?
-        var id:String {player.uuidString+":"+game.id}
-    }
-    struct ResultList {
-        var rows=[Entry]()
-        var count=0,perfect=0,longest=0
-        var minutes:Int?
-        var earned:Int?
-    }
-    struct Request:Equatable {
-        let sources:[ProfileGames.Input]
-        let ids:[UUID]
-        let aliases:[String]
-        let order:String
-        let showMissing:Bool
-        func make()->ResultList {
-            var out=ResultList()
-            for (i,source) in sources.enumerated() {
-                let all=source.games.filter(AccountLibraryOverview.included)
-                out.count+=all.count
-                for game in all {
-                    if let m=game.minutes {out.minutes=(out.minutes ?? 0)+m;out.longest=max(m,out.longest)}
-                    if let e=game.earned {out.earned=(out.earned ?? 0)+e}
-                    if AccountLibraryOverview.AchievementFilter.perfect.accepts(game) {out.perfect+=1}
-                }
-                let (games,_,_,scores)=source.pick()
-                for game in games where showMissing || source.site != .epic || game.hasEpicCover {
-                    out.rows.append(Entry(player:ids[i],site:source.site,alias:aliases[i],game:game,rating:scores[game.id]))
-                }
-            }
-            func metric(_ g:Candidate)->Int? {ShelfReading.value(order,minutes:g.minutes,recent:g.fortnight,game:g)}
-            out.rows.sort {a,b in
-                if let first=ShelfReading.before(metric(a.game),metric(b.game),order) {return first}
-                if a.game.displayTitle != b.game.displayTitle {return a.game.displayTitle.localizedStandardCompare(b.game.displayTitle) == .orderedAscending}
-                return a.id<b.id
-            }
-            return out
-        }
-    }
-    private func stat(_ value:String,_ label:String)->some View {
-        VStack(alignment:.leading,spacing:5) {
-            Text(value).font(.title3.bold().monospacedDigit()).minimumScaleFactor(0.6).lineLimit(1)
-            Text(label).font(.caption).foregroundStyle(.white.opacity(0.76))
-        }.frame(maxWidth:.infinity,alignment:.leading)
-    }
-    private func item(_ entry:Entry)->some View {
-        let game=entry.game
-        let row=Session(id:entry.id,title:game.title,platform:entry.site.rawValue,device:"",start:0,end:0,rev:0,
-                        account:entry.alias,cover:game.cover,kind:"library",appId:game.id,minutes:game.minutes)
-        return PlayLogRootLink {HomeGameDetail(row:row,context:context)} label:{
-            VStack(spacing:4) {
-                AccountGameTile(game:game,site:entry.site,grid:false,maxMinutes:output.longest)
-                HStack {
-                    PlatformMark(site:entry.site,size:13)
-                    Text(entry.alias).lineLimit(1)
-                    Spacer()
-                    if let score=entry.rating {Label("\(score) / 10",systemImage:"star.fill")}
-                }.font(.caption2).foregroundStyle(.secondary)
-                Divider()
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-    var body:some View {
-        let request=Request(sources:accounts.map {p in
-            ProfileGames.Input(site:p.site,games:p.library,profiles:personal.profiles,segment:category,search:term,order:sort,pinned:[])
-        },ids:accounts.map(\.id),aliases:accounts.map(\.alias),order:sort,showMissing:includeMissing)
-        LazyVStack(alignment:.leading,spacing:7) {
-            VStack(alignment:.leading,spacing:16) {
-                HStack {
-                    Text("全部平台").font(.headline)
-                    Spacer()
-                    ForEach(Array(accounts.prefix(6))) {player in AccountBadge(profile:player,size:24)}
-                }
-                HStack(spacing:5) {
-                    stat(shelfHours(output.minutes),"游戏时长")
-                    stat(output.count.formatted(),"拥有游戏")
-                    stat(output.earned?.formatted() ?? "—","已获成就")
-                    stat(output.perfect.formatted(),"完美通关")
-                }
-            }.foregroundStyle(.white).padding(14)
-                .background(LinearGradient(colors:[Color(red:0.06,green:0.11,blue:0.21),Color(red:0.07,green:0.32,blue:0.38)],startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:PlayLogUI.cardRadius))
-                .accessibilityIdentifier("profile.summary")
-            ShelfCategories(selection:$category,site:nil)
-            if category=="心愿单" {
-                TextField("搜索心愿单",text:$term).textFieldStyle(.roundedBorder)
-                ShelfWishes(base:context.base,key:context.key,entries:context.rows,query:term)
-            } else {
-                ShelfMetricControls(search:$term,order:$sort,site:nil,identifier:"profile.all.search")
-                if output.rows.isEmpty {
-                    Text("暂无匹配游戏").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth:.infinity,minHeight:70)
-                }
-                ForEach(output.rows) {entry in item(entry)}
-            }
-        }.task(id:request) {
-            if !term.isEmpty {try? await Task.sleep(for:.milliseconds(150))}
-            guard !Task.isCancelled else {return}
-            let work=Task.detached(priority:.userInitiated){request.make()}
-            let next=await work.value
-            if !Task.isCancelled {output=next}
-        }
     }
 }
