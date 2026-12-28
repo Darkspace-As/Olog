@@ -522,9 +522,9 @@ final class NavigationUITests: XCTestCase {
         evidence(app,"account-detail")
         app.swipeUp()
         evidence(app,"account-bars")
-        tap(app,"游戏价格")
+        tap(app,"distribution.1")
         evidence(app,"account-values")
-        tap(app,"游戏时长")
+        tap(app,"distribution.0")
         tap(app,"account.achievements.all")
         expectPage(app,"游戏成就进度")
         back(app)
@@ -546,7 +546,9 @@ final class NavigationUITests: XCTestCase {
         for id in ["profile.achievements","profile.wishlist","profile.devices","profile.tools"] {
             let card=app.buttons[id]
             XCTAssertTrue(card.isHittable)
-            XCTAssertGreaterThanOrEqual(card.frame.height,94)
+            // Build 14 groups all four shortcuts in a compact, tappable strip.
+            XCTAssertGreaterThanOrEqual(card.frame.height,60)
+            XCTAssertGreaterThanOrEqual(card.frame.width,44)
         }
         tap(app,"profile.achievements")
         expectPage(app,"成就与里程碑")

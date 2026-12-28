@@ -124,7 +124,7 @@ struct ShelfMetricControls:View {
                 Button {search=""} label:{Image(systemName:"xmark.circle.fill")}.accessibilityLabel("清空搜索")
             }
         }.font(.caption).padding(.horizontal,7).frame(minHeight:30)
-            .background(.quaternary,in:.rect(cornerRadius:5)).frame(minHeight:44).onTapGesture{focused=true}
+            .background(Color.secondary.opacity(0.11),in:.rect(cornerRadius:4)).frame(minHeight:44).onTapGesture{focused=true}
     }
     private var sorts:some View {
         ForEach(shelfColumns(site),id:\.self) { label in
@@ -372,6 +372,17 @@ struct ShelfQuery:Equatable {
 }
 
 struct ShelfResult {
+    static func preview(_ items:[ShelfGame])->[ShelfGame] {
+        var seen=Set<String>()
+        var games=[ShelfGame]()
+        // A lazy Collection can evaluate the predicate repeatedly while walking
+        // its indices. Keep deduplication out of that predicate.
+        for game in items {
+            if seen.insert(game.title).inserted {games.append(game)}
+            if games.count==3 {break}
+        }
+        return games
+    }
     let source:ShelfQuery
     let aliases:[String]
     let accountChoices:[[String]]
@@ -398,8 +409,7 @@ private struct ShelfFeature:View {
     @Environment(\.playlogPalette) private var palette
 
     private var sample:some View {
-        var seen=Set<String>()
-        let games=Array((result?.games ?? []).lazy.filter{seen.insert($0.title).inserted}.prefix(3))
+        let games=ShelfResult.preview(result?.games ?? [])
         return ZStack {
             ForEach(Array(games.enumerated()),id:\.element.id) { index,game in
                 let offset=Double(index)-Double(games.count-1)/2
@@ -477,15 +487,14 @@ struct GameShelf<History: View>: View {
     @State private var initializedScope: ActivityScope?
     private func selectPlatform(_ name:String,alias:String="") {
         chosePlatform=true
-        withAnimation(reduceMotion ? nil:.snappy) {
-            platform=name
-            account=alias
-            order="总时长"
-        }
+        platform=name
+        account=alias
+        order="总时长"
     }
     @State private var order = "总时长"
     @State private var segment="拥有游戏"
     @State private var linkedPlayers=[BrowserProfile]()
+    @AppStorage("playlog.deck.preferences") private var preferences=Data()
     let openAccount:(UUID)->Void
     @State private var observations = [SteamAccountActivity]()
     @State private var observationScope: ActivityScope?
@@ -518,9 +527,10 @@ struct GameShelf<History: View>: View {
                 initializedScope=target
                 if !chosePlatform,search.isEmpty,platform=="全部",account.isEmpty,segment=="拥有游戏" {
                     let sources=Set(entries.filter{$0.deleted != true}.map(\.platform))
-                    let available=linkedPlayers.filter{sources.contains($0.site.rawValue)}
-                    if let initial=available.first(where:{$0.site == .steam}) ?? available.first {
+                    let available=PlayerPreferences.decode(preferences).ordered(linkedPlayers).filter{sources.contains($0.site.rawValue)}
+                    if let initial=available.first {
                         platform=initial.site.rawValue
+                        if entries.contains(where:{$0.platform==platform && $0.account==initial.alias && $0.deleted != true}) {account=initial.alias}
                     }
                 }
             }
@@ -637,16 +647,21 @@ struct GameShelf<History: View>: View {
             }.buttonStyle(.plain)
     }
     private var platformStrip:some View {
-        let list=catalogueScope==scope ? linkedPlayers.map{$0.site.rawValue}:[]
+        let list=catalogueScope==scope ? LibrarySite.deckLeaders(PlayerPreferences.decode(preferences).ordered(linkedPlayers)).map{$0.site.rawValue}:[]
         let platforms=Set(entries.filter{$0.deleted != true}.map(\.platform)+list+(platform=="全部" ? []:[platform]))
-        let sites=LibrarySite.allCases.map(\.rawValue).filter{platforms.contains($0)}
+        let sites=list+LibrarySite.allCases.map(\.rawValue).filter{platforms.contains($0) && !list.contains($0)}
         let extras=platforms.subtracting(sites).subtracting(["全部"]).sorted()
         return ScrollViewReader { scroll in
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:6) {
                     ForEach(["全部"]+sites+extras,id:\.self) { name in
                         let active=platform==name
-                        Button {selectPlatform(name)} label:{
+                        Button {
+                            let primary=PlayerPreferences.decode(preferences).ordered(linkedPlayers).first{$0.site.rawValue==name}
+                            let nameInLedger=primary?.alias ?? ""
+                            let found=entries.contains{$0.platform==name && $0.account==nameInLedger && $0.deleted != true}
+                            selectPlatform(name,alias:found ? nameInLedger:"")
+                        } label:{
                             HStack(spacing:5) {
                                 if let site=LibrarySite(rawValue:name) {PlatformMark(site:site,size:14)}
                                 else if name=="全部" {Image(systemName:"square.grid.2x2.fill")}
@@ -660,7 +675,7 @@ struct GameShelf<History: View>: View {
                             .accessibilityAddTraits(active ? .isSelected:[]).id(name)
                     }
                 }.padding(.horizontal,PlayLogUI.pageMargin)
-            }.onChange(of:platform,initial:true) { _,name in
+            }.animation(reduceMotion ? nil:.snappy,value:platform).onChange(of:platform,initial:true) { _,name in
                 withAnimation(reduceMotion ? nil:.snappy) {scroll.scrollTo(name,anchor:.center)}
             }
         }
@@ -685,25 +700,23 @@ struct GameShelf<History: View>: View {
                 }.accessibilityIdentifier("library.filters")
     }
 
-    private var actions:some View {
-        HStack(spacing:6) {
+    @ViewBuilder private var actions:some View {
                 Menu {
                     Picker("排序",selection:$order) {
+                        if !["最近活动","平台时长","平台近两周","记录时长","记录近两周","名称"].contains(order) {Text(order).tag(order)}
                         ForEach(["最近活动","平台时长","平台近两周","记录时长","记录近两周","名称"],id:\.self) { Text($0).tag($0) }
                     }
-                } label: { Label("更多排序",systemImage:"arrow.up.arrow.down").labelStyle(.iconOnly).frame(width:44,height:44).accessibilityValue(order) }
+                } label: { Label("更多排序",systemImage:"arrow.up.arrow.down") }
                 Menu {
                     presentationAction("automatic","自动","rectangle.grid.2x2")
                     presentationAction("list","列表","list.bullet")
                     presentationAction("grid","封面墙","square.grid.2x2")
                     presentationAction("tree","平台树","list.bullet.indent")
                 } label: {
-                    Image(systemName:effectivePresentation=="tree" ? "list.bullet.indent" : grid ? "square.grid.2x2":"list.bullet")
-                        .frame(width:34,height:32).background(.quaternary,in:RoundedRectangle(cornerRadius:6)).frame(width:44,height:44)
+                    Label("游戏库布局",systemImage:"rectangle.grid.2x2")
                 }.accessibilityLabel("游戏库布局").accessibilityValue(presentationTitle)
                  .accessibilityIdentifier("library.presentation")
 
-        }.foregroundStyle(Color.primary)
     }
 
     private var activeAccount:BrowserProfile? {
@@ -725,10 +738,8 @@ struct GameShelf<History: View>: View {
     }
     private var controls:some View {
         VStack(alignment:.leading,spacing:5) {
-            if segment != "心愿单" {ViewThatFits(in:.horizontal) {
-                HStack {accountMenu;Spacer(minLength:5);actions.fixedSize()}
-                ScrollView(.horizontal,showsIndicators:false) {actions}
-            }
+            if segment != "心愿单" {
+            if (snapshot?.aliases.count ?? 0)>1 || (!account.isEmpty && snapshot?.aliases.first != account) {accountMenu}
             if !progressFilter.isEmpty || !collectionFilter.isEmpty {
                 Button {progressFilter="";collectionFilter=""} label:{
                     HStack {
@@ -739,11 +750,7 @@ struct GameShelf<History: View>: View {
                 }.accessibilityHint("清除筛选")
             }
             }
-            Picker("游戏分类",selection:$segment) {
-                ForEach(["心愿单","拥有游戏","完美通关","我的评分"],id:\.self) { label in
-                    Text(label).tag(label)
-                }
-            }.pickerStyle(.segmented)
+            ShelfCategories(selection:$segment,site:LibrarySite(rawValue:platform))
             if segment=="心愿单" {
                 TextField("搜索心愿单",text:$search).textFieldStyle(.roundedBorder).submitLabel(.search)
             } else {
@@ -780,13 +787,13 @@ struct GameShelf<History: View>: View {
         let columns = GameShelfDensity.columns(grid:grid,portrait:layout != .cinema,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
         ScrollView {
             VStack(spacing:6) {
-                if segment != "心愿单" {platformStrip}
-                if segment=="心愿单" {EmptyView()} else if let player=activeAccount {
+                platformStrip
+                if let player=activeAccount {
                     Button {openAccount(player.id)} label:{PlayerBanner(player,compact:true)}
                         .buttonStyle(.plain).padding(.horizontal,PlayLogUI.pageMargin).id(player.id)
                         .accessibilityIdentifier("library.banner."+player.site.rawValue)
                 } else {
-                    ShelfFeature(result:snapshot?.source.entries==entries ? snapshot:nil)
+                    ShelfFeature(result:ready)
                 }
                 controls
             }.id("library.data.top")
@@ -876,6 +883,7 @@ struct GameShelf<History: View>: View {
                  PlayLogRootLink { VersionGroupsView(entries:entries) } label: { Label("版本管理",systemImage:"square.stack") }
                      .accessibilityIdentifier("library.versions")
                  libraryFilter
+                 actions
              }
          }
     }
@@ -1157,5 +1165,200 @@ private struct GamePlatformVersions:View {
                 }
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"平台与账号版本"))
+    }
+}
+
+// Shared geometry for the library and the account's personal shelf.
+struct ShelfCategories: View {
+    @Binding var selection:String
+    let site:LibrarySite?
+    @Namespace private var indicator
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var type
+    static let labels=["心愿单","拥有游戏","完美通关","我的评分"]
+    var body:some View {
+        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:2)) : AnyLayout(HStackLayout(spacing:1))
+        layout {
+            ForEach(Self.labels,id:\.self) { title in
+                let chosen=selection==title
+                Button {
+                    withAnimation(reduced ? nil:.snappy(duration:0.28)) {selection=title}
+                } label:{
+                    HStack(spacing:3) {
+                        if title=="拥有游戏",let site {PlatformMark(site:site,size:13)}
+                        Text(title).font(.subheadline.weight(chosen ? .bold:.regular))
+                            .lineLimit(1).minimumScaleFactor(0.76)
+                    }
+                    .foregroundStyle(chosen ? Color.primary:Color.secondary)
+                    .frame(maxWidth:.infinity,minHeight:41)
+                    .background {
+                        if chosen {
+                            RoundedRectangle(cornerRadius:4).fill(Color(uiColor:.secondarySystemGroupedBackground))
+                                .shadow(color:.black.opacity(0.08),radius:2,y:1)
+                                .matchedGeometryEffect(id:"category",in:indicator)
+                        }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(title)
+                    .accessibilityAddTraits(chosen ? .isSelected:[])
+            }
+        }.padding(3).background(Color.secondary.opacity(0.095),in:.rect(cornerRadius:6))
+    }
+}
+
+struct DashboardSwitch:View {
+    @Binding var second:Bool
+    let labels:[String]
+    var icons:[String]=[]
+    let name:String
+    @Namespace private var slide
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var type
+    var body:some View {
+        HStack(spacing:0) {
+            ForEach(0..<2,id:\.self) { i in
+                let selected=second == (i==1)
+                Button {
+                    withAnimation(reduced ? nil:.spring(duration:0.32,bounce:0.16)) {second = i==1}
+                } label:{
+                    Group {
+                        if icons.indices.contains(i) { Image(systemName:icons[i]).font(.subheadline.weight(.semibold)) }
+                        else {Text(labels[i]).font(.caption.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.74)}
+                    }
+                    .opacity(selected ? 1:0.62)
+                    .frame(maxWidth:.infinity,minHeight:32)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius:4).fill(.primary.opacity(0.17))
+                                .matchedGeometryEffect(id:"thumb",in:slide)
+                        }
+                    }
+                    .frame(minHeight:42).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(labels[i])
+                    .accessibilityIdentifier(name+"."+String(i))
+                    .accessibilityAddTraits(selected ? .isSelected:[])
+            }
+        }.padding(.horizontal,4).background(.primary.opacity(0.07),in:.rect(cornerRadius:6))
+    }
+}
+
+struct ProfileGames:View {
+    let player:BrowserProfile
+    let context:GameContext
+    @EnvironmentObject private var personal:PlayerJournalModel
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var segment="拥有游戏"
+    @State private var search=""
+    @State private var order="总时长"
+    @AppStorage("playlog.cards.large") private var large=false
+    @AppStorage("playlog.cards.pins.v1") private var pins=Data()
+    @State private var results:[Candidate]=[]
+    @State private var featured:[Candidate]=[]
+    @State private var longest=0
+    @State private var ratings:[String:Int]=[:]
+    @State private var ready=false
+
+    struct Input:Equatable {
+        let site:LibrarySite
+        let games:[Candidate]
+        let profiles:[PersonalProfile]
+        let segment,search,order:String
+        let pinned:[String]
+
+        func pick()->([Candidate],[Candidate],Int,[String:Int]) {
+            let games=games.filter(AccountLibraryOverview.included)
+            let index=Dictionary(profiles.filter{$0.identity.platform==PersonalIdentity.normalized(site.rawValue) && $0.identity.kind=="id"}
+                .compactMap{ p in p.rating.map{(p.identity.value,$0)} },uniquingKeysWith:{first,_ in first})
+            let group=games.filter{ game in
+                switch segment {
+                case "完美通关":return AccountLibraryOverview.AchievementFilter.perfect.accepts(game)
+                case "我的评分":return index[game.id] != nil
+                case "心愿单":return false
+                default:return true
+                }
+            }
+            var leaders=pinned.prefix(3).compactMap{ id in games.first{$0.id==id} }
+            if leaders.count<3 {
+                let remaining=games.filter{!pinned.contains($0.id) && (($0.minutes ?? 0)>0 || ($0.earned ?? 0)>0)}
+                leaders.append(contentsOf:AccountLibraryQuery.ordered(remaining,by:"总时长").prefix(3-leaders.count))
+            }
+            let matched=AccountLibraryQuery.filtered(group,search:search,time:.all)
+            let sorted=AccountLibraryQuery.ordered(matched,by:order)
+            return (sorted,leaders,games.compactMap(\.minutes).max() ?? 0,index)
+        }
+    }
+    private var pinMap:[UUID:[String]] { (try? JSONDecoder().decode([UUID:[String]].self,from:pins)) ?? [:] }
+    private var pinned:[String] {pinMap[player.id] ?? []}
+    private func toggle(_ game:Candidate) {
+        var map=pinMap
+        var ids=pinned.filter{$0 != game.id}
+        if !pinned.contains(game.id) {ids.insert(game.id,at:0)}
+        map[player.id]=Array(ids.prefix(3))
+        if let data=try? JSONEncoder().encode(map) {pins=data}
+    }
+    private func row(_ game:Candidate)->Session {
+        Session(id:"account-view-"+player.id.uuidString+"-"+game.id,title:game.title,platform:player.site.rawValue,
+                device:"",start:0,end:0,rev:0,account:player.alias,cover:game.cover,kind:"library",appId:game.id,minutes:game.minutes)
+    }
+    private func link<LabelView:View>(_ game:Candidate,@ViewBuilder label:()->LabelView)->some View {
+        let entry=row(game)
+        return PlayLogRootLink {
+            HomeGameDetail(row:entry,context:context)
+        } label: {label()}.buttonStyle(.plain).contextMenu {
+            Button(pinned.contains(game.id) ? "取消置顶":"置顶到战绩卡",systemImage:"pin") {toggle(game)}
+        }
+    }
+    private func card(_ game:Candidate)->some View {
+        let progress=game.earned.map{String($0)} ?? shelfHours(game.minutes)
+        return VStack(alignment:.leading,spacing:3) {
+            Text(game.displayTitle).font(.caption.bold()).lineLimit(1)
+            Text(progress).font(.title3.bold().monospacedDigit())
+            Text(game.earned == nil ? "游玩时长":(player.site == .psn ? "奖杯":"已解锁成就")).font(.caption2).opacity(0.85)
+        }.padding(9).frame(maxWidth:.infinity,minHeight:large ? 132:98,alignment:.bottomLeading)
+        .foregroundStyle(.white).background {
+            game.artwork(player.site,.wide,resolution:.thumbnail)
+                .overlay(LinearGradient(colors:[.black.opacity(0.25),.black.opacity(0.91)],startPoint:.top,endPoint:.bottom))
+        }.clipShape(.rect(cornerRadius:5))
+    }
+    private var input:Input {
+        Input(site:player.site,games:player.library,profiles:personal.profiles,segment:segment,search:search,order:order,pinned:pinned)
+    }
+    var body:some View {
+        let request=input
+        LazyVStack(alignment:.leading,spacing:6) {
+            if !featured.isEmpty {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:type.isAccessibilitySize || large ? 1:3),spacing:5) {
+                    ForEach(featured) {game in link(game){card(game)}}
+                }
+            }
+            ShelfCategories(selection:$segment,site:player.site)
+            if segment=="心愿单" {
+                TextField("搜索心愿单",text:$search).textFieldStyle(.roundedBorder).submitLabel(.search)
+                ShelfWishes(base:context.base,key:context.key,entries:context.rows,query:search)
+            } else {
+                ShelfMetricControls(search:$search,order:$order,site:player.site,identifier:"profile.search")
+                if ready && results.isEmpty {
+                    Text(search.isEmpty ? (segment=="我的评分" ? "暂无评分":segment=="完美通关" ? "暂无全成就游戏":"暂无游戏"):"没有匹配的游戏")
+                        .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth:.infinity,minHeight:70)
+                }
+                ForEach(results) {game in
+                    link(game) {
+                        VStack(alignment:.trailing,spacing:3) {
+                            if segment=="我的评分",let rating=ratings[game.id] {
+                                Label("\(rating) / 10",systemImage:"star.fill").font(.caption.bold()).foregroundStyle(.orange)
+                            }
+                            AccountGameTile(game:game,site:player.site,grid:false,maxMinutes:longest)
+                            Divider().padding(.leading,118)
+                        }.contentShape(Rectangle())
+                    }
+                }
+            }
+        }.task(id:request) {
+            if !request.search.isEmpty {try? await Task.sleep(for:.milliseconds(130))}
+            guard !Task.isCancelled else {return}
+            let work=Task.detached(priority:.userInitiated){request.pick()}
+            let data=await withTaskCancellationHandler(operation:{await work.value},onCancel:{work.cancel()})
+            guard !Task.isCancelled else {return}
+            results=data.0;featured=data.1;longest=data.2;ratings=data.3;ready=true
+        }
     }
 }

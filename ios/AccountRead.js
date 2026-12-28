@@ -93,6 +93,11 @@ if(consolePage){
   const count=text.match(/(\d{1,5})\s*(?:\/|of)\s*(\d{1,5})\s*(?:trophies|achievements|奖杯|成就)/i)
   if(platform!=='Switch' && count && +count[1]<=+count[2])Object.assign(games.get(id),{earned:+count[1],total:+count[2]})
   const entry=games.get(id)
+  // Only a per-title list price denominated in CNY. Never use order totals,
+  // membership prices or an unqualified currency symbol as account value.
+  const quote=card.querySelector?.('[data-list-price-cents][data-currency="CNY"]')
+  const cents=quote?.getAttribute?.('data-list-price-cents')
+  if(typeof cents==='string' && /^(0|[1-9][0-9]{0,8})$/.test(cents) && +cents<=100000000)entry.listCNY=+cents
   if(platform==='Xbox'){
    const score=text.match(/(\d{1,7})\s*\/\s*(\d{1,7})\s*(?:G\b|Gamerscore|成就点)/i)
    if(score && +score[1]<=+score[2])Object.assign(entry,{points:+score[1],maxPoints:+score[2]})
@@ -397,6 +402,7 @@ if(consolePage){
    if(games.has(String(game.id)))throw Error('overlapping pages')
    add(game.title,game.id,[game.image,game.images?.logo,game.images?.background])
    const entry=games.get(String(game.id))
+   if(game.currencyCode==='CNY' && Number.isSafeInteger(game.listPriceInCents) && game.listPriceInCents>=0 && game.listPriceInCents<=100000000)entry.listCNY=game.listPriceInCents
    const duration=game.playtimeMinutes??game.playtime_minutes
    if(Number.isSafeInteger(duration)&&duration>=0&&duration<=100000000)entry.minutes=duration
    const kind=typeof game.productType==='string'?game.productType.toLowerCase():''

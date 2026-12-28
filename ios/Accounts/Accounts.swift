@@ -1227,6 +1227,13 @@ struct Accounts: View {
     var initialPlayer:UUID?=nil
     @State private var presented=false
     @AppStorage("playlog.accountStrip") private var horizontal=false
+    @AppStorage("playlog.deck.preferences") private var deckPreferences=Data()
+    private var displayPreferences:PlayerPreferences {PlayerPreferences.decode(deckPreferences)}
+    private func promote(_ item:BrowserProfile) {
+        var next=displayPreferences
+        next.promote(item,among:browsers)
+        if let data=try? JSONEncoder().encode(next) {deckPreferences=data}
+    }
     @AppStorage("playlog.removedSourcePreviews") private var removedSourcePreviews=Data()
     @Environment(\.dynamicTypeSize) private var textSize
     private var removed:Set<String> {
@@ -1331,7 +1338,12 @@ struct Accounts: View {
 
     private func panel(_ item:AccountRoute)->some View {
         AccountPanel(profile:item.profile,base:base,key:key,startWeb:item.startWeb,
-                     sources:imports(for:item.profile),viewer:refreshViewer,isCurrent:{
+                     sources:imports(for:item.profile),viewer:refreshViewer,
+                     alternatives:browsers.filter{$0.site==item.profile.site && $0.id != item.id},
+                     switchTo:{ other in
+                         guard loadedScope==scope,route?.id==item.id,let found=browsers.first(where:{$0.id==other.id && $0.site==item.profile.site}) else {return}
+                         route=AccountRoute(found)
+                     },isCurrent:{
             guard route?.id==item.id,loadedScope==scope,let revision,let book=try? ledger.read() else {return false}
             return revision==book.revision && book.accounts.contains(where:item.matches)
         }) { value in
@@ -1366,10 +1378,41 @@ struct Accounts: View {
     }
 
     @ViewBuilder private func sourceRows(_ others:[ImportedLibrary])->some View {
-        ForEach(browsers) { item in
-            accountRow(item)
-                .swipeActions(edge:.leading,allowsFullSwipe:false) {removeAccount(item)}
-                .contextMenu {removeAccount(item)}
+        if horizontal {
+            ForEach(displayPreferences.ordered(browsers,includeHidden:true)) {item in
+                accountRow(item).contextMenu {removeAccount(item)}
+            }
+        } else {
+            let ordered=displayPreferences.ordered(browsers,includeHidden:true)
+            ForEach(LibrarySite.deckLeaders(ordered)) { first in
+                let site=first.site
+                let choices=ordered.filter{$0.site==site}
+                if let main=choices.first(where:{displayPreferences.primary($0,among:browsers)}) ?? choices.first {
+                    DisclosureGroup {
+                        ForEach(choices) { item in
+                            HStack(spacing:6) {
+                                Button {route=AccountRoute(item)} label:{
+                                    VStack(alignment:.leading,spacing:3) {
+                                        Text(item.bannerTitle).font(.subheadline.bold())
+                                        Text(item.externalID ?? item.alias).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    }.frame(maxWidth:.infinity,alignment:.leading)
+                                }
+                                let primary=displayPreferences.primary(item,among:browsers)
+                                Button(primary ? "当前主账号":"设为主账号"){promote(item)}
+                                    .font(.caption.bold()).disabled(primary)
+                                removeAccount(item).labelStyle(.iconOnly).frame(width:34,height:44)
+                            }.buttonStyle(.borderless)
+                        }
+                        if base==nil {
+                            Button {open(site,publicOnly:site == .gog)} label:{Label("添加账号",systemImage:"plus")}
+                                .disabled(revision==nil)
+                        }
+                    } label:{
+                        accountRow(main).buttonStyle(.borderless)
+                    }.swipeActions(edge:.leading,allowsFullSwipe:false) {removeAccount(main)}
+                        .contextMenu {removeAccount(main)}
+                }
+            }
         }
         ForEach(links) { link in
             linkedRow(link).swipeActions(edge:.leading,allowsFullSwipe:false) {
@@ -1393,7 +1436,7 @@ struct Accounts: View {
         let canRestore=visible.count != unmatched.count
         return List {
             if !browsers.isEmpty || !links.isEmpty || !visible.isEmpty {
-                Section {
+                Section("已绑定平台") {
                     if horizontal {
                         ScrollView(.horizontal,showsIndicators:false) {
                             HStack(spacing:10) {
@@ -1405,6 +1448,13 @@ struct Accounts: View {
                         }.scrollTargetBehavior(.viewAligned)
                             .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                     } else {sourceRows(visible)}
+                }
+            }
+            if !browsers.isEmpty {
+                Section {
+                    NavigationLink {AccountPresentationPage(profiles:browsers)} label:{
+                        Label("平台偏好管理",systemImage:"list.number")
+                    }.accessibilityIdentifier("accounts.preferences")
                 }
             }
             Section("添加账号") {
@@ -1467,8 +1517,8 @@ struct Accounts: View {
 
     var body:some View {
         Group {
-            if let id=initialPlayer {
-                if let item=route,item.id==id {panel(item)}
+            if initialPlayer != nil {
+                if let item=route {panel(item)}
                 else if presented {
                     ContentUnavailableView("无法读取账号",systemImage:"person.crop.circle.badge.exclamationmark",
                         description:Text(message.isEmpty ? "账号已移除或档案已切换":message))
@@ -1570,5 +1620,83 @@ struct Accounts: View {
             if scene == .active {readProfiles()}
         }
         .onChange(of:automaticAllowed) { _,allowed in if !allowed && !manualRefresh {stopRefresh()} }
+    }
+}
+
+/// Local presentation choices use random ledger UUIDs, never handles or tokens.
+struct PlayerPreferences:Codable {
+    var priority:[UUID]=[]
+    var hidden:Set<UUID>=[]
+    static func decode(_ data:Data)->Self {
+        (try? JSONDecoder().decode(Self.self,from:data)) ?? Self()
+    }
+    func ordered(_ profiles:[BrowserProfile],includeHidden:Bool=false)->[BrowserProfile] {
+        let rank=Dictionary(priority.enumerated().map{($0.element,$0.offset)},uniquingKeysWith:{min($0,$1)})
+        let sorted=profiles.enumerated().sorted{a,b in
+            let x=rank[a.element.id] ?? Int.max
+            let y=rank[b.element.id] ?? Int.max
+            return x==y ? a.offset<b.offset:x<y
+        }.map(\.element)
+        return includeHidden ? sorted:sorted.filter{!hidden.contains($0.id)}
+    }
+    func primary(_ profile:BrowserProfile,among profiles:[BrowserProfile])->Bool {
+        ordered(profiles).first{$0.site==profile.site}?.id==profile.id
+    }
+    mutating func promote(_ profile:BrowserProfile,among profiles:[BrowserProfile]) {
+        var ids=ordered(profiles,includeHidden:true)
+        let index=ids.firstIndex{$0.site==profile.site} ?? ids.endIndex
+        ids.removeAll{$0.id==profile.id}
+        ids.insert(profile,at:index)
+        hidden.remove(profile.id)
+        let scope=Set(ids.map(\.id))
+        priority=ids.map(\.id)+priority.filter{!scope.contains($0)}
+    }
+}
+
+struct AccountPresentationPage:View {
+    let profiles:[BrowserProfile]
+    @AppStorage("playlog.deck.preferences") private var data=Data()
+    @AppStorage("playlog.cards.large") private var large=false
+    private var prefs:PlayerPreferences {PlayerPreferences.decode(data)}
+    private func change(_ edit:(inout PlayerPreferences)->Void) {
+        var next=prefs
+        edit(&next)
+        if let bytes=try? JSONEncoder().encode(next) {data=bytes}
+    }
+    var body:some View {
+        let display=prefs.ordered(profiles,includeHidden:true)
+        List {
+            Section {
+                HStack {
+                    Text("战绩卡片样式")
+                    Spacer()
+                    DashboardSwitch(second:$large,labels:["小卡片","大卡片"],name:"cards").frame(maxWidth:150)
+                }
+            }
+            Section("平台与账号顺序") {
+                ForEach(display) { account in
+                    HStack {
+                        AccountBadge(profile:account)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(account.bannerTitle).font(.subheadline.bold())
+                            Text(account.site.rawValue+" · "+account.alias).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            change { value in
+                                if !value.hidden.insert(account.id).inserted {value.hidden.remove(account.id)}
+                            }
+                        } label:{Image(systemName:prefs.hidden.contains(account.id) ? "eye.slash":"eye").frame(width:38,height:44)}
+                        .accessibilityLabel(prefs.hidden.contains(account.id) ? "显示":"隐藏").buttonStyle(.borderless)
+                    }
+                }.onMove { from,to in
+                    var ids=display.map(\.id)
+                    ids.move(fromOffsets:from,toOffset:to)
+                    let known=Set(ids)
+                    change {value in value.priority=ids+value.priority.filter{!known.contains($0)}}
+                }
+            }
+        }.environment(\.editMode,.constant(.active))
+            .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"平台偏好管理"))
     }
 }

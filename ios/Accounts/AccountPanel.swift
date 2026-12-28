@@ -10,6 +10,8 @@ struct AccountPanel:View {
     let key:String
     let sources:[ImportedLibrary]
     let viewer:GamePublicRunner.Viewer
+    let alternatives:[BrowserProfile]
+    let switchTo:(BrowserProfile)->Void
     let ledgerIsCurrent:()->Bool
     let save:(BrowserProfile)->Bool
     @State private var web:Bool
@@ -34,8 +36,8 @@ struct AccountPanel:View {
     @State private var profileGeneration = UUID()
     @State private var compareFailed=false
 
-    init(profile:BrowserProfile,base:URL?,key:String,startWeb:Bool,sources:[ImportedLibrary] = [],viewer:GamePublicRunner.Viewer,isCurrent:@escaping ()->Bool,save:@escaping (BrowserProfile)->Bool) {
-        self.sources=sources
+    init(profile:BrowserProfile,base:URL?,key:String,startWeb:Bool,sources:[ImportedLibrary] = [],viewer:GamePublicRunner.Viewer,alternatives:[BrowserProfile]=[],switchTo:@escaping (BrowserProfile)->Void={_ in},isCurrent:@escaping ()->Bool,save:@escaping (BrowserProfile)->Bool) {
+        self.sources=sources;self.alternatives=alternatives;self.switchTo=switchTo
         self.viewer=viewer;self.base=base;self.key=key;self.ledgerIsCurrent=isCurrent;self.save=save
         _profile=State(initialValue:profile)
         let layoutKey=profile.site == .steam ? "playerGrid.v6":"playerGrid.v6."+profile.site.rawValue
@@ -340,7 +342,7 @@ struct AccountPanel:View {
         return ScrollView {
             LazyVStack(alignment:.leading,spacing:PlayLogUI.standard) {
                 PlayerBanner(profile,value:value)
-                if base == nil { importSummary }
+                if base == nil && (plan != nil || compareFailed) { importSummary }
                 if lookup != nil {HStack {ProgressView();Text("正在读取公开游戏库");Spacer();Button("停止"){lookup=nil;publicAssociation=nil}}.font(.caption)}
                 if !message.isEmpty {Text(message).font(.footnote).foregroundStyle(.secondary)}
                 if let issue=profile.issue,issue != profile.status,message.isEmpty {
@@ -378,7 +380,11 @@ struct AccountPanel:View {
                             match([candidate.id:candidate.cover])
                         })
                     } label:{
-                        PlayLogDisclosureRow(title:"全部游戏",symbol:"square.grid.2x2",detail:"\(overview.games.count) 款")
+                        HStack(spacing:5) {
+                            Text("全部游戏")
+                            Image(systemName:"chevron.right").font(.caption2.bold())
+                        }.font(.subheadline).frame(maxWidth:.infinity,minHeight:44)
+                            .background(.white.opacity(0.065),in:.rect(cornerRadius:5))
                     }.buttonStyle(.plain).accessibilityIdentifier("account.games.expand")
                 }
                 if !overview.games.isEmpty && !filtering && !selectingGames {
@@ -390,15 +396,22 @@ struct AccountPanel:View {
                     } label: {
                         VStack(alignment:.leading,spacing:8) {
                             AccountAchievementSummary(overview:overview,site:profile.site)
-                            Label(profile.site == .psn ? "全部奖杯":"全部成就",systemImage:"chevron.right")
-                                .frame(maxWidth:.infinity,minHeight:42).font(.subheadline)
-                                .background(.white.opacity(0.06),in:.rect(cornerRadius:5))
-                        }.contentShape(Rectangle())
-
+                            HStack {
+                                Spacer()
+                                Text(profile.site == .psn ? "全部奖杯":"全部成就")
+                                Image(systemName:"chevron.right").font(.caption2)
+                                Spacer()
+                            }.font(.caption.bold()).foregroundStyle(.secondary).frame(minHeight:32)
+                        }.padding(12).background(.white.opacity(0.05),in:.rect(cornerRadius:7)).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("account.achievements.all")
                 }
             }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom,PlayLogUI.section)
-        }.background(Color(red:0.095,green:0.13,blue:0.20).ignoresSafeArea())
+        }.background {
+            ZStack {
+                Color(red:0.065,green:0.087,blue:0.14)
+                LinearGradient(colors:[profile.site.ink.opacity(0.22),.clear],startPoint:.top,endPoint:.center)
+            }.ignoresSafeArea()
+        }
         .modifier(LoadAccountValue(profile:profile,value:$value))
         .environment(\.colorScheme,.dark)
         .toolbarColorScheme(.dark,for:.navigationBar)
@@ -438,7 +451,7 @@ struct AccountPanel:View {
     private func reviewImport() {
         guard let plan else {comparison+=1;return}
         if plan.conflicts>0 {message="本机有重复或冲突的商品标识，已停止写入。";return}
-        if plan.changes.isEmpty {message="已选游戏都已保存，无需重复入库。";return}
+        if plan.changes.isEmpty {selectingGames=false;return}
         confirm=true
     }
     private func commitImport(onlyArt:Bool) {
@@ -488,6 +501,13 @@ struct AccountPanel:View {
     private var management:some View {
         List {
             header.disabled(lookup != nil)
+            if !profile.library.isEmpty {
+                Section {
+                    NavigationLink {BattleCardSettings(profile:profile)} label:{
+                        Label("战绩卡管理",systemImage:"rectangle.grid.1x2")
+                    }.accessibilityIdentifier("account.cards")
+                }
+            }
             if !sources.isEmpty {
                 Section("导入详情") {
                     ForEach(sources) { source in
@@ -529,6 +549,14 @@ struct AccountPanel:View {
         }.modifier(PlayLogPageChrome(title:profile.alias))
         .toolbar {
             ToolbarItemGroup(placement:.topBarTrailing) {
+                if !alternatives.isEmpty {
+                    Menu {
+                        ForEach(alternatives) { item in
+                            Button(item.bannerTitle+" · "+item.alias) {switchTo(item)}
+                        }
+                    } label:{Label("切换账号",systemImage:"person.2")}
+                    .disabled(lookup != nil || selectingGames || matchingArt)
+                }
                 if !profile.library.isEmpty {
                     if profile.site.console && base==nil {
                         Button {editingGame=Candidate(title:"",appId:"",cover:"")} label:{
@@ -621,6 +649,10 @@ private struct ConsoleEntry:View {
     @State private var minutes=""
     @State private var earned=""
     @State private var total=""
+    @State private var price=""
+    @State private var tiers=["","","",""]
+    @State private var score=""
+    @State private var maxScore=""
     @State private var image:PhotosPickerItem?
     @State private var lines:[String]=[]
     @State private var error=""
@@ -637,8 +669,31 @@ private struct ConsoleEntry:View {
         let name=title.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !name.isEmpty, [minutes,earned,total].allSatisfy({$0.isEmpty || Int($0) != nil}) else {error="请核对游戏名和数字";return}
         let digest=SHA256.hash(data:Data(name.lowercased().utf8)).map{String(format:"%02x",$0)}.joined()
-        let updated=Candidate(title:name,appId:game.id.isEmpty ? "manual-"+digest:game.id,cover:game.cover,
+        var updated=Candidate(title:name,appId:game.id.isEmpty ? "manual-"+digest:game.id,cover:game.cover,
                               minutes:Int(minutes),earned:Int(earned),total:Int(total))
+        if !price.isEmpty {
+            let raw=price.replacingOccurrences(of:",",with:".")
+            guard raw.range(of:"^[0-9]{1,7}([.][0-9]{1,2})?$",options:.regularExpression) != nil,
+                  let amount=Decimal(string:raw,locale:Locale(identifier:"en_US_POSIX")),amount<=1000000 else {
+                error="请输入有效的人民币标价";return
+            }
+            updated.listCNY=NSDecimalNumber(decimal:amount*100).intValue
+        }
+        if site == .psn,tiers.contains(where:{!$0.isEmpty}) {
+            let counts=tiers.compactMap{Int($0)}
+            guard counts.count==4,counts.allSatisfy({(0...100000).contains($0)}) else {
+                error="请填全四种奖杯的数量，未获得填 0";return
+            }
+            let sum=counts.reduce(0,+)
+            guard updated.earned==nil || updated.earned==sum else {error="奖杯分项和已获得数量不一致";return}
+            updated.earned=sum;updated.trophyTiers=counts
+        }
+        if site == .xbox {
+            guard [score,maxScore].allSatisfy({$0.isEmpty || Int($0) != nil}) else {error="请核对成就点数";return}
+            updated.points=Int(score);updated.maxPoints=Int(maxScore)
+        }
+        updated.productKind=game.productKind
+        updated.fortnight=game.fortnight
         guard updated.valid,submit(updated) else { error="无法保存，请检查数据和已解锁数量。";return }
         dismiss()
     }
@@ -664,6 +719,17 @@ private struct ConsoleEntry:View {
                         TextField(site == .psn ? "已获得奖杯":"已解锁成就",text:$earned).keyboardType(.numberPad)
                         TextField("总数",text:$total).keyboardType(.numberPad)
                     }
+                    TextField("游戏标价（人民币，可选）",text:$price).keyboardType(.decimalPad)
+                    if site == .psn {
+                        DisclosureGroup("奖杯分项") {
+                            ForEach(0..<4,id:\.self) { index in
+                                TextField(["白金","金","银","铜"][index],text:$tiers[index]).keyboardType(.numberPad)
+                            }
+                        }
+                    } else if site == .xbox {
+                        TextField("已获成就点数",text:$score).keyboardType(.numberPad)
+                        TextField("全部成就点数",text:$maxScore).keyboardType(.numberPad)
+                    }
                     if !error.isEmpty {Text(error).foregroundStyle(.orange)}
                 }
             }.navigationTitle(site.rawValue).toolbar {
@@ -671,6 +737,9 @@ private struct ConsoleEntry:View {
                 ToolbarItem(placement:.confirmationAction) {Button("保存"){save()}.accessibilityIdentifier("console.save")}
             }.onAppear {
                 title=game.title;minutes=game.minutes.map(String.init) ?? ""
+                if let cents=game.listCNY {price=String(format:"%.2f",Double(cents)/100)}
+                if let existing=game.trophyTiers,existing.count==4 {tiers=existing.map{String($0)}}
+                score=game.points.map(String.init) ?? "";maxScore=game.maxPoints.map(String.init) ?? ""
                 earned=game.earned.map(String.init) ?? "";total=game.total.map(String.init) ?? ""
             }.task(id:image) {
                 guard let image else {return}

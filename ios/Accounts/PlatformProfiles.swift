@@ -48,6 +48,12 @@ extension LibrarySite {
 }
 
 extension BrowserProfile {
+    var friendCode:String? {
+        guard site == .steam,let externalID,externalID.hasPrefix("profiles/"),
+              let value=UInt64(externalID.dropFirst(9)),value>76561197960265728,
+              value-76561197960265728<=UInt64(UInt32.max) else {return nil}
+        return String(value-76561197960265728)
+    }
     var bannerTitle: String {
         for candidate in [nickname,remoteName] {
             if let value = candidate?.trimmingCharacters(in:.whitespacesAndNewlines), !value.isEmpty { return value }
@@ -108,6 +114,18 @@ extension BrowserProfile {
         let expected=try? await browser.callAsyncJavaScript("return globalThis.playlogReadState?.expected ?? null",arguments:[:],in:nil,contentWorld:.defaultClient) as? Int
         guard browser.url==url,!Task.isCancelled else {throw LedgerError.stale}
         var enriched=self
+        if [.epic,.psn,.xbox].contains(site) {
+            // Read only explicitly labelled fields on the active account page.
+            let header = #"""
+            const number=(q)=>{const raw=document.querySelector(q)?.textContent?.trim().replace(/[,\s]/g,'');return /^\d{1,7}$/.test(raw||'') ? +raw:null}
+            const level=number('[data-testid="profile-level"], .profile-bar .trophy-level, #profile-bar .level')
+            const friendCount=number('[data-testid="friends-count"], [data-testid="friend-count"], .profile-bar .friends-count')
+            return JSON.stringify({level,friendCount,friends:[]})
+            """#
+            if let raw=try? await browser.callAsyncJavaScript(header,arguments:[:],in:nil,contentWorld:.defaultClient) as? String,
+               let card=try? JSONDecoder().decode(PublicPlayerCard.self,from:Data(raw.utf8)),
+               card.level != nil || card.friendCount != nil {enriched.playerCard=card.sanitized}
+        }
         if site == .steam, let owner, site.publicPlayer(owner)==owner {
             // The public profile is optional. Never follow a redirect, carry login cookies,
             // read a friend's private profile or let this block importing the library.
@@ -145,6 +163,7 @@ extension BrowserProfile {
 
 struct AccountBadge:View {
     let profile:BrowserProfile
+    var size:CGFloat=42
     var body:some View {
         Group {
             if let data=profile.portrait,let image=UIImage(data:data) {
@@ -157,7 +176,7 @@ struct AccountBadge:View {
             } else {
                 PlatformMark(site:profile.site,size:29).foregroundStyle(profile.site.ink)
             }
-        }.frame(width:42,height:42).background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:6)).clipShape(.rect(cornerRadius:6))
+        }.frame(width:size,height:size).background(Color.white.opacity(0.93),in:.rect(cornerRadius:6)).clipShape(.rect(cornerRadius:6))
     }
 }
 

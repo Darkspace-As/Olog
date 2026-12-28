@@ -668,7 +668,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                             .accessibilityIdentifier("profile.accounts")
                     }.modifier(PlayLogCard())
                 } else if !players.isEmpty {
-                    AccountDeck(profiles:players,more:{
+                    AccountDeck(profiles:players,context:GameContext(rows:rows.filter{$0.deleted != true},base:connected ? URL(string:host):nil,key:key,archive:archiveId),more:{
                         guard path.wrappedValue.isEmpty else {return}
                         path.wrappedValue.append(PlayLogRootRoute {accountPage()})
                     }) { player in
@@ -688,7 +688,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var profileActions:some View {
         let linked=playerScope==toolScope && toolScope != nil && !playerReadError
         let source=rows.filter{$0.deleted != true}
-        let columns=Array(repeating:GridItem(.flexible(),spacing:12),count:textSize >= .xxxLarge ? 1:2)
+        let columns=Array(repeating:GridItem(.flexible(),spacing:12),count:textSize.isAccessibilitySize ? 1:(textSize >= .xxxLarge ? 2:4))
         return LazyVGrid(columns:columns,spacing:12) {
             PlayLogRootLink {
                 PersonalAchievementCenter(rows:source,profiles:linked ? players:[],base:connected ? URL(string:host):nil,key:key)
@@ -717,10 +717,11 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         PlayLogRootStack { path in
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
-                    playerHeader(path:path)
+                    if players.isEmpty {playerHeader(path:path)}
                     profileActions
+                    if !players.isEmpty {playerHeader(path:path)}
                 }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom,24)
-            }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
+            }.scrollDismissesKeyboard(.interactively).modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
              .toolbar {
                  ToolbarItem(placement:.topBarTrailing) {
                      PlayLogRootLink {PlayLogSettingsHelp {syncSettings}} label:{Label("设置",systemImage:"gearshape")}

@@ -110,11 +110,11 @@ struct DiscoveryTabs: View {
                     }.frame(maxWidth: .infinity, minHeight: 36)
                     .background {
                         if selected {
-                            Capsule().fill(Color.accentColor.opacity(0.15))
+                            RoundedRectangle(cornerRadius:4).fill(Color.accentColor.opacity(0.15))
                                 .matchedGeometryEffect(id: "active", in: highlight)
                         }
                     }
-                    .contentShape(Capsule())
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(selected ? Color.primary : Color.secondary)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
