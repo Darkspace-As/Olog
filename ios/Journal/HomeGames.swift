@@ -206,8 +206,7 @@ struct GameRail: View {
                     GameCover(title: game.row.title, source: game.row.cover ?? "",
                               steam: game.row.platform == "Steam" ? Int(game.row.appId ?? "") : nil, shape: .poster)
                         .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                        .clipShape(.rect(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)))
+                        .clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                     Text(game.row.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(game.row.platform).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.frame(width: size.isAccessibilitySize ? 156 : 106)
@@ -215,7 +214,7 @@ struct GameRail: View {
                  .accessibilityElement(children: .combine)
             }.buttonStyle(.plain).accessibilityIdentifier("home.library."+game.row.id)
         } else {
-            PlayLogRootLink { HomeGameDetail(row:game.row,context:context) } label:{
+            PlayLogRootLink(coverZoom:true) { HomeGameDetail(row:game.row,context:context) } label:{
             HomeCover(row: game.row)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 4) {

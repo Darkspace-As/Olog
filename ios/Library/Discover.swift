@@ -147,7 +147,7 @@ struct Discover: View {
     }
 
     private func tile(_ item: StoreItem, row: Bool = false, chart: Bool = false, banner: Bool = false) -> some View {
-        PlayLogRootLink {
+        PlayLogRootLink(coverZoom:true) {
             SteamDetail(seed: item, entries: entries, base: base, key: key, shopRegion: region)
         } label: {
             if banner {
@@ -281,7 +281,7 @@ struct Discover: View {
         }
         if visibleGroups.isEmpty {
             if loading || resultsScope != requestKey {
-                ProgressView("读取商店").frame(maxWidth: .infinity, minHeight: 130)
+                GameLoadingSurface(title:"读取商店")
             } else {
                 ContentUnavailableView {
                     Label("商店暂时不可用", systemImage: "wifi.exclamationmark")
@@ -883,7 +883,7 @@ struct SteamDetail: View {
                     Text("简体中文").tag("schinese")
                 }.labelsHidden().pickerStyle(.menu)
                     .padding(.horizontal,6).background(Color.secondary.opacity(0.08),in:.rect(cornerRadius:9))
-                    .overlay{RoundedRectangle(cornerRadius:9).stroke(Color.secondary.opacity(0.22)).allowsHitTesting(false)}
+
                 Spacer()
                 Picker("排序",selection:$order) {
                     Text("有帮助").tag(0)
@@ -1287,7 +1287,7 @@ struct SteamDetail: View {
         if failed {Button("商店资料读取失败 · 重试"){Task{await loadDetail()}}.buttonStyle(.bordered)}
         Picker("游戏详情",selection:$tab) {
             ForEach(["概览","数据","评测"],id:\.self) {Text($0).tag($0)}
-        }.pickerStyle(.segmented)
+        }.pickerStyle(.segmented).gameSelection(tab)
         switch tab {
         case "概览": DetailSection { overview }
         case "数据": DetailSection { market }

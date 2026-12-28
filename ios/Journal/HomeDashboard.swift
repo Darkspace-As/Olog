@@ -38,7 +38,7 @@ struct HomeDashboard: View {
                 ForEach(HomeBlock.arrange(modules)) { group in
                     block(group, result)
                 }
-            } else { ProgressView("正在整理游玩记录") }
+            } else { GameLoadingSurface(title:"正在整理游玩记录") }
         }
         .task(id: target) {
             guard source != target else { return }
@@ -302,7 +302,7 @@ private struct LifetimeSummary: View {
             }
             let summaryLayout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout())
             summaryLayout {
-                Text(shortTime(seconds)).font(.system(.title,design:.rounded,weight:.bold))
+                Text(shortTime(seconds)).gameNumber(seconds).font(.system(.title,design:.rounded,weight:.bold))
                     .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
                 if type < .xxLarge {Spacer(minLength:0)}
                 sourceMenu

@@ -95,7 +95,7 @@ enum PlayLogLayout: String, CaseIterable, Identifiable {
     var verticalDiscover: Bool { self == .focus || self == .stream || self == .cinema }
     var radius: CGFloat {
         switch self {
-        case .arena, .studio, .stream: PlayLogUI.compactRadius
+        case .arena, .studio, .stream: PlayLogUI.panelRadius
         case .focus, .journal: PlayLogUI.cardRadius
         case .cinema: PlayLogUI.featureRadius
         }
@@ -123,14 +123,16 @@ enum PlayLogUI {
     static let small: CGFloat = 10
     static let standard: CGFloat = 13
     static let section: CGFloat = 18
-    static let pageMargin: CGFloat = 14
+    static let pageMargin: CGFloat = 16
+    static let panelRadius: CGFloat = 20
+    static let labelRadius: CGFloat = 7
     static let segmentRadius: CGFloat = 9
     static let compactRadius: CGFloat = 10
     static let controlRadius: CGFloat = 13
     static let compactHeight: CGFloat = 38
-    static let cardRadius: CGFloat = 13
-    static let featureRadius: CGFloat = 16
-    static let coverRadius: CGFloat = 9
+    static let cardRadius: CGFloat = 21
+    static let featureRadius: CGFloat = 24
+    static let coverRadius: CGFloat = 12
     static let touchTarget: CGFloat = 44
 
     /// Inset-grouped lists already supply the horizontal group margin.
@@ -437,6 +439,8 @@ struct PlayLogListChrome:ViewModifier {
 }
 
 struct AppearanceSettings: View {
+    @AppStorage("playlog.artTone") private var artTone=true
+    @AppStorage("playlog.touchFeedback") private var touchFeedback=true
     @AppStorage("appearanceMode") private var mode = PlayLogMode.system.rawValue
     @AppStorage("appearancePalette") private var palette = PlayLogPalette.sea.rawValue
     @AppStorage("appearanceGlass") private var glass = true
@@ -447,6 +451,8 @@ struct AppearanceSettings: View {
     private var current: PlayLogPalette { PlayLogPalette(rawValue:palette) ?? .sea }
     var body: some View {
         colorSettings
+        Toggle("封面取色",isOn:$artTone)
+        Toggle("选择时触感反馈",isOn:$touchFeedback)
         NavigationLink { layoutSettings } label: {
             LabeledContent { Text(layout.title) } label: { Label("界面风格",systemImage:"rectangle.3.group") }
         }.accessibilityIdentifier("appearance.layouts")
@@ -601,4 +607,36 @@ extension EnvironmentValues {
         get { self[PlayLogProofKey.self] }
         set { self[PlayLogProofKey.self] = newValue }
     }
+}
+
+struct GameLoadingSurface:View {
+    let title:String
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            RoundedRectangle(cornerRadius:PlayLogUI.featureRadius).fill(.quaternary)
+                .aspectRatio(1.9,contentMode:.fit).overlay {ProgressView()}
+            Capsule().fill(.quaternary).frame(width:150,height:14)
+            Capsule().fill(.quaternary).frame(height:10)
+        }.accessibilityElement(children:.ignore).accessibilityLabel(title)
+    }
+}
+
+private struct GameSelectionFeedback<T:Equatable>:ViewModifier {
+    let value:T
+    @AppStorage("playlog.touchFeedback") private var feedback=true
+    func body(content:Content)->some View {
+        content.sensoryFeedback(.selection,trigger:value) { _,_ in feedback }
+    }
+}
+private struct ChangingGameNumber<T:Equatable>:ViewModifier {
+    let value:T
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    func body(content:Content)->some View {
+        content.monospacedDigit().contentTransition(reduced ? .identity:.numericText())
+            .animation(reduced ? nil:.snappy(duration:0.28),value:value)
+    }
+}
+extension View {
+    func gameSelection<T:Equatable>(_ value:T)->some View {modifier(GameSelectionFeedback(value:value))}
+    func gameNumber<T:Equatable>(_ value:T)->some View {modifier(ChangingGameNumber(value:value))}
 }
