@@ -2,6 +2,11 @@
 
 ## 2026-12-28 · OneLog 0.4 Build 11
 
+[真机包](https://github.com/Darkspace-As/Olog/actions/runs/52237759093/job/161539936974)来自 [6b8cc01](https://github.com/Darkspace-As/Olog/commit/6b8cc018488e1312b6b018c7ae77f7705c147fc9)，与整合分支 be9d692 的 iOS 源码相同。未发布 Release。
+
+- 已校验 OneLog 0.4（11）未签名 IPA、app.darkspace.playlog、arm64 真机平台、iOS 26.0 最低版本、Xcode 26.3、iPhoneOS 26.2 SDK、图标与账号读取资源。核对了程序的最低系统版本及玻璃效果和底栏收缩接口引用。
+- IPA 文件共 13,422,109 字节。SHA-256 为 `ae841dcd44eb2ae88caf99ed8b0cfaf64c157da5a332e0de2bd9c7b93b13921b`，适用于解压后的 IPA。
+
 Build 10 的真机构建选用了 Xcode 16.4，原生玻璃相关的条件编译分支没有启用。Build 11 指定 Xcode 26 工具链及 iOS 26 SDK，并校验最低版本。游戏、阅读、影视使用系统的悬浮标签栏与滚动效果。首页把同一行的多个链接拆成独立卡片，标题、排序及开关分开。旧布局在读取时迁移，档案数据不变。
 
 游戏详情拆分了页面状态和视图，对图片和动态标签按内容标识。主机榜单先展示已读取的商品，同一商店和榜单可复用十分钟以内的内存快照，促销到期提前失效。点按先显示本平台商品，仅在标题唯一匹配时补充 Steam 资料。删除商店提示行和个人页重复统计。

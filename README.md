@@ -80,10 +80,11 @@ Steam 上的 120 小时是累计时长。今晚新记的 45 分钟单独出现�
 | 版本 | 包含内容 | 入口 |
 | --- | --- | --- |
 | OneLog · 当前源码 | 游戏、阅读、影视 | [整合分支](https://github.com/Darkspace-As/Olog/tree/integration/multi-app) · [图标画廊](docs/branding/README.md) |
+| 0.4 · Build 11 | iOS 26+ 悬浮导航，首页回顾卡片与主机商品详情 | [未签名 IPA 压缩包](https://github.com/Darkspace-As/Olog/actions/runs/52237759093/artifacts/18027667580) · [校验记录](docs/development/DEVELOPMENT_LOG.md) |
 | 0.4 · Build 9 | 三应用测试版，需自行签名 | [未签名 IPA](https://github.com/Darkspace-As/Olog/actions/runs/51807586036/artifacts/17874215454) · [校验与安装](docs/releases/ios-build9.md) |
 | Build 7 | 早期游戏版 | [历史预发行版](https://github.com/Darkspace-As/Olog/releases/tag/v0.4.0-rc.2) |
 
-[Build 9 的 Actions 附件](https://github.com/Darkspace-As/Olog/actions/runs/51807586036) 有保留期限，下载可能需要登录 GitHub。升级前请先导出并核对备份，保留原有安装。
+[Actions 附件](https://github.com/Darkspace-As/Olog/actions/runs/52237759093)有保留期限，下载可能需要登录 GitHub。升级前请先导出并核对备份，保留原有安装。
 
 ## 数据与备份
 
