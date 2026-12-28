@@ -8,7 +8,7 @@ permissions:
 jobs:
   simulator:
     if: ${{ !contains(github.event.head_commit.message, '[device only]') }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 62
     steps:
       - uses: actions/checkout@v6
@@ -74,6 +74,24 @@ jobs:
                   app.launch()
                   XCTAssertTrue(app.buttons["steam.finish"].waitForExistence(timeout:8))
                   evidence(app,"profile-sync-finished")
+              }
+
+              @MainActor func testHomePosterAndSummary() {
+                  let app=launch()
+                  selectRoot(app,"首页")
+                  let poster=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "home.library.")).firstMatch
+                  XCTAssertTrue(poster.waitForExistence(timeout:12))
+                  poster.tap()
+                  XCTAssertTrue(app.navigationBars["首页"].waitForNonExistence(timeout:9))
+                  sleep(2)
+                  evidence(app,"profile-home-detail")
+                  back(app)
+                  expectRoot(app,"首页")
+                  tap(app,"home.total.chart")
+                  evidence(app,"profile-time-modes")
+                  tap(app,"柱形图")
+                  sleep(1)
+                  evidence(app,"profile-time-column")
               }
 
               @MainActor func testPlatformDashboardSample() {
@@ -211,6 +229,7 @@ jobs:
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
           xcodegen generate
+          xcrun simctl list runtimes
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
           echo "SIM=$device" >> "$GITHUB_ENV"
           xcrun swiftc -parse App/*.swift Accounts/*.swift Library/*.swift Design/*.swift Journal/*.swift Sync/*.swift
@@ -299,7 +318,7 @@ jobs:
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          run platforms "$u/testPlatformDashboardSample" "$u/testPlatformDashboardSteam" "$u/testPlatformDashboardEpic" "$u/testProfileManagementAndModules" "$u/testSteamProgressStates"
+          run platforms "$u/testPlatformDashboardSample" "$u/testPlatformDashboardSteam" "$u/testPlatformDashboardEpic" "$u/testProfileManagementAndModules" "$u/testSteamProgressStates" "$u/testHomePosterAndSummary"
           xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
           run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "$u/testWrittenSwitchAccountSurvivesRestart" "$u/testBoardPlatformVisibilityAndMergedLibrary"
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
