@@ -1,6 +1,8 @@
 # OneLog 文档中心
 
-**四栏导航**　[本轮模拟器实测与录屏](product/PLAYLOG-FOUR-TABS.md) · [固定运行截图](product/BASELINES.md) · [设计变更](architecture/UI_SPEC.md)
+**游戏库与个人页调整**　[五处修改及本地检查](product/PLAYLOG-PROFILE-REFINEMENT.md) · 本轮未运行模拟器
+
+**四栏导航**　[上轮模拟器实测与录屏](product/PLAYLOG-FOUR-TABS.md) · [固定运行截图](product/BASELINES.md) · [设计变更](architecture/UI_SPEC.md)
 
 > **游戏库和账号**　[游戏库](../ios/Library/Library.swift) · [账号读取](../ios/AccountRead.js) · [数据边界](development/AI_HANDOFF.md) · [界面规范](architecture/UI_SPEC.md)
 

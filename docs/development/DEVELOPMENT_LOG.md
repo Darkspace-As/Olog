@@ -1,5 +1,9 @@
 # PlayLog 开发日志与执行计划
 
+## 2026-12-28 · 个人页与踪迹修订
+
+按四栏实测反馈拆分日历和摘要、调整设置层级、精简账号详情、放大四个入口、拆开六个平台按钮。更新账号匹配和导航测试。[源码与本地检查记录](../product/PLAYLOG-PROFILE-REFINEMENT.md)列出未验证项。
+
 ## 2026-12-28 · PlayLog 四栏导航
 
 本轮改动仅限游戏域，整合到 OneLog 的开发分支。见[需求与参考图索引](../architecture/UI_SPEC.md)、[操作基准](../product/BASELINES.md)和[本轮验证记录](../product/PLAYLOG-FOUR-TABS.md)。只做模拟器验收，未生成新设备包。原 Build 11 未包含这轮改动。
