@@ -312,11 +312,12 @@ final class TodayTests:XCTestCase {
     func testLegacyLayoutAndFilteredDragKeepHiddenSlots() throws {
         let old = TodayLayout(order: [.recent, .resume, .metrics, .tools, .week, .reports], hidden: [.resume, .tools])
         var layout = TodayLayout.read(try JSONEncoder().encode(old), dashboard: true)
-        XCTAssertEqual(layout.visible, old.visible)
+        XCTAssertEqual(layout.visible.filter { old.order.contains($0) }, old.visible)
+        XCTAssertTrue(Set([TodayModule.picks, .memories, .monthlyReview, .statistics]).isSubset(of: layout.visible))
         XCTAssertEqual(Set(layout.order), Set(TodayModule.allCases))
         let active = layout.visible
         layout.move(IndexSet(integer: 0), to: active.count, within: active)
-        XCTAssertEqual(layout.visible, [.metrics, .week, .reports, .recent])
+        XCTAssertEqual(layout.visible, [.metrics, .week, .reports, .statistics, .picks, .memories, .monthlyReview, .recent])
         XCTAssertEqual(layout.order[1], .resume)
         XCTAssertEqual(layout.order[3], .tools)
         layout.show(.goal, true)

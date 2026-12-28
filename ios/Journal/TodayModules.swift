@@ -8,6 +8,7 @@ enum TodayModule: String, CaseIterable, Identifiable, Codable {
     case week, resume, metrics, tools, reports, recent
     case goal, heatmap, today, month, year, random, close, dormant, releases
     case series, streak, hours, monthly, genres, milestones, memories, achievements, timeline
+    case picks, monthlyReview, statistics
     var id: String { rawValue }
     var title: String { info.0 }
     var icon: String { info.1 }
@@ -16,9 +17,12 @@ enum TodayModule: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .week: return ("游玩概况", "chart.bar.fill", .data)
         case .resume: return ("从游戏库开始", "rectangle.stack.fill", .tools)
-        case .metrics: return ("累计游玩", "number", .data)
+        case .metrics: return ("游玩足迹", "gamecontroller.fill", .data)
         case .tools: return ("已固定的小程序", "square.grid.2x2", .tools)
-        case .reports: return ("统计与回顾", "calendar.badge.clock", .review)
+        case .reports: return ("年度游戏报告", "calendar.badge.clock", .review)
+        case .statistics: return ("游玩统计", "chart.xyaxis.line", .data)
+        case .picks: return ("今天玩什么", "dice.fill", .review)
+        case .monthlyReview: return ("月度回顾", "calendar", .review)
         case .recent: return ("最近游玩", "clock.fill", .review)
         case .goal: return ("今日目标", "target", .tools)
         case .heatmap: return ("游玩日历", "square.grid.3x3.fill", .data)
@@ -49,7 +53,7 @@ struct TodayLayout: Codable, Equatable {
     static let original: Set<TodayModule> = [.week, .resume, .metrics, .tools, .reports, .recent]
     static func key(_ scope: String) -> String { "playlog.today.v1." + scope }
     static func standard(dashboard: Bool) -> Self {
-        let first: [TodayModule] = [.week, .goal, .resume, .metrics, .today, .heatmap, .reports, .recent, .tools]
+        let first: [TodayModule] = [.week, .goal, .resume, .metrics, .today, .heatmap, .statistics, .reports, .picks, .memories, .monthlyReview, .recent, .tools]
         var value = Self(order: first + TodayModule.allCases.filter { !first.contains($0) },
                          hidden: Set(TodayModule.allCases).subtracting(first))
         if !dashboard { value.hidden.insert(.metrics) }
@@ -60,7 +64,14 @@ struct TodayLayout: Codable, Equatable {
               saved.order.count == Set(saved.order).count,
               original.isSubset(of: saved.order), saved.hidden.isSubset(of: saved.order),
               !saved.visible.isEmpty else { return standard(dashboard: dashboard) }
-        // Existing archives keep the exact set and relative order they chose.
+        // Migrate the bundled shortcuts once. Never restore a deliberately hidden card.
+        if !saved.order.contains(.picks), let i = saved.order.firstIndex(of: .reports) {
+            let split: [TodayModule] = [.statistics, .picks, .memories, .monthlyReview]
+            let missing = split.filter { !saved.order.contains($0) }
+            saved.order.insert(contentsOf: missing, at: i + 1)
+            if saved.hidden.contains(.reports) { saved.hidden.formUnion(missing) }
+            else if saved.order.contains(.memories) { saved.hidden.remove(.memories) }
+        }
         let additions = TodayModule.allCases.filter { !saved.order.contains($0) }
         saved.order += additions
         saved.hidden.formUnion(additions)

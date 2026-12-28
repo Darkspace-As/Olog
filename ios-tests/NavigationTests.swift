@@ -4,6 +4,33 @@ import SwiftUI
 @testable import PlayLog
 
 final class NavigationTests: XCTestCase {
+    @MainActor func testConsoleSnapshotsAreBoundedAndScoped() {
+        let cache = ConsoleSnapshots()
+        let xbox = ConsoleCatalog.url(.xbox, "热销")
+        let psn = ConsoleCatalog.url(.psn, "热销")
+        let now = Date(timeIntervalSince1970: 1000)
+        let row = ConsoleCatalog.Offer(title: "Sample", href: xbox.absoluteString, image: "",
+                                       cents: 300, original: 600, discount: 50, start: nil, end: 1200)
+        cache.put([row], for: xbox, now: now)
+        XCTAssertEqual(cache.get(xbox, now: now)?.first?.title, "Sample")
+        XCTAssertNil(cache.get(psn, now: now))
+        XCTAssertNil(cache.get(xbox, now: now.addingTimeInterval(200)))
+        XCTAssertNil(cache.get(xbox, now: now.addingTimeInterval(601)))
+    }
+
+    @MainActor func testGameDetailLayoutForCompactPhone() {
+        var item = StoreItem(id: 42, name: "测试游戏")
+        for n in [0, 14, 1] {
+            item.shots = (0..<n).map { "https://shared.fastly.steamstatic.com/steam/apps/42/shot\($0).jpg" }
+            item.genres = ["动作", "冒险"]
+            item.description = String(repeating: "介绍", count: 80)
+            let controller = UIHostingController(rootView: SteamDetail(seed: item))
+            let measured = controller.sizeThatFits(in: CGSize(width: 375, height: 780))
+            XCTAssertTrue(measured.height.isFinite && measured.height > 0)
+            XCTAssertEqual(item.galleryPictures.count, min(11, n + 1))
+        }
+    }
+
     @MainActor func testTabSymbolsAndPreferences() {
         XCTAssertEqual(NavigationGlyph.ordered(""),[.today,.discover,.library,.footprint,.profile])
         let tabs = NavigationGlyph.ordered("profile,footprint,library,discover,today")

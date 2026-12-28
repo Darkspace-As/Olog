@@ -183,7 +183,7 @@ private struct DiscoveryFilterSheet: View {
             HStack {
                 Button { draft = DiscoveryFilter() } label: { Text("重置").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 Button { apply(draft); dismiss() } label: { Text("确定").bold().frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
-            }.controlSize(.large).padding().background(.regularMaterial)
+            }.controlSize(.large).padding(10).modifier(PlayLogActionSurface())
         }.padding(.top, 8)
     }
 }

@@ -449,10 +449,9 @@ struct GameShelf: View {
         }
     }
 
-    private var actions:some View {
+    private var libraryFilter:some View {
         let filtered = !progressFilter.isEmpty || !collectionFilter.isEmpty
-        return HStack(spacing:6) {
-                Menu {
+        return Menu {
                     Picker("游戏进度",selection:$progressFilter) {
                         Text("全部进度").tag("")
                         ForEach(PersonalProfile.statuses+["收藏"],id:\.self){Text($0).tag($0)}
@@ -465,10 +464,12 @@ struct GameShelf: View {
                     }
                     Button("清除筛选"){progressFilter="";collectionFilter=""}
                 } label:{
-                    Label("筛选",systemImage:"line.3.horizontal.decrease")
-                        .font(.caption.bold()).padding(.horizontal,10).frame(minHeight:32)
-                        .background(filtered ? accent.opacity(0.16):Color.secondary.opacity(0.1),in:Capsule()).frame(minHeight:44)
+                    Label("筛选",systemImage:filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                 }.accessibilityIdentifier("library.filters")
+    }
+
+    private var actions:some View {
+        HStack(spacing:6) {
                 Menu {
                     Picker("排序",selection:$order) {
                         ForEach(["最近活动","平台时长","平台近两周","记录时长","记录近两周","名称"],id:\.self) { Text($0).tag($0) }
@@ -599,9 +600,10 @@ struct GameShelf: View {
                  } label: { Label("收藏夹",systemImage:"folder") }
                  .accessibilityIdentifier("library.shelves")
              }
-             ToolbarItem(placement:.topBarTrailing) {
+             ToolbarItemGroup(placement:.topBarTrailing) {
                  PlayLogRootLink { VersionGroupsView(entries:entries) } label: { Label("版本管理",systemImage:"square.stack") }
                      .accessibilityIdentifier("library.versions")
+                 libraryFilter
              }
          }
     }
@@ -641,7 +643,7 @@ struct SteamPlatformActivityCard: View {
             } else {
                 Text("暂无平台活动快照，累计为已保存的历史数据。").font(.caption2).foregroundStyle(.secondary)
             }
-        }.padding(14).background(.thinMaterial,in:.rect(cornerRadius:layout.radius))
+        }.padding(14).glassEffect(.regular, in: .rect(cornerRadius: layout.radius))
     }
 }
 
@@ -685,7 +687,7 @@ private struct AccountProgressList:View {
                         if let maximum=item.total,maximum>0 {
                             ProgressView(value:Double(item.earned),total:Double(maximum)).tint(.orange)
                         }
-                    }.padding(14).background(.thinMaterial,in:.rect(cornerRadius:layout.radius))
+                    }.padding(14).glassEffect(.regular, in: .rect(cornerRadius: layout.radius))
                 }
                 if !values.isEmpty {Text("来自本机保存的账号预览。").font(.caption).foregroundStyle(.secondary)}
             } else {ProgressView("读取账号进度")}

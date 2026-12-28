@@ -493,24 +493,29 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
 
     private var todayTab: some View {
         PlayLogRootStack { path in
-            List {
-                if connected && (recorderFailed || !(recorderSnapshot?.devices.isEmpty ?? true)) {
-                    RecorderStatusPanel(snapshot:recorderSnapshot,received:recorderReceived,failed:recorderFailed,
-                                        confirmed:Set(confirmedRows.map(\.id)))
-                }
-                if connected && !pendingRows.isEmpty {
-                    PlayLogRootLink { queueView } label: { Label("\(pendingRows.count) 条待同步记录",systemImage:"arrow.triangle.2.circlepath").foregroundStyle(palette.accent) }
-                }
-                if let toolScope {
-                    HomeDashboard(scope: toolScope,
-                                  context: GameContext(rows: rows.filter { $0.deleted != true },
-                                                       base: connected ? URL(string: host) : nil, key: key, archive: archiveId),
-                                  message: message).id(toolScope)
-                } else {
-                    WeeklySummary(rows: visible, message: message)
-                        .modifier(PlayLogCard(hero: true)).modifier(PlayLogModuleRow())
-                }
-            }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"首页",root:true))
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if connected && (recorderFailed || !(recorderSnapshot?.devices.isEmpty ?? true)) {
+                        RecorderStatusPanel(snapshot:recorderSnapshot,received:recorderReceived,failed:recorderFailed,
+                                            confirmed:Set(confirmedRows.map(\.id)))
+                    }
+                    if connected && !pendingRows.isEmpty {
+                        PlayLogRootLink { queueView } label: { Label("\(pendingRows.count) 条待同步记录",systemImage:"arrow.triangle.2.circlepath").foregroundStyle(palette.accent) }
+                    }
+                    if let toolScope {
+                        HomeDashboard(scope: toolScope,
+                                      context: GameContext(rows: rows.filter { $0.deleted != true },
+                                                           base: connected ? URL(string: host) : nil, key: key, archive: archiveId),
+                                      message: message) { destination in
+                            guard path.wrappedValue.isEmpty else { return }
+                            path.wrappedValue.append(destination)
+                        }.id(toolScope)
+                    } else {
+                        WeeklySummary(rows: visible, message: message)
+                            .modifier(PlayLogCard(hero: true)).modifier(PlayLogModuleRow())
+                    }
+                }.padding(.horizontal, PlayLogUI.pageMargin).padding(.top, 8).padding(.bottom, 22)
+            }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"首页",root:true))
             .onAppear { if path.wrappedValue.count == 0 { recordingFromHome = false } }
             .onChange(of: path.wrappedValue.count) { _, count in
                 if count == 0 { recordingFromHome = false }
@@ -848,7 +853,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     var body: some View {
         TabView(selection:$activeTab) {
             ForEach(NavigationGlyph.ordered(tabOrder),id:\.self) { tab in
-                page(tab).modifier(PlayLogChrome(glass:appearanceGlass)).tabItem { Label(tab.title,systemImage:tab.symbol) }.tag(tab)
+                Tab(tab.title, systemImage: tab.symbol, value: tab) { page(tab) }
             }
         }.modifier(PlayLogNativeTabs()).environmentObject(versionGroups).environmentObject(personal).environment(\.playlogArchive,archiveId).environment(\.playlogProof,archiveChanged ? nil : historyProof).tint(palette.accent).environment(\.playlogAccent,palette.accent).environment(\.playlogLayout,layout).environment(\.playlogPalette,palette).environment(\.playlogGlass,appearanceGlass).preferredColorScheme(themeMode.scheme)
         .alert("合并本机游戏档案？",isPresented:$showLocalMerge) {

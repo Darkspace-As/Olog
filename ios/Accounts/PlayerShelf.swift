@@ -413,13 +413,7 @@ struct AccountDeck:View {
     let profiles:[BrowserProfile]
     let open:(BrowserProfile)->Void
     @State private var selected:UUID?
-    @State private var retryArt = Date.distantPast
     @Environment(\.accessibilityReduceMotion) private var reduced
-    private var retryButton:some View {
-        Button { retryArt = Date() } label: {
-            Label("重试图片",systemImage:"arrow.clockwise").font(.caption.weight(.medium)).padding(.horizontal,10).padding(.vertical,6).background(.quaternary,in:Capsule())
-        }.frame(minHeight:44)
-    }
     var body:some View {
         let current=profiles.first(where:{$0.id==selected}) ?? profiles.first
         VStack(alignment:.leading,spacing:PlayLogUI.small) {
@@ -449,23 +443,7 @@ struct AccountDeck:View {
                     if profiles.indices.contains(next) { selected=profiles[next].id }
                 })
             }
-            if let current, !current.library.isEmpty {
-                let empty = current.library.filter { $0.cover.isEmpty && $0.catalogueID(for:current.site)==nil }.count
-                if empty>0 {
-                ViewThatFits(in:.horizontal) {
-                    HStack(spacing:12) {
-                        Text("\(empty) 款缺少封面").fixedSize(horizontal:true,vertical:false)
-                        Spacer(minLength:4)
-                        retryButton.fixedSize()
-                    }
-                    VStack(alignment:.leading,spacing:6) {
-                        Text("\(empty) 款缺少封面")
-                        retryButton
-                    }
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
-            }
-            }
-        }.buttonStyle(.plain).environment(\.artworkRetry,retryArt)
+        }.buttonStyle(.plain)
     }
 }
 
