@@ -717,7 +717,10 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             } label: {
                 PlayerShortcut(title:"降价与发行提醒",symbol:"bell.fill",tint:.pink)
             }.accessibilityIdentifier("profile.wishlist")
-            PlayLogRootLink {DevicePlatformStatistics(context:GameContext(rows:source,base:connected ? URL(string:host):nil,key:key,archive:archiveId))} label:{
+            PlayLogRootLink {
+                DevicePlatformStatistics(context:GameContext(rows:source,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
+                                         scope:toolScope,catalogue:linked ? playerCatalogue:CatalogueVersionIndex([]))
+            } label:{
                 PlayerShortcut(title:"设备与平台统计",symbol:"chart.pie.fill",tint:palette.accent)
             }.accessibilityIdentifier("profile.devices")
             if let toolScope {

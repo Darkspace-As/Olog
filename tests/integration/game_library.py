@@ -247,6 +247,20 @@ do {
     precondition(timeline.years.flatMap(\.events).count==1 && timeline.years.first?.events.first?.date==timed.date)
     print("PASS: equal-period ranking, local weekday totals, same weekday comparison and career without imported timestamps")
 }
+do {
+    let cents=GamePurchases.cents
+    precondition(cents("23.50")==2350 && cents("1,5")==150 && cents("0")==0 && cents("999999.99")==99_999_999)
+    precondition(["-1","1.222","1..2","NaN","1000000","3e2",""].allSatisfy{cents($0)==nil})
+    let zero=copy("GOG","202","Never",0)
+    let short=copy("Steam","99","Quick",30)
+    let prices=GamePurchases(amounts:[steam.id:2000,other.id:500,zero.id:0])
+    let assets=GameAssets(rows:rows+[zero,short,deleted,steam],links:merged,profiles:[],catalogue:catalogue,purchases:prices)
+    precondition(assets.copies.count==6 && assets.games==4 && assets.duplicates.count==3)
+    precondition(assets.waiting.map(\.id)==[zero.id] && assets.unknown.map(\.id)==[other.id])
+    precondition(assets.shortPlays.map(\.id)==[short.id] && assets.played.count==2)
+    precondition(assets.paidCount==3 && assets.paidCents==2500 && assets.hourlyCNY==10 && assets.timedCount==1)
+    print("PASS: prices use real inputs only, unknown time excluded, DLC ignored, confirmed editions grouped")
+}
 let summary=LibraryPlaytime(rows,identity:GameIdentity(rows,links:merged))
 precondition(summary.seconds==7200 && summary.played==1 && summary.parts.count==1)
 let expanded=(1...8).map{copy("GOG",String($0),"Entry \($0)",$0)}+[deleted,session]

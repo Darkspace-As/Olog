@@ -462,7 +462,7 @@ struct PlayerBanner:View {
     }
     private func stat(_ value:String,_ caption:String)->some View {
         VStack(alignment:.leading,spacing:4){
-            Text(value).font(.system(compact ? .title2:.title3,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
+            Text(value).gameNumber(value).font(.system(compact ? .title2:.title3,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(caption).font(.caption2).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -558,6 +558,17 @@ struct PlayerBanner:View {
         VStack(alignment:.leading,spacing:7) {
             identity
             metrics
+            if stats.pairedCoverage>0 {
+                let ratio=Double(stats.perfect)/Double(stats.pairedCoverage)
+                VStack(alignment:.leading,spacing:6) {
+                    HStack {
+                        Label("全成就",systemImage:"trophy.fill")
+                        Spacer()
+                        Text("\(stats.perfect) / \(stats.pairedCoverage) 款可统计").gameNumber(stats.perfect)
+                    }.font(.caption.bold())
+                    ProgressView(value:ratio).tint(.mint)
+                }.padding(.bottom,5)
+            }
             if !compact,let owner=profile.externalID {
                 let id=owner.hasPrefix("profiles/") ? String(owner.dropFirst(9)):owner
                 HStack {

@@ -525,8 +525,8 @@ private struct ShelfFeature:View {
             ForEach(Array(games.enumerated()),id:\.element.id) { index,game in
                 let offset=Double(index)-Double(games.count-1)/2
                 Artwork(game:game,portrait:true).frame(width:31,height:43)
-                    .clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
-                    .overlay(RoundedRectangle(cornerRadius:PlayLogUI.cardRadius).stroke(.white.opacity(0.38),lineWidth:1))
+                    .clipShape(.rect(cornerRadius:6))
+
                     .shadow(color:.black.opacity(0.24),radius:5,y:4)
                     .rotationEffect(.degrees(offset*11))
                     .offset(x:CGFloat(offset*29),y:CGFloat(abs(offset)*5))
@@ -541,7 +541,7 @@ private struct ShelfFeature:View {
             HStack(alignment:.center) {
                 VStack(alignment:.leading,spacing:0) {
                     HStack(alignment:.firstTextBaseline,spacing:6) {
-                        Text(result == nil ? "—":games.count.formatted())
+                        Text(result == nil ? "—":games.count.formatted()).gameNumber(games.count)
                             .font(.system(.largeTitle,design:.rounded,weight:.bold)).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.65)
                         Text("款游戏").font(.caption.bold()).foregroundStyle(layout.heroSecondary)
@@ -1147,7 +1147,7 @@ struct SteamPlatformActivityCard: View {
             } else {
                 Text("暂无平台活动快照，累计为已保存的历史数据。").font(.caption2).foregroundStyle(.secondary)
             }
-        }.padding(14).glassEffect(.regular, in: .rect(cornerRadius: layout.radius))
+        }.modifier(PlayLogCard(inset:14))
     }
 }
 
@@ -1191,7 +1191,7 @@ private struct AccountProgressList:View {
                         if let maximum=item.total,maximum>0 {
                             ProgressView(value:Double(item.earned),total:Double(maximum)).tint(.orange)
                         }
-                    }.padding(14).glassEffect(.regular, in: .rect(cornerRadius: layout.radius))
+                    }.modifier(PlayLogCard(inset:14))
                 }
                 if !values.isEmpty {Text("来自本机保存的账号预览。").font(.caption).foregroundStyle(.secondary)}
             } else {ProgressView("读取账号进度")}

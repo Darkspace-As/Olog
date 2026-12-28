@@ -288,3 +288,92 @@ struct HomeSnapshot {
         }.reversed())
     }
 }
+
+/// Stable per-version session IDs. Personal spending never comes from a store quote.
+struct GamePurchases:Codable,Equatable {
+    static let limit=99_999_999
+    var amounts=[String:Int]()
+    static func cents(_ raw:String)->Int? {
+        let amount=raw.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:",",with:".")
+        let pieces=amount.split(separator:".",omittingEmptySubsequences:false)
+        guard pieces.count==1 || pieces.count==2,
+              pieces.allSatisfy({!$0.isEmpty && $0.utf8.allSatisfy{(48...57).contains($0)}}),
+              let whole=Int(pieces[0]),whole<=limit/100 else {return nil}
+        if pieces.count==1 {return whole*100}
+        guard pieces[1].count<=2,let part=Int(pieces[1]) else {return nil}
+        return whole*100+(pieces[1].count==1 ? 10:1)*part
+    }
+    var valid:Bool {
+        amounts.count<=100_000 && amounts.allSatisfy{!$0.key.isEmpty && (0...Self.limit).contains($0.value)}
+    }
+}
+
+struct GameAssets {
+    let copies:[Session]
+    let played,waiting,unknown,duplicates,shortPlays,favorites,unfinished:[HomeGame]
+    let paidCount,paidCents,timedCount:Int
+    let hourlyCNY:Double?
+    let spending:[PlayBreakdown]
+    var games:Int {played.count+waiting.count+unknown.count}
+
+    init(rows:[Session],links:[GameGroup],profiles:[PersonalProfile],catalogue:CatalogueVersionIndex,purchases:GamePurchases) {
+        let live=rows.filter{$0.deleted != true}
+        let identity=GameIdentity(live,links:links)
+        var seen=Set<[String]>()
+        let library=live.filter { row in
+            guard row.kind=="library" else {return false}
+            if let record=catalogue.record(row),!AccountLibraryOverview.included(record) {return false}
+            return seen.insert(row.libraryProductKey ?? ["row",row.id]).inserted
+        }.sorted { a,b in
+            let order=a.title.localizedStandardCompare(b.title)
+            return order == .orderedSame ? a.id<b.id:order == .orderedAscending
+        }
+        copies=library
+        let plays=identity.groups(live.filter(\.countsAsPlay))
+        let metadata=Dictionary(profiles.map{($0.identity,$0)},uniquingKeysWith:{a,_ in a})
+        let items=identity.groups(library)
+        var started=[HomeGame](),backlog=[HomeGame](),missing=[HomeGame](),multi=[HomeGame]()
+        var brief=[HomeGame](),stars=[HomeGame](),active=[HomeGame]()
+        var covered=0,amount=0,hours=0
+        var expenses=[String:Int]()
+        for row in library {
+            guard let cents=purchases.amounts[row.id],(0...GamePurchases.limit).contains(cents) else {continue}
+            expenses[row.platform,default:0]+=cents
+            if let minutes=row.minutes,(1...100_000_000).contains(minutes) {
+                covered+=1;amount+=cents;hours+=minutes
+            }
+        }
+        paidCount=library.filter{purchases.amounts[$0.id] != nil}.count
+        paidCents=expenses.values.reduce(0,+)
+        timedCount=covered
+        hourlyCNY=hours>0 ? Double(amount)*0.6/Double(hours):nil
+        spending=PlayBreakdown.sorted(expenses)
+        var processed=Set<String>()
+        for row in library {
+            let key=identity.key(row)
+            guard processed.insert(key).inserted,let versions=items[key] else {continue}
+            let names=Set(versions.map(\.platform)).sorted().joined(separator:" · ")
+            let linked=versions.compactMap{metadata[PersonalIdentity($0)]}
+            let recorded=playedSeconds(plays[key] ?? [])
+            let known=versions.compactMap(\.minutes).filter{(0...100_000_000).contains($0)}
+            let seconds=max(recorded,(known.max() ?? 0)*60)
+            let entry=HomeGame(row:row,subtitle:names)
+            let terminal=linked.contains{$0.status=="放弃" || $0.status=="通关" || !$0.completionDates.isEmpty}
+            if versions.count>1 {
+                multi.append(contentsOf:versions.map{HomeGame(row:$0,subtitle:$0.platform+" · "+($0.account ?? "本机"))})
+            }
+            if linked.contains(where:\.favorite) {stars.append(entry)}
+            if !terminal && linked.contains(where:{$0.status=="在玩" || $0.collections.contains("即将通关")}) {active.append(entry)}
+            if seconds>0 || linked.contains(where:{$0.status=="在玩" || $0.status=="通关" || !$0.completionDates.isEmpty}) {
+                started.append(entry)
+                if seconds>0 && seconds<3600 && !terminal && known.count==versions.count {
+                    brief.append(HomeGame(row:row,subtitle:names+" · "+shortTime(seconds)))
+                }
+            } else if known.count==versions.count && !terminal {
+                backlog.append(entry)
+            } else {missing.append(entry)}
+        }
+        played=started;waiting=backlog;unknown=missing;duplicates=multi
+        shortPlays=brief;favorites=stars;unfinished=active
+    }
+}
