@@ -338,6 +338,7 @@ struct GenreBars: View {
         let values = PlayBreakdown.genres(ranking, metadata: model.metadata, catalogue: model.catalogueGenres)
         if values.isEmpty { Text("暂无已获取的类型资料").font(.subheadline).foregroundStyle(.secondary) }
         else {
+            if values.count>=3 {GenreRadar(values:Array(values.prefix(6)),ranking:ranking)}
             PlayBars(values: values, time: false)
             Text("按有类型资料的游戏统计，一款游戏可属于多个类型。").font(.caption).foregroundStyle(.secondary)
         }
@@ -451,5 +452,67 @@ struct AchievementPanel: View {
             snapshots = next
             loaded = scope
         } catch { if !Task.isCancelled { failed = true } }
+    }
+}
+
+private struct GenreRadar:View {
+    let values:[PlayBreakdown],ranking:[ReportRanking]
+    @EnvironmentObject private var model:PlayerJournalModel
+    @Environment(\.playlogAccent) private var accent
+    @State private var selected:String?
+    private func point(_ index:Int,_ scale:CGFloat,_ size:CGSize)->CGPoint {
+        let angle=Double(index)*2*Double.pi/Double(values.count)-Double.pi/2
+        let radius=max(0,min(size.width,size.height)/2-24)*scale
+        return CGPoint(x:size.width/2+radius*CGFloat(cos(angle)),y:size.height/2+radius*CGFloat(sin(angle)))
+    }
+    private func polygon(_ size:CGSize,_ scale:(Int)->CGFloat)->Path {
+        var outline=Path()
+        for index in values.indices {
+            let vertex=point(index,scale(index),size)
+            if index==0 {outline.move(to:vertex)} else {outline.addLine(to:vertex)}
+        }
+        outline.closeSubpath()
+        return outline
+    }
+    private func matches(_ name:String)->[ReportRanking] {
+        ranking.filter{ rank in
+            rank.rows.contains {row in
+                let key=PersonalIdentity(row)
+                return (model.metadata[key]?.genres ?? model.catalogueGenres[key] ?? []).contains(name)
+            }
+        }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            GeometryReader { region in
+                let size=region.size
+                let maxCount=CGFloat(max(1,values.first?.value ?? 0))
+                ZStack {
+                    ForEach(1...4,id:\.self) {level in
+                        polygon(size){_ in CGFloat(level)/4}.stroke(Color.secondary.opacity(0.22),lineWidth:1)
+                    }
+                    let area=polygon(size){CGFloat(values[$0].value)/maxCount}
+                    area.fill(accent.opacity(0.19))
+                    area.stroke(accent,style:StrokeStyle(lineWidth:2,lineJoin:.round))
+                    ForEach(values.indices,id:\.self) {i in
+                        let item=values[i]
+                        Button {selected=selected==item.title ? nil:item.title} label:{
+                            Text(item.title).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                                .frame(width:76,height:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(selected==item.title ? accent:Color.primary)
+                         .position(point(i,1.18,size))
+                         .accessibilityLabel(item.title+"，\(item.value) 款")
+                    }
+                }
+            }.frame(height:224).padding(.horizontal,16)
+            if let selected,values.contains(where:{$0.title==selected}) {
+                VStack(alignment:.leading,spacing:6) {
+                    Text(selected+" · 相关游戏").font(.subheadline.bold())
+                    ForEach(matches(selected)) {rank in
+                        LabeledContent(rank.title,value:shortTime(rank.seconds)).font(.caption)
+                    }
+                }
+            }
+        }.gameSelection(selected)
     }
 }

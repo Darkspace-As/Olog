@@ -21,10 +21,12 @@ struct StatGrid: View {
 struct PlayBars: View {
     let values: [PlayBreakdown]
     var time = true
+    @State private var selected:String?
     var body: some View {
         let peak = max(1, values.map(\.value).max() ?? 0)
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(values) { item in
+            ForEach(Array(values.enumerated()),id:\.offset) { i,item in
+                Button {selected=selected==String(i) ? nil:String(i)} label:{
                 VStack(spacing: 5) {
                     HStack {
                         Text(item.title)
@@ -32,8 +34,16 @@ struct PlayBars: View {
                         Text(time ? shortTime(item.value) : "\(item.value) 款").monospacedDigit()
                     }.font(.caption)
                     ProgressView(value: Double(item.value), total: Double(peak))
-                }.accessibilityElement(children: .combine)
+                    if selected==String(i) {
+                        let total=values.reduce(0){$0+$1.value}
+                        let share=Double(item.value)/Double(max(1,total))
+                        Text((time ? "占所列时长 ":"占所列分类次数 ")+share.formatted(.percent.precision(.fractionLength(1))))
+                            .font(.caption.bold()).frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }.frame(minHeight:38).contentShape(Rectangle()).accessibilityElement(children:.combine)
+                }.buttonStyle(.plain)
             }
+        }.gameSelection(selected).onChange(of:values.map(\.title)){_,_ in selected=nil
         }
     }
 }

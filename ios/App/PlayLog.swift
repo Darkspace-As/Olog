@@ -621,6 +621,12 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 }
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:NavigationGlyph.library.title,root:true))
              .toolbar {
+                 ToolbarItem(placement:.topBarLeading) {
+                     PlayLogRootLink {
+                         CareerTimeline(rows:rows,scope:ActivityScope(base:connected ? URL(string:host):nil,key:key,archive:archiveId))
+                     } label:{Label("生涯时间轴",systemImage:"clock.arrow.circlepath")}
+                         .accessibilityIdentifier("footprint.career")
+                 }
                  ToolbarItem(placement:.topBarTrailing) {
                      Button {selected=Date.now} label:{Label("回到今天",systemImage:"calendar.badge.clock")}
                          .disabled(Calendar.current.isDateInToday(selected))

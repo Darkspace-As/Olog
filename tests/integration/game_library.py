@@ -46,6 +46,9 @@ def main():
         declaration("App/PlayLog.swift", "func playedSeconds("),
         declaration("Journal/PlayerJournal.swift", "struct GameMetadata:"),
         declaration("Journal/Insights.swift", "struct ReportRanking:"),
+        *(declaration("Journal/Insights.swift", name) for name in (
+            "struct UsageBar:", "struct ReportBreakdown ", "struct UsageReportInput:", "struct UsageReportResult ", "struct CareerEvents ",
+        )),
         declaration("Journal/TodayModules.swift", "enum RecentPlayPreview "),
         *(declaration("Journal/TodayModules.swift", name) for name in (
             "enum WidgetGroup:", "enum TodayModule:", "struct TodayLayout:", "struct HomeBlock:",
@@ -230,6 +233,20 @@ timed.start=midnight
 let mix=HomeSnapshot(HomeInput(rows:[steam,timed],groups:[],profiles:[],day:day,calendar:cal))
 precondition(mix.libraryPlaytime?.seconds==7200 && mix.total==1200 && mix.today.seconds==1200)
 print("PASS: home retains two explicit sources, 2 hours platform and 20 minutes logged")
+do {
+    var current=timed
+    current.id="later";current.start+=7*86400;current.end+=7*86400
+    let period=[current,timed,steam]
+    let requested=UsageReportInput(rows:period,identityRows:period,links:[],range:7,focus:nil,platform:"",anchor:current.date,calendar:cal)
+    let report=requested.result()
+    precondition(report.ranking.count==1 && report.previous[report.ranking[0].id]==1)
+    precondition(report.breakdown.weekdays.map(\.value).reduce(0,+)==1200)
+    let next=HomeSnapshot(HomeInput(rows:period,groups:[],profiles:[],day:current.date,calendar:cal))
+    precondition(next.priorWeekSeconds==1200 && next.week.seconds==1200)
+    let timeline=CareerEvents(rows:period,links:[],profiles:[],calendar:cal)
+    precondition(timeline.years.flatMap(\.events).count==1 && timeline.years.first?.events.first?.date==timed.date)
+    print("PASS: equal-period ranking, local weekday totals, same weekday comparison and career without imported timestamps")
+}
 let summary=LibraryPlaytime(rows,identity:GameIdentity(rows,links:merged))
 precondition(summary.seconds==7200 && summary.played==1 && summary.parts.count==1)
 let expanded=(1...8).map{copy("GOG",String($0),"Entry \($0)",$0)}+[deleted,session]
