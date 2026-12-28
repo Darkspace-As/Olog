@@ -8,7 +8,7 @@ targets:
   PlayLog:
     type: application
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.0"
     dependencies:
       - package: BookLog
         product: BookLogUI
@@ -28,11 +28,11 @@ targets:
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
       SWIFT_VERSION: "5.0"
       MARKETING_VERSION: "0.4"
-      CURRENT_PROJECT_VERSION: "10"
+      CURRENT_PROJECT_VERSION: "11"
   PlayLogTests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.0"
     sources:
       - ../ios-tests
     dependencies:
@@ -44,7 +44,7 @@ targets:
   PlayLogUITests:
     type: bundle.ui-testing
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.0"
     sources:
       - ../ios-ui-tests
     dependencies:

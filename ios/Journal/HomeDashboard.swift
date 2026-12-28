@@ -4,6 +4,7 @@ struct HomeDashboard: View {
     let scope: String
     let context: GameContext
     let message: String
+    let open: @MainActor (PlayLogRootRoute) -> Void
     @AppStorage private var saved: Data
     @AppStorage private var annualFilter: String
     @EnvironmentObject private var model: PlayerJournalModel
@@ -14,7 +15,8 @@ struct HomeDashboard: View {
     @State private var source: HomeInput?
     @State private var result: HomeSnapshot?
 
-    init(scope: String, context: GameContext, message: String) {
+    init(scope: String, context: GameContext, message: String, open: @escaping @MainActor (PlayLogRootRoute) -> Void) {
+        self.open = open
         self.scope = scope
         self.context = context
         self.message = message
@@ -32,7 +34,7 @@ struct HomeDashboard: View {
         Group {
             if let result, source == target {
                 ForEach(modules) { module in
-                    widget(module, result).modifier(PlayLogModuleRow())
+                    widget(module, result)
                 }
             } else { ProgressView("正在整理游玩记录") }
         }
@@ -51,7 +53,7 @@ struct HomeDashboard: View {
     @ViewBuilder private func widget(_ module: TodayModule, _ data: HomeSnapshot) -> some View {
         switch module {
         case .week: HomeHero(data: data, scope: scope, message: message)
-        case .resume: GameRail(title: module.title, games: data.library, context: context, empty: "游戏库暂无游戏")
+        case .resume: GameRail(title: module.title, games: data.library, context: context, empty: "游戏库暂无游戏", poster: true)
         case .tools: ToolShelf(scope: scope, rows: context.rows, home: true)
         case .goal: GoalCard(seconds: data.today.seconds, scope: scope)
         case .recent: GameRail(title: module.title, games: data.recent, context: context)
@@ -62,9 +64,9 @@ struct HomeDashboard: View {
         case .close: GameRail(title: module.title, games: data.close, context: context, empty: "暂无标记为即将通关的游戏")
         case .dormant: GameRail(title: module.title, games: data.dormant, context: context, empty: "暂无超过 30 天没玩的游戏")
         case .releases: NewReleaseRail(context: context)
-        case .memories: GameRail(title: module.title, games: data.memories, context: context, empty: "往年今天没有记录")
+        case .picks, .memories, .monthlyReview, .reports, .statistics: report(module, data)
+        case .metrics: LifetimeSummary(data: data)
         case .timeline: GameRail(title: module.title, games: data.timeline, context: context)
-        case .reports: reports(data)
         case .achievements:
             AchievementPanel(rows: context.rows, scope: context.scope, year: nil).modifier(PlayLogCard())
         default:
@@ -77,8 +79,6 @@ struct HomeDashboard: View {
 
     @ViewBuilder private func metrics(_ module: TodayModule, _ data: HomeSnapshot) -> some View {
         switch module {
-        case .metrics:
-            StatGrid(metrics: [("累计时长", shortTime(data.total)), ("玩过", "\(data.played) 款"), ("今年玩过", "\(data.year.games.count) 款")])
         case .heatmap:
             ActivityHeatmap(days: data.days)
         case .streak:
@@ -126,42 +126,83 @@ struct HomeDashboard: View {
         }
     }
 
-    private func shortcut<Destination: View>(_ title: String, _ symbol: String, @ViewBuilder destination: @escaping @MainActor () -> Destination) -> some View {
-        PlayLogRootLink(destination: destination) {
-            VStack(spacing: 7) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(Color.accentColor)
-                Text(title).font(.caption.bold()).multilineTextAlignment(.center)
-            }.frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+    @ViewBuilder private func report(_ module: TodayModule, _ data: HomeSnapshot) -> some View {
+        switch module {
+        case .reports:
+            shortcut(module, "\(data.year.games.count) 款  ·  \(shortTime(data.year.seconds))", .indigo, "today.annual") {
+                AnnualPlayReport(rows: context.rows, identityRows: context.rows, scope: context.scope)
+            }
+        case .statistics:
+            shortcut(module, "本周  \(shortTime(data.week.seconds))", .blue, "today.statistics") {
+                PlayReport(rows: context.rows, identityRows: context.rows)
+            }
+        case .picks:
+            shortcut(module, data.waiting.isEmpty ? "暂无待玩游戏" : "待玩 \(data.waiting.count) 款", .orange, "today.picks") {
+                HomeGameList(title: module.title, games: data.waiting, context: context)
+            }
+        case .memories:
+            shortcut(module, data.memories.first?.row.title ?? "往年今天没有记录", .teal, "today.memories") {
+                HomeGameList(title: module.title, games: data.memories, context: context)
+            }
+        case .monthlyReview:
+            shortcut(module, "本月 \(data.monthActive) 天  ·  \(shortTime(data.month.seconds))", .purple, "today.monthlyReview") {
+                MonthlyRecapPage(rows: context.rows, links: groups.snapshot.groups)
+            }
+        default: EmptyView()
+        }
     }
 
-    private func reports(_ data: HomeSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                PlayLogRootLink {
-                    PlayReport(rows: context.rows, identityRows: context.rows)
-                } label: {
-                    Label("游玩统计", systemImage: "chart.bar.fill").font(.subheadline.bold()).modifier(PlayLogCard())
-                }.buttonStyle(.plain)
-                PlayLogRootLink {
-                    AnnualPlayReport(rows: context.rows, identityRows: context.rows, scope: context.scope)
-                } label: {
-                    Label("年度游戏报告", systemImage: "calendar").font(.subheadline.bold())
-                        .foregroundStyle(layout.heroInk).modifier(PlayLogCard(hero: true))
-                }.buttonStyle(.plain).accessibilityIdentifier("today.annual")
-            }
-            HStack(spacing: 4) {
-                shortcut("今天玩什么", "dice") {
-                    HomeGameList(title: "今天玩什么", games: data.waiting, context: context)
+    private func shortcut<Destination: View>(_ module: TodayModule, _ subtitle: String, _ tint: Color, _ identifier: String,
+                                             @ViewBuilder destination: @escaping @MainActor () -> Destination) -> some View {
+        Button { open(PlayLogRootRoute(destination: destination)) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: module.icon).font(.title3.weight(.semibold))
+                    .foregroundStyle(tint).frame(width: 44, height: 44)
+                    .background(tint.opacity(0.13), in: .rect(cornerRadius: 15))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(module.title).font(.headline)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                shortcut("那年今日", "clock.arrow.circlepath") {
-                    HomeGameList(title: "那年今日", games: data.memories, context: context)
-                }
-                shortcut("月度回顾", "calendar") {
-                    MonthlyRecapPage(rows: context.rows, links: groups.snapshot.groups)
-                }
-            }.modifier(PlayLogCard(inset: 8))
-        }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }.padding(14).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 23))
+         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct LifetimeSummary: View {
+    let data: HomeSnapshot
+    @Environment(\.playlogAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var size
+
+    private var ring: some View {
+        let share = Double(data.year.games.count) / Double(max(1, data.played))
+        return ZStack {
+            Circle().stroke(accent.opacity(0.12), lineWidth: 7)
+            Circle().trim(from: 0, to: min(1, max(0, share)))
+                .stroke(AngularGradient(colors: [accent, .mint], center: .center), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 1) {
+                Text(data.year.games.count.formatted()).font(.headline.monospacedDigit()).minimumScaleFactor(0.6).lineLimit(1)
+                Text("今年玩过").font(.caption2).foregroundStyle(.secondary)
+            }.padding(8)
+        }.frame(width: 84, height: 84)
+    }
+
+    var body: some View {
+        let stack = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 12))
+        stack {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("总游玩时间", systemImage: "clock.fill").font(.subheadline.weight(.medium)).foregroundStyle(accent)
+                Text(shortTime(data.total)).font(.system(.title, design: .rounded, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+                Text("玩过 \(data.played) 款  ·  最长连续 \(data.best) 天").font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if size.isAccessibilitySize { Text("今年玩过 \(data.year.games.count) 款") }
+            else { ring }
+        }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
     }
 }
 

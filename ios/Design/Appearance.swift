@@ -372,46 +372,25 @@ enum PlayLogChromeSurface {
         return AnyShapeStyle(material)
     }
 }
-struct PlayLogActionSurface:ViewModifier {
-    @Environment(\.playlogGlass) private var glass
+/// Leave tab and navigation bars to the system. Custom actions float above content.
+struct PlayLogActionSurface: ViewModifier {
+    @Environment(\.playlogGlass) private var enabled
     @Environment(\.accessibilityReduceTransparency) private var reduce
-    @Environment(\.playlogLayout) private var layout
-    func body(content:Content)->some View {
-        content
-            .background(PlayLogChromeSurface.style(glass,reduceTransparency:reduce,layout:layout))
-            .overlay(alignment:.top){Divider().accessibilityHidden(true)}
-    }
-}
-
-/// Use Apple's system Liquid Glass rather than overriding its appearance.
-/// Keep the pre-iOS 26 material preference for older devices.
-struct PlayLogChrome: ViewModifier {
-    let glass: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.playlogLayout) private var layout
-    @ViewBuilder func body(content:Content) -> some View {
-        if #available(iOS 26, *) {
-            content
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        if enabled && !reduce {
+            content.glassEffect(.regular, in: shape).padding(.horizontal, 12).padding(.bottom, 6)
         } else {
-            content
-                .toolbarBackground(PlayLogChromeSurface.style(glass,reduceTransparency:reduceTransparency,layout:layout),for:.navigationBar,.tabBar)
-                .toolbarBackground(.visible,for:.navigationBar,.tabBar)
+            content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+                .padding(.horizontal, 12).padding(.bottom, 6)
         }
     }
 }
 
 struct PlayLogNativeTabs: ViewModifier {
-    @AppStorage("playlogTabMinimize") private var minimize = false
-    @ViewBuilder func body(content:Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26, *) {
-            content.tabBarMinimizeBehavior(minimize ? .onScrollDown : .never)
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
+    @AppStorage("playlogTabMinimize") private var minimize = true
+    func body(content: Content) -> some View {
+        content.tabBarMinimizeBehavior(minimize ? .onScrollDown : .never)
     }
 }
 
@@ -455,7 +434,7 @@ struct AppearanceSettings: View {
     @AppStorage("appearanceMode") private var mode = PlayLogMode.system.rawValue
     @AppStorage("appearancePalette") private var palette = PlayLogPalette.sea.rawValue
     @AppStorage("appearanceGlass") private var glass = true
-    @AppStorage("playlogTabMinimize") private var minimizeTabs = false
+    @AppStorage("playlogTabMinimize") private var minimizeTabs = true
     @AppStorage("appearanceLayout") private var layoutKey = PlayLogLayout.arena.rawValue
     @AppStorage("shelfPresentation") private var shelfPresentation = "automatic"
     @Environment(\.dynamicTypeSize) private var type
@@ -541,7 +520,7 @@ struct AppearanceSettings: View {
                     LabeledContent { Text((PlayLogMode(rawValue:mode) ?? .system).title) } label: {Label("显示模式",systemImage:"sun.max")}
                 }.accessibilityIdentifier("appearance.mode")
                 NavigationLink { materialSettings } label: {
-                    LabeledContent { Text(glass ? "开启":"关闭") } label: {Label("液态模糊",systemImage:"rectangle.on.rectangle.angled")}
+                    LabeledContent { Text(glass ? "开启":"关闭") } label: {Label("液态玻璃",systemImage:"rectangle.on.rectangle.angled")}
                 }.accessibilityIdentifier("appearance.material")
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"配色与显示"))
@@ -590,9 +569,9 @@ struct AppearanceSettings: View {
     private var materialSettings:some View {
         Form {
             Section {
-                Toggle("液态模糊",isOn:$glass).accessibilityIdentifier("appearance.glass")
+                Toggle("悬浮操作区使用液态玻璃",isOn:$glass).accessibilityIdentifier("appearance.glass")
             } footer: {
-                Text("旧版 iOS 导航栏与固定操作区的材质偏好；iOS 26 及以后导航玻璃效果由系统设置控制。")
+                Text("此选项控制悬浮操作区。导航栏与底栏跟随系统液态玻璃和辅助功能设置。")
             }
             Section("材质预览") {
                 ZStack(alignment:.bottom) {
@@ -604,7 +583,7 @@ struct AppearanceSettings: View {
                     }.padding(12).frame(maxWidth:.infinity).modifier(PlayLogActionSurface())
                 }.frame(height:112).clipShape(.rect(cornerRadius:12)).accessibilityHidden(true)
             }
-        }.navigationTitle("液态模糊").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
+        }.navigationTitle("液态玻璃").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
     }
 
     private var shelfSettings: some View {

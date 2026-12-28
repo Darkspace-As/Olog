@@ -146,7 +146,7 @@ public extension EnvironmentValues {
             NavigationStack {LibraryPage(model:model)}.tabItem{Label("书架",systemImage:"books.vertical")}.tag(1)
             NavigationStack {ArchivePage(model:model)}.tabItem{Label("档案",systemImage:"chart.bar.xaxis")}.tag(2)
             NavigationStack {SettingsPage(model:model,theme:$theme,importFile:{importFile=true},presentSwitcher:presentSwitcher)}.tabItem{Label("我的",systemImage:"person.crop.circle")}.tag(3)
-        }
+        }.modifier(BookFloatingTabs())
             } // available tab navigation
         }
     }
@@ -3198,5 +3198,16 @@ private struct SmartShelfEditor:View {
         Section{Picker("阅读状态",selection:$filter){ForEach(ShelfFilter.allCases,id:\.self){Text($0.label).tag($0)}};Picker("排序",selection:$sort){ForEach(ShelfSort.allCases,id:\.self){Text($0.label).tag($0)}};Picker("分类",selection:$category){Text("全部分类").tag(String?.none);ForEach(model.categories){c in Text(c.name).tag(Optional(c.id))}}}
         if failed{Text("未保存，请检查名称或筛选条件。 ").foregroundStyle(.secondary)}
     }.navigationTitle(expected == nil ? "新建书架":"编辑书架").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(saving)};ToolbarItem(placement:.confirmationAction){Button("保存"){Task{saving=true;defer{saving=false};do{try await model.saveShelf(expected,name:name,query:query,filter:filter,sort:sort,category:category);dismiss()}catch{failed=true}}}.disabled(saving || model.busy || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || name.utf8.count>120 || query.utf8.count>2048)}}.interactiveDismissDisabled(saving)}
+}
+
+private struct BookFloatingTabs: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { content.tabBarMinimizeBehavior(.onScrollDown) }
+        else { content }
+        #else
+        content
+        #endif
+    }
 }
 #endif

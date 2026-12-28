@@ -92,6 +92,8 @@ private struct AddDiscoveryRegion: View {
 struct DiscoveryTabs: View {
     let titles: [String]
     @Binding var selection: String
+    @Namespace private var highlight
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var unread = 0
     let scroll: () -> Void
     var body: some View {
@@ -99,19 +101,23 @@ struct DiscoveryTabs: View {
             ForEach(titles, id: \.self) { title in
                 let selected = selection == title
                 Button {
-                    selection = title
+                    withAnimation(reduced ? nil : .snappy) { selection = title }
                     scroll()
                 } label: {
                     HStack(spacing: 5) {
                         Text(title).font(.subheadline.weight(selected ? .bold : .medium))
                         if title == "提醒", unread > 0 { Text(unread.formatted()).font(.caption.bold()).foregroundStyle(Color.accentColor) }
                     }.frame(maxWidth: .infinity, minHeight: 36)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(selected ? 1 : 0), in: Capsule())
+                    .background {
+                        if selected {
+                            Capsule().fill(Color.accentColor.opacity(0.15))
+                                .matchedGeometryEffect(id: "active", in: highlight)
+                        }
+                    }
                     .contentShape(Capsule())
                 }.buttonStyle(.plain).foregroundStyle(selected ? Color.primary : Color.secondary)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(4).background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().stroke(.secondary.opacity(0.18), lineWidth: 0.5))
+        }.padding(4).glassEffect(.regular, in: Capsule())
     }
 }

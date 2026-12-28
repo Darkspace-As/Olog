@@ -551,6 +551,24 @@ final class NavigationUITests: XCTestCase {
         expectRoot(app,"我的")
     }
 
+    @MainActor func testHomeShortcutsPopOnce() {
+        let app = launch()
+        expectRoot(app, "首页")
+        for (id, title) in [("annual", "年度游戏报告"), ("picks", "今天玩什么"), ("memories", "那年今日"), ("monthlyReview", "月度回顾")] {
+            let control = app.buttons["today." + id]
+            for _ in 0..<6 {
+                if control.exists && control.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(control.waitForExistence(timeout: 8))
+            control.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
+            back(app)
+            XCTAssertTrue(app.navigationBars["首页"].waitForExistence(timeout: 8))
+            XCTAssertFalse(app.navigationBars[title].exists)
+        }
+    }
+
     @MainActor func testLibraryToolbarAndReturn() {
         let app = launch()
         selectRoot(app,"游戏库")

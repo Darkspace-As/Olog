@@ -423,29 +423,141 @@ struct FollowedDiscovery: View {
     }
 }
 
+private final class DetailInput {
+    let seed: StoreItem
+    let entries: [Session]
+    let base: URL?
+    let key: String
+    let shopRegion: String?
+    let catalogPlatform: String
+    let consoleOffer: ConsoleCatalog.Offer?
+    let catalogVersions: [Session]
+    let sourceAccount: BrowserProfile?
+    let sourceProduct: Candidate?
+    let receiveGenres: (([String]) -> Void)?
+    init(_ seed: StoreItem, _ entries: [Session], _ base: URL?, _ key: String, _ region: String?,
+         _ platform: String, _ offer: ConsoleCatalog.Offer?, _ versions: [Session],
+         _ account: BrowserProfile?, _ product: Candidate?, _ callback: (([String]) -> Void)?) {
+        self.seed = seed
+        self.entries = entries
+        self.base = base
+        self.key = key
+        shopRegion = region
+        catalogPlatform = platform
+        consoleOffer = offer
+        catalogVersions = versions
+        sourceAccount = account
+        sourceProduct = product
+        receiveGenres = callback
+    }
+}
+
+@Observable private final class DetailPayload {
+    var detail: StoreItem?
+    var rating: OpinionPage?
+    var recentRating: OpinionPage?
+    var page = OpinionPage()
+    var tracked: WatchedGame?
+}
+
+/// Build large sections in their own SwiftUI body rather than eagerly
+/// building every secondary destination on the initial navigation stack.
+private struct DetailSection<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
+private struct DetailGallery: View {
+    let title: String
+    let appID: Int
+    let pictures: [String]
+    @State private var selected: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var visible: String? {
+        if let selected, pictures.contains(selected) { return selected }
+        return pictures.first
+    }
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(pictures, id: \.self) { address in
+                        GameCover(title: title, source: address, steam: address == pictures.first ? appID : nil)
+                            .containerRelativeFrame(.horizontal)
+                            .id(address)
+                    }
+                }.scrollTargetLayout()
+            }.scrollTargetBehavior(.paging).scrollPosition(id: $selected)
+             .aspectRatio(1.86, contentMode: .fit)
+             .overlay(alignment: .topTrailing) {
+                if let visible, let i = pictures.firstIndex(of: visible), pictures.count > 1 {
+                    Text("\(i + 1) / \(pictures.count)").font(.caption2.bold().monospacedDigit())
+                        .padding(7).glassEffect(.regular, in: Capsule()).padding(10)
+                }
+             }
+            if pictures.count > 1 {
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 6) {
+                            ForEach(Array(pictures.enumerated()), id: \.element) { index, address in
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .snappy) { selected = address }
+                                } label: {
+                                    StoreArt(address: address, ratio: 1.8).frame(width: 71)
+                                        .clipShape(.rect(cornerRadius: 7))
+                                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(visible == address ? Color.accentColor : .clear, lineWidth: 2) }
+                                }.id(address).accessibilityLabel("图片 \(index + 1)")
+                            }
+                        }
+                    }.onChange(of: visible) { _, url in if let url { reader.scrollTo(url, anchor: .center) } }
+                }
+            }
+        }.onChange(of: pictures) { _, _ in selected = visible }
+    }
+}
+
 struct SteamDetail: View {
     @Environment(\.playlogLayout) private var visualStyle
     @Environment(\.playlogPalette) private var palette
     @Environment(\.playlogArchive) private var archive
     @Environment(\.playlogProof) private var proof
     @Environment(\.playlogAccent) private var accent
-    let seed:StoreItem
-    var entries: [Session] = []
-    var base: URL? = nil
-    var key = ""
-    var shopRegion: String? = nil
-    var catalogPlatform:String = "Steam"
-    var catalogVersions:[Session]=[]
-    var sourceAccount:BrowserProfile?=nil
-    var sourceProduct:Candidate?=nil
-    var receiveGenres: (([String]) -> Void)? = nil
+    // Keep the navigation value small. The store payload, account snapshot and
+    // nested SwiftUI state used to be copied into every destination on push.
+    private let input: DetailInput
+    init(seed: StoreItem, entries: [Session] = [], base: URL? = nil, key: String = "",
+         shopRegion: String? = nil, catalogPlatform: String = "Steam",
+         consoleOffer: ConsoleCatalog.Offer? = nil, catalogVersions: [Session] = [],
+         sourceAccount: BrowserProfile? = nil, sourceProduct: Candidate? = nil,
+         receiveGenres: (([String]) -> Void)? = nil) {
+        input = DetailInput(seed, entries, base, key, shopRegion, catalogPlatform, consoleOffer,
+                            catalogVersions, sourceAccount, sourceProduct, receiveGenres)
+    }
+    private var seed: StoreItem { input.seed }
+    private var entries: [Session] { input.entries }
+    private var base: URL? { input.base }
+    private var key: String { input.key }
+    private var shopRegion: String? { input.shopRegion }
+    private var catalogPlatform: String { input.catalogPlatform }
+    private var consoleOffer: ConsoleCatalog.Offer? { input.consoleOffer }
+    private var catalogVersions: [Session] { input.catalogVersions }
+    private var sourceAccount: BrowserProfile? { input.sourceAccount }
+    private var sourceProduct: Candidate? { input.sourceProduct }
+    private var receiveGenres: (([String]) -> Void)? { input.receiveGenres }
+    @State private var payload = DetailPayload()
     @AppStorage("steamRegion") private var savedRegion = "cn"
     private var region: String { shopRegion ?? savedRegion }
     @Environment(\.scenePhase) private var scene
     @State private var tab = "概览"
     @State private var reviewType = 0
-    @State private var rating: OpinionPage?
-    @State private var recentRating: OpinionPage?
+    private var rating: OpinionPage? {
+        get { payload.rating }
+        nonmutating set { payload.rating = newValue }
+    }
+    private var recentRating: OpinionPage? {
+        get { payload.recentRating }
+        nonmutating set { payload.recentRating = newValue }
+    }
     @State private var ratingStale=false
     @State private var recentStale=false
     @State private var readingRating=false
@@ -458,7 +570,10 @@ struct SteamDetail: View {
     @State private var readingPlayers = false
     @State private var playersRequest:ScopedRequest?
     @State private var playersFailed = false
-    @State private var detail: StoreItem?
+    private var detail: StoreItem? {
+        get { payload.detail }
+        nonmutating set { payload.detail = newValue }
+    }
     @State private var detailRequest: ScopedRequest?
     @State private var detailScope: [String]?
     @State private var detailLoading = false
@@ -479,7 +594,10 @@ struct SteamDetail: View {
     @State private var failed = false
     @State private var language = "all"
     @State private var order = 0
-    @State private var page = OpinionPage()
+    private var page: OpinionPage {
+        get { payload.page }
+        nonmutating set { payload.page = newValue }
+    }
     @State private var reviewPages = PageWindow<String>()
     @State private var reviewsLoadedScope:[String]?
     @State private var retryReviews = false
@@ -677,38 +795,8 @@ struct SteamDetail: View {
         if section=="游戏" && tab=="评测" {await loadReviews()}
     }
 
-    @State private var picture=0
-    private var gallery:some View {
-        let pictures=game.galleryPictures
-        return VStack(spacing:7) {
-            TabView(selection:$picture) {
-                ForEach(pictures.indices,id:\.self) { i in
-                    if i==0 {
-                        GameCover(title:game.name,source:game.header,steam:game.id).tag(i)
-                    } else {
-                        StoreArt(address:pictures[i],ratio:1.78).tag(i)
-                    }
-                }
-            }.tabViewStyle(.page(indexDisplayMode:.never)).aspectRatio(1.86,contentMode:.fit)
-             .overlay(alignment:.topTrailing) {
-                 Text("\(picture+1) / \(pictures.count)").font(.caption2.monospacedDigit().bold()).padding(6)
-                     .foregroundStyle(.white).background(.black.opacity(0.6),in:Capsule()).padding(10)
-             }
-            if pictures.count>1 {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        LazyHStack(spacing:6) {
-                            ForEach(pictures.indices,id:\.self) { i in
-                                Button {picture=i} label:{
-                                    StoreArt(address:pictures[i],ratio:1.8).frame(width:71).clipShape(.rect(cornerRadius:5))
-                                        .overlay {RoundedRectangle(cornerRadius:5).stroke(picture==i ? accent:.clear,lineWidth:3)}
-                                }.id(i).accessibilityLabel("图片 "+String(i+1))
-                            }
-                        }.padding(.vertical,2)
-                    }.onChange(of:picture) {_,i in proxy.scrollTo(i,anchor:.center)}
-                }
-            }
-        }.onChange(of:pictures){_,next in if picture>=next.count {picture=0}}
+    private var gallery: some View {
+        DetailGallery(title: game.name, appID: seed.id, pictures: game.galleryPictures)
     }
     private var summary:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -792,7 +880,10 @@ struct SteamDetail: View {
     @State private var rank:Int?
     @State private var supplementScope:[String]?
     @State private var watchScope:[String]?
-    @State private var tracked:WatchedGame?
+    private var tracked: WatchedGame? {
+        get { payload.tracked }
+        nonmutating set { payload.tracked = newValue }
+    }
     @State private var refreshingStats=0
     private var watch:WatchedGame? {
         guard watchScope==deckScope,tracked?.region==region,tracked?.appid==game.id else {return nil}
@@ -846,7 +937,7 @@ struct SteamDetail: View {
                 PriceWatchPanel(game:game,region:region,base:base,key:key,confirmed:confirmedDetail != nil) {scope,row in
                     watchScope=scope;tracked=row
                 }
-            }.background(.thinMaterial,in:Capsule())
+            }.glassEffect(.regular, in: Capsule())
         }.task(id:copied) {
             guard !copied.isEmpty else {return}
             do {try await Task.sleep(for:.seconds(1.4));copied=""} catch {}
@@ -885,12 +976,12 @@ struct SteamDetail: View {
         }.buttonStyle(.plain).accessibilityHint("筛选"+facet.title)
     }
     private var detailTags:some View {
-        let flags=game.featureLabels
+        let flags = Array(zip(game.featureLabels, [StoreSearch.Facet.language, .multiplayer, .online]))
         return ScrollView(.horizontal,showsIndicators:false) {
             HStack(spacing:6) {
-                chip(flags[0],.language,primary:true)
-                chip(flags[1],.multiplayer,primary:true)
-                chip(flags[2],.online,primary:true)
+                ForEach(Array(flags.enumerated()), id: \.offset) { _, flag in
+                    chip(flag.0, flag.1, primary: true)
+                }
                 ForEach(Array((game.genres.isEmpty ? game.searchTags:game.genres).enumerated()),id:\.offset) { _,name in
                     chip(name,.genre(name))
                 }
@@ -968,7 +1059,7 @@ struct SteamDetail: View {
             Divider()
             Text("支持语言").font(.headline)
             Text(verbatim:game.languages.isEmpty ? "Steam 未提供语言信息":game.languages).font(.subheadline)
-            if game.productType != "dlc" {Divider();deckStatus}
+            if game.productType != "dlc" {Divider();deckStatus.task(id: deckScope) { await loadDeck() }}
         }
     }
     private var requirementsPage:some View {
@@ -1038,7 +1129,7 @@ struct SteamDetail: View {
                 Divider()
                 mediaLink
             }
-            shortcuts
+            DetailSection { shortcuts }
             RelatedGamesStrip(game:game,entries:entries,region:region,base:base,key:key)
         }
     }
@@ -1073,8 +1164,8 @@ struct SteamDetail: View {
             ForEach(["概览","数据","评测"],id:\.self) {Text($0).tag($0)}
         }.pickerStyle(.segmented)
         switch tab {
-        case "概览":overview
-        case "数据":market
+        case "概览": DetailSection { overview }
+        case "数据": DetailSection { market }
         default:summary.modifier(PlayLogCard())
         }
     }
@@ -1102,9 +1193,10 @@ struct SteamDetail: View {
                 gallery.clipShape(.rect(cornerRadius:visualStyle.radius)).padding(.horizontal,PlayLogUI.pageMargin)
                 VStack(alignment:.leading,spacing:12) {
                     detailHeading
+                    if let consoleOffer { ConsolePrice(site: catalogPlatform, offer: consoleOffer) }
                     storeQuote
                     detailTags
-                    detailSelection
+                    DetailSection { detailSelection }
                 }.padding(.horizontal,PlayLogUI.pageMargin)
                 reviewRows
             }.padding(.top,PlayLogUI.tight).padding(.bottom,PlayLogUI.section)
@@ -1134,8 +1226,8 @@ struct SteamDetail: View {
 
     private var detailPage:some View {
         Group {
-            if section=="统计" {personal}
-            else {gameScroll}
+            if section=="统计" { DetailSection { personal } }
+            else { DetailSection { gameScroll } }
         }.modifier(PlayLogPageChrome(title:"游戏详情"))
          .toolbar {
             ToolbarItem(placement:.principal) {
@@ -1154,7 +1246,7 @@ struct SteamDetail: View {
     private var activePage:some View {
         detailPage.task(id:deckScope) {await loadSupplement()}
          .task(id:deckScope) { await loadDetail() }
-         .task(id:deckScope) {await loadDeck()}
+
          .task(id:pollingScope) {
             guard scene == .active,section=="游戏" else {return}
             while !Task.isCancelled {

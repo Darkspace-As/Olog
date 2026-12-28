@@ -367,7 +367,7 @@ public extension EnvironmentValues {
     @AppStorage("FilmLog.theme") private var theme = FilmTheme.midnight
     @AppStorage("FilmLog.appearance") private var appearance = FilmAppearance.system
     @AppStorage("FilmLog.compactLibrary") private var compact = false
-    @AppStorage("FilmLog.minimizeBar") private var minimize = false
+    @AppStorage("FilmLog.minimizeBar") private var minimize = true
     @AppStorage("FilmLog.posterStyle") private var posterStyle = PosterLayout.gallery
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.scenePhase) private var phase

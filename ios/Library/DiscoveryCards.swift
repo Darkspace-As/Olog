@@ -142,7 +142,7 @@ struct DiscoveryOpinion: View {
             } else if done {
                 Text("暂无可显示的 Steam 中文评测").font(.caption).foregroundStyle(.secondary)
             } else { ProgressView("读取 Steam 评测").font(.caption) }
-        }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
+        }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
         .task(id: item.id) {
             guard !done else { return }
             let result = try? await SteamStore.reviews(item.id, "schinese", 0, "*", limit: 3, gateway: gateway)

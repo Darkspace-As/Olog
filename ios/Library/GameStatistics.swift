@@ -67,7 +67,7 @@ struct GameStatistics:View {
                     Picker("选择账号",selection:Binding(get:{account},set:{selection=$0})) {
                         ForEach(all,id:\.self){name in Text(label(name)).tag(name)}
                     }.pickerStyle(.menu).padding(.horizontal,8)
-                        .background(.thinMaterial,in:Capsule())
+                        .glassEffect(.regular, in: Capsule())
                 }
                 GamePlayerPanel(game:game,context:context,region:region,platform:platform,account:account,
                                 accountLabel:account.isEmpty ? "本机档案":label(account),
@@ -177,7 +177,7 @@ private struct GamePlayerPanel:View {
             .overlay(alignment:.bottomLeading) {
                 HStack(spacing:12) {
                     if let profile {AccountBadge(profile:profile).overlay(Circle().stroke(.white.opacity(0.7),lineWidth:2))}
-                    else {Image(systemName:"person.fill").frame(width:48,height:48).background(.ultraThinMaterial,in:Circle())}
+                    else {Image(systemName:"person.fill").frame(width:48,height:48).glassEffect(.regular, in: Circle())}
                     VStack(alignment:.leading,spacing:4) {
                         Text(profile?.nickname ?? profile?.remoteName ?? accountLabel).font(.headline).lineLimit(1)
                         Text(platform+" · "+game.name).font(.caption).lineLimit(1)
