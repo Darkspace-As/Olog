@@ -158,7 +158,7 @@ struct HomeDashboard: View {
             HStack(spacing: 10) {
                 Image(systemName: module.icon).font(.title3.weight(.semibold))
                     .foregroundStyle(tint).frame(width: 44, height: 44)
-                    .background(tint.opacity(0.13), in: .rect(cornerRadius: 15))
+                    .background(tint.opacity(0.13), in: .rect(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(module.title).font(.headline)
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -167,7 +167,7 @@ struct HomeDashboard: View {
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.padding(11).contentShape(Rectangle())
         }.buttonStyle(.plain)
-         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 23))
+         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 10))
          .accessibilityIdentifier(identifier)
     }
 }
@@ -202,7 +202,7 @@ private struct LifetimeSummary: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             if size.isAccessibilitySize { Text("今年玩过 \(data.year.games.count) 款") }
             else { ring }
-        }.padding(PlayLogUI.standard).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+        }.padding(PlayLogUI.standard).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 10))
     }
 }
 

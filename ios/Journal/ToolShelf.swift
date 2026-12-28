@@ -114,7 +114,7 @@ enum BundledTools {
                         }
                         Text(row.app.name).font(.caption.bold()).lineLimit(fontSize.isAccessibilitySize ? nil:2).minimumScaleFactor(0.8)
                         Text(row.ready ? (row.pinned ? "已固定":"已开启"):(row.enabled ? "待授权":"已停用")).font(.caption2).foregroundStyle(.secondary)
-                    }.padding(8).frame(maxWidth:.infinity,alignment:.leading).glassEffect(.regular.interactive(),in:.rect(cornerRadius:14))
+                    }.padding(8).frame(maxWidth:.infinity,alignment:.leading).glassEffect(.regular.interactive(),in:.rect(cornerRadius:8))
                 }.buttonStyle(.plain).accessibilityIdentifier("tool.installed."+row.id).contextMenu {Button(ids(favorites).contains(row.id) ? "取消收藏":"收藏"){favorite(row.id)}}
             }
         }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)

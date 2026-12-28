@@ -107,7 +107,39 @@ extension BrowserProfile {
         let owner = site == .steam ? url.pathComponents.dropFirst().prefix(2).joined(separator:"/") : nil
         let expected=try? await browser.callAsyncJavaScript("return globalThis.playlogReadState?.expected ?? null",arguments:[:],in:nil,contentWorld:.defaultClient) as? Int
         guard browser.url==url,!Task.isCancelled else {throw LedgerError.stale}
-        return try AccountReading(self,rows:rows,owner:owner,name:name,expected:expected)
+        var enriched=self
+        if site == .steam, let owner, site.publicPlayer(owner)==owner {
+            // The public profile is optional. Never follow a redirect, carry login cookies,
+            // read a friend's private profile or let this block importing the library.
+            let publicCard = #"""
+            const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),2800)
+            try {
+             const r=await fetch('/'+owner+'/',{credentials:'omit',redirect:'error',signal:abort.signal})
+             if(!r.ok)return null
+             const html=await r.text()
+             if(html.length>3000000)return null
+             const el=document.createElement('template')
+             el.innerHTML=html
+             const doc=el.content
+             if(!doc.querySelector('.profile_header'))return null
+             const img=n=>n?.getAttribute('src')||''
+             const level=doc.querySelector('.persona_level .friendPlayerLevelNum')?.textContent?.trim()
+             const count=doc.querySelector('.profile_friend_links .profile_count_link_total, .profile_friends .profile_count_link_total')?.textContent?.replace(/[,\s]/g,'')
+             const friends=[...doc.querySelectorAll('.profile_friends .friendBlock .playerAvatar img, .profile_friends .friend_block_v2 .playerAvatar img')].slice(0,10).map(img)
+             const state=doc.querySelector('.profile_in_game')
+             return JSON.stringify({level:/^\d{1,5}$/.test(level)?+level:null,
+               friendCount:/^\d{1,7}$/.test(count)?+count:null, friends,
+               avatar:img(doc.querySelector('.playerAvatarAutoSizeInner img, .playerAvatar.profile_header_size img')),
+               presence:state?.classList.contains('in-game')?'游戏中':state?.classList.contains('online')?'在线':state?.classList.contains('offline')?'离线':null})
+            } catch {return null} finally {clearTimeout(timer)}
+            """#
+            if let raw=try? await browser.callAsyncJavaScript(publicCard,arguments:["owner":owner],in:nil,contentWorld:.defaultClient) as? String,
+               raw.utf8.count<16000,let result=try? JSONDecoder().decode(PublicPlayerCard.self,from:Data(raw.utf8)) {
+                enriched.playerCard=result.sanitized
+            } else {enriched.playerCard=nil}
+        }
+        guard browser.url==url,!Task.isCancelled else {throw LedgerError.stale}
+        return try AccountReading(enriched,rows:rows,owner:owner,name:name,expected:expected)
     }
 }
 
@@ -117,10 +149,15 @@ struct AccountBadge:View {
         Group {
             if let data=profile.portrait,let image=UIImage(data:data) {
                 Image(uiImage:image).resizable().scaledToFill()
+            } else if let url=profile.playerCard?.avatar.flatMap(PublicPlayerCard.imageURL) {
+                AsyncImage(url:url) { phase in
+                    if let image=phase.image {image.resizable().scaledToFill()}
+                    else {PlatformMark(site:profile.site,size:25)}
+                }
             } else {
                 PlatformMark(site:profile.site,size:29).foregroundStyle(profile.site.ink)
             }
-        }.frame(width:42,height:42).background(Color(uiColor:.secondarySystemGroupedBackground),in:.circle).clipShape(.circle)
+        }.frame(width:42,height:42).background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:6)).clipShape(.rect(cornerRadius:6))
     }
 }
 

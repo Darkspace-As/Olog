@@ -67,7 +67,7 @@ struct GameStatistics:View {
                     Picker("选择账号",selection:Binding(get:{account},set:{selection=$0})) {
                         ForEach(all,id:\.self){name in Text(label(name)).tag(name)}
                     }.pickerStyle(.menu).padding(.horizontal,8)
-                        .glassEffect(.regular, in: Capsule())
+                        .glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
                 }
                 GamePlayerPanel(game:game,context:context,region:region,platform:platform,account:account,
                                 accountLabel:account.isEmpty ? "本机档案":label(account),
@@ -184,7 +184,7 @@ private struct GamePlayerPanel:View {
                     }.foregroundStyle(.white)
                 }.padding(14)
             }
-            .clipShape(.rect(cornerRadius:18))
+            .clipShape(.rect(cornerRadius:8))
     }
     private func metrics(_ info:DetailPlaySummary)->some View {
         let last=info.last.map{Date(timeIntervalSince1970:Double($0)).formatted(.dateTime.year(.twoDigits).month(.twoDigits).day(.twoDigits))} ?? "—"

@@ -63,7 +63,7 @@ struct GameArticle:View {
                     PublicArtwork(url:url,fit:true,resolution:.hero) {Image(systemName:"photo").foregroundStyle(.secondary)}
                 }
             }
-            .clipShape(.rect(cornerRadius:12)).accessibilityLabel(video ? "游戏视频":"游戏介绍图")
+            .clipShape(.rect(cornerRadius:8)).accessibilityLabel(video ? "游戏视频":"游戏介绍图")
     }
 }
 
@@ -121,7 +121,7 @@ struct PressScores:View {
             LazyVStack(alignment:.leading,spacing:16) {
                 HStack(alignment:.center,spacing:14) {
                     Text(game.metacritic.map{String($0)} ?? "—").font(.largeTitle.bold().monospacedDigit())
-                        .frame(minWidth:68,minHeight:68).background(Color.teal.opacity(0.15),in:.rect(cornerRadius:16))
+                        .frame(minWidth:68,minHeight:68).background(Color.teal.opacity(0.15),in:.rect(cornerRadius:8))
                     VStack(alignment:.leading,spacing:4) {
                         Text("Metacritic").font(.title3.bold())
                         Text(game.metacritic==nil ? "商店未提供综合分":"媒体综合评分 · 满分 100")

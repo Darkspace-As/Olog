@@ -116,7 +116,7 @@ private enum LocalPriceBook {
     }
 }
 
-private struct PriceWatchClient {
+struct PriceWatchClient {
     let archive: String?
     let proof: Archive.Proof?
     let base: URL?
@@ -392,7 +392,7 @@ struct PriceWatchShelf: View {
                             Text(SteamStore.regions[regionFilter] ?? "不限地区")
                             Image(systemName: "chevron.down").font(.caption2)
                         }.font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 42)
-                            .background(Color.accentColor.opacity(0.1), in: Capsule())
+                            .background(Color.accentColor.opacity(0.1), in:RoundedRectangle(cornerRadius:6))
                     }.accessibilityIdentifier("wishlist.region")
                 }.padding(.horizontal)
                 ScrollView {

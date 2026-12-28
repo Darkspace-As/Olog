@@ -90,7 +90,7 @@ struct MarketTrend: View {
         VStack(alignment:.leading,spacing:5) {
             Text(value.map{$0.formatted()} ?? "—").font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
             Text(title).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(Color.secondary.opacity(0.08),in:.rect(cornerRadius:12))
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(Color.secondary.opacity(0.08),in:.rect(cornerRadius:8))
     }
     var body: some View {
         VStack(alignment:.leading,spacing:12) {

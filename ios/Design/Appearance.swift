@@ -124,10 +124,10 @@ enum PlayLogUI {
     static let standard: CGFloat = 13
     static let section: CGFloat = 18
     static let pageMargin: CGFloat = 14
-    static let compactRadius: CGFloat = 16
-    static let cardRadius: CGFloat = 18
-    static let featureRadius: CGFloat = 20
-    static let coverRadius: CGFloat = 10
+    static let compactRadius: CGFloat = 6
+    static let cardRadius: CGFloat = 8
+    static let featureRadius: CGFloat = 10
+    static let coverRadius: CGFloat = 5
     static let touchTarget: CGFloat = 44
 
     /// Inset-grouped lists already supply the horizontal group margin.
@@ -379,7 +379,7 @@ struct PlayLogActionSurface: ViewModifier {
     @Environment(\.playlogGlass) private var enabled
     @Environment(\.accessibilityReduceTransparency) private var reduce
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         if enabled && !reduce {
             content.glassEffect(.regular, in: shape).padding(.horizontal, 12).padding(.bottom, 6)
         } else {
@@ -475,8 +475,8 @@ struct AppearanceSettings: View {
                                 }
                                 Text(value.subtitle).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                             }.padding(8).frame(maxWidth:.infinity,alignment:.leading)
-                             .background(Color.secondary.opacity(0.06),in:.rect(cornerRadius:12))
-                             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(layout == value ? current.accent : .clear,lineWidth:1.5))
+                             .background(Color.secondary.opacity(0.06),in:.rect(cornerRadius:8))
+                             .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(layout == value ? current.accent : .clear,lineWidth:1.5))
                         }.buttonStyle(.plain)
                          .accessibilityAddTraits(layout == value ? .isSelected : [])
                          .accessibilityIdentifier("appearance.layout."+value.rawValue)
@@ -540,8 +540,8 @@ struct AppearanceSettings: View {
                                     if palette==value.rawValue {Image(systemName:"checkmark.circle.fill").foregroundStyle(value.accent)}
                                 }
                             }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
-                             .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:12))
-                             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette==value.rawValue ? value.accent:.clear,lineWidth:1.5))
+                             .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:8))
+                             .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(palette==value.rawValue ? value.accent:.clear,lineWidth:1.5))
                         }.buttonStyle(.plain)
                          .accessibilityAddTraits(palette==value.rawValue ? .isSelected:[])
                          .accessibilityIdentifier("appearance.palette."+value.rawValue)
@@ -577,7 +577,7 @@ struct AppearanceSettings: View {
                             VStack(spacing:4){Image(systemName:tab.symbol);Text(tab.title).font(.caption2)}
                         }
                     }.padding(12).frame(maxWidth:.infinity).modifier(PlayLogActionSurface())
-                }.frame(height:112).clipShape(.rect(cornerRadius:12)).accessibilityHidden(true)
+                }.frame(height:112).clipShape(.rect(cornerRadius:8)).accessibilityHidden(true)
             }
         }.navigationTitle("液态玻璃").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
     }

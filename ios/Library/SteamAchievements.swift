@@ -115,7 +115,7 @@ struct AchievementBands:View {
             }
             ProgressView(value:Double(count),total:Double(max(1,rates.count))).tint(color)
         }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-            .background(color.opacity(0.13),in:.rect(cornerRadius:14))
+            .background(color.opacity(0.13),in:.rect(cornerRadius:8))
     }
 }
 

@@ -82,7 +82,7 @@ struct ActivityCalendar: View {
                 Spacer(minLength:4)
                 Label("\(month.days.filter{$0.seconds>0}.count) 天活跃",systemImage:"flame.fill")
                     .font(.caption.bold()).foregroundStyle(accent).padding(.horizontal,10).padding(.vertical,6)
-                    .background(accent.opacity(0.1),in:Capsule())
+                    .background(accent.opacity(0.1),in:RoundedRectangle(cornerRadius:6))
             }
             // A small fixed grid instead of a nested lazy grid and native date
             // picker in the List cell. Each cell has a unique absolute index.
@@ -500,11 +500,11 @@ struct AnnualPlayReport: View {
                     HomeCover(row: row)
                         .overlay(alignment: .bottomTrailing) {
                             Text(shortTime(rank.seconds)).font(.caption2.bold()).foregroundStyle(.white)
-                                .padding(3).background(.black.opacity(0.66), in: Capsule()).padding(3)
+                                .padding(3).background(.black.opacity(0.66), in:RoundedRectangle(cornerRadius:6)).padding(3)
                         }.accessibilityLabel(rank.title + "，" + shortTime(rank.seconds))
                 }
             }
-        }.clipShape(.rect(cornerRadius: 12))
+        }.clipShape(.rect(cornerRadius: 8))
     }
 
     @ViewBuilder private func sections(_ value: AnnualReportResult) -> some View {

@@ -167,7 +167,7 @@ struct DiscoveryBoard: View {
                 }.buttonStyle(.plain).accessibilityAddTraits(platform == site ? .isSelected : [])
                     .accessibilityIdentifier("discover.platform."+site.rawValue)
             }
-        }.padding(4).glassEffect(.regular, in: Capsule())
+        }.padding(4).glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
          .animation(reducedMotion ? nil : .snappy, value: platform)
     }
     private func categoryLabel(_ value: String) -> some View {

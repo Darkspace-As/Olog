@@ -92,6 +92,18 @@ if(consolePage){
   const text=card.innerText||card.textContent||''
   const count=text.match(/(\d{1,5})\s*(?:\/|of)\s*(\d{1,5})\s*(?:trophies|achievements|奖杯|成就)/i)
   if(platform!=='Switch' && count && +count[1]<=+count[2])Object.assign(games.get(id),{earned:+count[1],total:+count[2]})
+  const entry=games.get(id)
+  if(platform==='Xbox'){
+   const score=text.match(/(\d{1,7})\s*\/\s*(\d{1,7})\s*(?:G\b|Gamerscore|成就点)/i)
+   if(score && +score[1]<=+score[2])Object.assign(entry,{points:+score[1],maxPoints:+score[2]})
+  }
+  if(platform==='PSN'){
+   const tiers=['platinum','gold','silver','bronze'].map(t=>card.querySelector?.('.trophy-count.'+t+', .trophy.'+t+', .'+t+' .count')?.textContent?.trim())
+   if(tiers.every(t=>/^\d{1,5}$/.test(t||''))){
+    const sum=tiers.reduce((a,t)=>a+Number(t),0)
+    if(sum<=100000 && (entry.earned==null||entry.earned===sum)){entry.trophyTiers=tiers.map(Number);entry.earned=sum}
+   }
+  }
   const timeText=card.querySelector?.('.playtime, .play-time, [data-testid="playtime"]')?.textContent
   const reported=minutes(timeText)??(platform==='Switch'?minutes(text):undefined)
   if(reported!=null)games.get(id).minutes=reported
@@ -190,10 +202,14 @@ if(consolePage){
   const earned=score&&+score[1]<=+score[2]?+score[1]:undefined
   const total=earned!=null?+score[2]:undefined
   const prior=cards.get(id)
+  const recentText=body.match(/([\d.,]+\s*(?:hrs?|hours?|小时))\s*(?:last 2 weeks|past 2 weeks|过去两周)/i)
+  const recent=minutes(recentText?.[1])
+  const fortnight=(recent!=null&&recent<=20160)?recent:prior?.fortnight
   const quality=(card?4:0)+(duration!=null?2:0)+(name===fallback?0:1)
-  if(!prior||prior.quality<quality)cards.set(id,{name,duration:duration??prior?.duration,earned:earned??prior?.earned,total:total??prior?.total,quality})
+  if(!prior||prior.quality<quality)cards.set(id,{name,fortnight,duration:duration??prior?.duration,earned:earned??prior?.earned,total:total??prior?.total,quality})
   else{
    if(prior.duration==null&&duration!=null)prior.duration=duration
+   if(prior.fortnight==null&&fortnight!=null)prior.fortnight=fortnight
    if(prior.earned==null&&earned!=null){prior.earned=earned;prior.total=total}
   }
   if(cards.size>10000)throw Error('limit')
@@ -212,7 +228,8 @@ if(consolePage){
      const duration=Number.isSafeInteger(raw)&&raw>=0&&raw<=100000000?raw:minutes(typeof row.hours_forever==='string'&&/^[0-9]+(?:\.[0-9]+)?$/.test(row.hours_forever)?row.hours_forever+' hrs':'')
      const earned=row.achievements_unlocked,total=row.achievements_total
      const hasScore=Number.isInteger(earned)&&Number.isInteger(total)&&earned>=0&&earned<=total&&total<=100000
-     validated.set(id,{name,duration,quality:2,...(hasScore?{earned,total}:{})})
+     const recent=row.playtime_2weeks
+     validated.set(id,{name,duration,quality:2,...(Number.isSafeInteger(recent)&&recent>=0&&recent<=20160?{fortnight:recent}:{}),...(hasScore?{earned,total}:{})})
     }
     if(validated.size===rows.length){
      for(const [id,row] of validated)if(!cards.has(id))cards.set(id,row)
@@ -343,7 +360,7 @@ if(consolePage){
  if(cards.size===0)throw Error('playlog-no-readable-rows')
  for(const [id,card] of cards){
   add(card.name,id)
-  Object.assign(games.get(id),{minutes:card.duration,earned:card.earned,total:card.total})
+  Object.assign(games.get(id),{minutes:card.duration,earned:card.earned,total:card.total,fortnight:card.fortnight})
   games.get(id).cover='https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/'+id+'/library_600x900.jpg'
  }
 }else if(platform==='GOG' && ['www.gog.com','gog.com'].includes(location.hostname) && /^\/account(?:\/games)?\/?$/.test(path)){
@@ -418,6 +435,19 @@ if(consolePage){
     // Only provider-returned product URL/slug, never infer an Epic store page
     // from a Steam title or an opaque order id.
     const entry=games.get(String(item.catalogItemId||item.offerId))
+    // Only explicit per-product statistics. Order totals and paid amounts are not catalogue value.
+    const validStat=(v,max=100000000)=>Number.isSafeInteger(v)&&v>=0&&v<=max
+    const duration=item.playtimeMinutes??item.playtime_minutes
+    if(validStat(duration)&&entry.minutes==null)entry.minutes=duration
+    const xp=item.earnedXP??item.unlockedXP,cap=item.totalXP
+    if(validStat(xp)&&entry.points==null&&(cap==null||(validStat(cap)&&cap>=xp))){
+     entry.points=xp
+     if(cap!=null)entry.maxPoints=cap
+    }
+    if(validStat(item.achievementsUnlocked,100000)&&validStat(item.achievementsTotal,100000)&&item.achievementsUnlocked<=item.achievementsTotal&&entry.earned==null){
+     entry.earned=item.achievementsUnlocked;entry.total=item.achievementsTotal
+    }
+    if(item.currencyCode==='CNY'&&validStat(item.listPriceInCents)&&entry.listCNY==null)entry.listCNY=item.listPriceInCents
     const rawURL=item.productUrl||item.storeUrl
     const slug=item.productSlug
     const raw=typeof rawURL==='string'?rawURL:typeof slug==='string'&&/^[A-Za-z0-9_-]+$/.test(slug)?'https://store.epicgames.com/p/'+slug:undefined
