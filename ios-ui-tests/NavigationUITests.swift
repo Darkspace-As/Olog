@@ -571,8 +571,13 @@ final class NavigationUITests: XCTestCase {
         tap(app,"accounts.layout")
         evidence(app,"sources-strip")
         tap(app,"accounts.layout")
-        let source=app.buttons["source.Switch"]
+        // The account button and the SwiftUI disclosure triangle share a label.
+        // The leading swipe action belongs to the cell, not either child.
+        let rows=app.cells.containing(.any,identifier:"source.Switch")
+        let source=rows.firstMatch
         XCTAssertTrue(source.waitForExistence(timeout:8))
+        XCTAssertEqual(rows.count,1)
+        XCTAssertTrue(source.isHittable)
         source.swipeRight()
         XCTAssertTrue(app.buttons["移除"].waitForExistence(timeout:6))
         evidence(app,"swipe-remove")
