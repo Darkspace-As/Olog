@@ -5,6 +5,23 @@ final class AccountImportTests:XCTestCase {
     let header="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/header.jpg"
     let game=Candidate(title:"Portal 2",appId:"620",cover:"",minutes:56)
 
+    func testAutomaticEpicArtworkRequiresLocalReadAndRespectsSelection() throws {
+        var profile=BrowserProfile(site:.epic,alias:"Epic1",id:UUID())
+        var extra=Candidate(title:"Expansion",appId:"extra",cover:"")
+        extra.productKind="dlc"
+        let base=Candidate(title:"Game",appId:"base",cover:"")
+        XCTAssertFalse(profile.mayAutoMatchCatalogue)
+        try profile.receive([base,extra])
+        XCTAssertTrue(profile.mayAutoMatchCatalogue)
+        XCTAssertEqual(profile.catalogueCandidates().map(\.id),[base.id])
+        XCTAssertFalse(PortableAccount(profile).local().mayAutoMatchCatalogue)
+        profile.selectedIDs=[extra.id]
+        XCTAssertTrue(profile.catalogueCandidates().isEmpty)
+        profile.failed(.signIn,message:"需要重新登录")
+        XCTAssertFalse(profile.mayAutoMatchCatalogue)
+        XCTAssertEqual(profile.status,ProfileAccess.signIn.title)
+    }
+
     func testAllPlatformsAndTwoSteamAccountsAreIndependentAfterRestart() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}

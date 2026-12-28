@@ -7,9 +7,13 @@ struct PlayLogSettingsHelp<SyncPage:View>: View {
     let sync: () -> SyncPage
     var body: some View {
         List {
-            DisclosureGroup { AppearanceSettings() } label: {
-                Label("外观与主题", systemImage:"paintpalette.fill").accessibilityIdentifier("profile.appearance")
-            }
+            NavigationLink {
+                List { AppearanceSettings() }
+                    .modifier(PlayLogListChrome())
+                    .modifier(PlayLogPageChrome(title:"外观与主题"))
+            } label: {
+                Label("外观与主题", systemImage:"paintpalette.fill")
+            }.accessibilityIdentifier("profile.appearance")
             NavigationLink { sync() } label: {
                 Label("同步与备份",systemImage:"arrow.triangle.2.circlepath.icloud.fill")
             }.accessibilityIdentifier("profile.sync")
@@ -54,7 +58,7 @@ struct GameHelpTopic: Identifiable {
             ("自动检查会增加游戏或游玩记录吗？","Steam 和 GOG 需在各自账号中开启。游戏在前台时，通常每 30 分钟核对一次公开资料，只更新已入库且勾选的商品。未见过的商品保留在账号预览，累计时长不会生成场次。"),
             ("为什么自动更新暂停了？","连接暂时失败会在 5 分钟后尝试。登录失效、公开内容受限或身份变化时，请先在账号页手动核对，再自行开启自动更新。临时暂停自动检查会保留各账号开关。"),
             ("公开时长比本机短怎么办？","自动检查保留原时长。确认平台确实修正了累计值后，可在该账号中手动更新公开资料。"),
-            ("恢复的账号会自动查询吗？","新恢复或身份变化的账号需在本机重新确认。恢复 Epic 订单后，可选择“匹配公开资料”查询已选游戏的公开资料，或在本机重新读取账号。")
+            ("恢复的账号会自动查询吗？","新恢复或身份变化的账号需在本机重新确认。恢复 Epic 订单后，在本机重新读取账号才会自动匹配已选游戏的公开资料。")
         ]),
         Self(id:"backup",title:"导入与备份",symbol:"square.and.arrow.down",questions:[
             ("支持导入什么？","通过同步与备份选择相应的 PlayLog 个人档案文件或互传文件，不接收其他应用的通用存档格式。小程序在小程序页面导入。"),
@@ -67,8 +71,8 @@ struct GameHelpTopic: Identifiable {
             ("PC 增量包提示缺少前序怎么办？","先核对来源设备和档案，再按顺序补齐前面的交换包。同一批次存在冲突时，请保留所有原件，在单独的目录核对后再接收。")
         ]),
         Self(id:"cover",title:"封面与缺失资料",symbol:"photo.stack",questions:[
-            ("封面为什么缺失？","游戏平台可能未提供封面，或元数据尚未匹配、链接无法访问。图片可重试；错误匹配应手动核对而不是强行关联。"),
-            ("时长与成就显示横线是什么意思？","表示未获得可验证的数据，不是零。资料覆盖页可查看哪些条目缺失。"),
+            ("封面为什么缺失？","游戏平台可能未提供封面，或元数据尚未匹配、链接无法访问。可在单款游戏中核对封面。"),
+            ("时长与成就显示横线是什么意思？","表示未获得可验证的数据，不是零。"),
             ("怎样区分同名游戏？","在账号游戏库搜索完整商品 ID，再核对标题和版本。缺少商品 ID 且同名记录对应多个版本时，详情不会把它归到其中一款。")
         ]),
         Self(id:"timeline",title:"足迹与统计",symbol:"chart.bar.xaxis",questions:[
@@ -174,6 +178,7 @@ struct GameDiagnosticLog {
         case accountReadFailed = "公开游戏读取失败"
         case accountChanged = "账号资料发生变化，已保留本机修改"
         case accountImportFailed = "入库未完成，已保留预览"
+        case catalogueUnavailable = "游戏资料匹配暂时不可用"
         case storeFailed = "商店请求失败"
         case serverSynced = "服务器同步完成"
         case serverUnavailable = "服务器同步未完成"
