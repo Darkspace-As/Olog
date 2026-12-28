@@ -38,6 +38,8 @@ struct AccountPanel:View {
         self.sources=sources
         self.viewer=viewer;self.base=base;self.key=key;self.ledgerIsCurrent=isCurrent;self.save=save
         _profile=State(initialValue:profile)
+        let layoutKey=profile.site == .steam ? "playerGrid.v6":"playerGrid.v6."+profile.site.rawValue
+        _grid=AppStorage(wrappedValue:profile.site != .epic,layoutKey)
         _nickname=State(initialValue:profile.nickname ?? "")
         _region=State(initialValue:profile.declaredRegion ?? "")
         _player=State(initialValue:profile.externalID ?? "")
@@ -225,7 +227,7 @@ struct AccountPanel:View {
             if profile.site == .psn {Text("打开网页时，玩家 ID 会发送给第三方 PSNProfiles。仅可读取其公开展示的数据。")}
         }
     }
-    @AppStorage("playerGrid.v6") private var grid=true
+    @AppStorage private var grid:Bool
     @State private var ordering="时长"
     @State private var value=AccountValue()
     @Environment(\.accessibilityReduceMotion) private var reduced
