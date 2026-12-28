@@ -811,7 +811,7 @@ struct AccountGameTile:View {
             HStack(spacing:PlayLogUI.small) {
                 game.artwork(site,resolution:.thumbnail).frame(width:109,height:61).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                 VStack(alignment:.leading,spacing:PlayLogUI.tight) {
-                    Text(game.displayTitle).font(.subheadline.bold()).lineLimit(2)
+                    Text(game.displayTitle).font(.body.bold()).lineLimit(2)
                     ShelfNumbers(minutes:game.minutes,recent:game.fortnight,game:game,site:site)
                     bar
                 }
@@ -1073,9 +1073,12 @@ struct PlayerShortcut:View {
                 .frame(height:25).accessibilityHidden(true)
             Text(["成就与里程碑":"成就","收藏与降价提醒":"收藏","设备与平台统计":"统计"][title] ?? title)
                 .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
-        }.frame(maxWidth:.infinity,minHeight:65)
-            .glassEffect(.regular.tint(tint.opacity(0.08)).interactive(),in:.rect(cornerRadius:5))
-            .accessibilityElement(children:.ignore).accessibilityLabel(title)
+        }
+        .padding(.vertical,10)
+        .frame(minWidth:44,maxWidth:.infinity,minHeight:65)
+        .glassEffect(.regular.tint(tint.opacity(0.08)).interactive(),in:.rect(cornerRadius:5))
+        .contentShape(Rectangle())
+        .accessibilityElement(children:.combine).accessibilityLabel(title)
     }
 }
 
