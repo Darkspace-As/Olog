@@ -31,4 +31,11 @@
 | 保留功能 | 本地检查 | 旧数据兼容，手动收藏保留。智能列表的撤下是本轮明确变更。 |
 | 真实运行 | 待设备检查 | Linux Swift 解析和模型测试，Node 与 Chromium 离线样本。未验证私人账号、真机暗色、字号、iPad 横屏或 VoiceOver。 |
 
-本地执行全量 Swift 语法解析、搜索与成就契约、Steam 读取脚本、游戏库、账本和时间轴专项测试。执行 verify_source.py 的 Swift 契约、集成、浏览器与性能检查。原生测试矩阵只核对清单，设备包须另行验证。
+本地执行全量 Swift 语法解析、搜索与成就契约、Steam 读取脚本、游戏库、账本和时间轴专项测试。执行 verify_source.py 的 Swift 契约、集成、浏览器与性能检查。原生测试矩阵只核对清单，原生 UI 验收仍待完成。
+
+## 设备包核验
+
+- Games 源码 b5de2e5460a7bd14862109e76e7aa3a6daeec2af，整合预览 3d4f2affda43d2050d78b554a6bb4814a778bb9f。
+- [设备构建 52396259025](https://github.com/Darkspace-As/Olog/actions/runs/52396259025) 已完成。Xcode 首轮发现首页动态字号未绑定及两类成就行的字段混用，修正后使用相同构建号重新打包。
+- [OneLog-0.4-Build19-unsigned.ipa](https://github.com/Darkspace-As/Olog/actions/runs/52396259025/artifacts/18092338717) 为独立 IPA，共 14773776 字节。构建机与 GitHub 的 SHA-256 均为 `c7afcb13d76d536c36259a65e9836bdd6df3296a4d2f8e4ae33a8afd1d55c9f8`。
+- 核对整合提交、iOS 源码树、0.4 版本和 19 构建号、iOS 26.0、iPhone 与 iPad、应用标识、arm64、两份内置脚本和 ZIP 完整性。未签名，未合并 main，未发布 Release。
