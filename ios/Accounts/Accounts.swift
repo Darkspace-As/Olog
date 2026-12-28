@@ -815,7 +815,7 @@ struct ImportedLibrary: Decodable, Identifiable {
         return Data(SHA256.hash(data:Data(input.utf8))).base64EncodedString()
     }
 
-    var displayType->String {
+    var displayType:String {
         switch source {
         case "heroic":return "电脑游戏库"
         case "local":return "本机入库"
