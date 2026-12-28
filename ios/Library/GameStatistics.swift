@@ -433,13 +433,13 @@ private struct DetailCollectibles:View {
                                 AnyView(SteamDetail(seed:product,entries:context.rows,base:context.base,key:context.key,shopRegion:region))
                             } label:{
                                 GameCover(title:product.name,source:product.header,steam:id,resolution:.thumbnail)
-                                    .frame(width:120,height:60).clipShape(.rect(cornerRadius:8))
+                                    .frame(width:144,height:78).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                                     .overlay(alignment:.bottomTrailing) {
                                         if owned.contains(id) {
                                             Image(systemName:"checkmark.circle.fill").foregroundStyle(.white,.green).padding(4)
                                         }
                                     }
-                            }.buttonStyle(.plain).accessibilityLabel(product.name)
+                            }.buttonStyle(.plain).accessibilityLabel(product.name+(owned.contains(id) ? "，已拥有":""))
                         }
                     }
                 }

@@ -53,6 +53,14 @@ extension Session {
     }
 }
 
+private struct OwnershipRequest:Equatable {
+    let rows:[Session],groups:[GameGroup],links:Data,scope:String?
+    func resolve()->[Int:[Session]] {
+        guard let scope else {return [:]}
+        let index=CatalogueVersionIndex((try? AccountLedger(scope:scope).read().accounts) ?? [])
+        return DiscoveryFeed.versions(rows,scope:scope,links:links,groups:groups,index:index)
+    }
+}
 struct Discover: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.playlogLayout) private var visualStyle
@@ -69,14 +77,10 @@ struct Discover: View {
     private let owned: Set<Int>
     @EnvironmentObject private var versionGroups:GameGroupsModel
     @AppStorage("playlog.catalogue.gog.links.v1") private var matches=Data()
-    @State private var mappedOwned=Set<Int>()
-    private struct OwnershipRequest:Equatable {
-        let rows:[Session],groups:[GameGroup],links:Data,scope:String?
-        func resolve()->Set<Int> {
-            guard let scope else {return []}
-            let index=CatalogueVersionIndex((try? AccountLedger(scope:scope).read().accounts) ?? [])
-            return DiscoveryFeed.mapped(rows,scope:scope,links:links,groups:groups,index:index)
-        }
+    @State private var mappedVersions=[Int:[Session]]()
+    @State private var ownershipSnapshot:OwnershipRequest?
+    private var matchesForScope:[Int:[Session]] {
+        ownershipSnapshot==ownershipRequest ? mappedVersions:[:]
     }
     init(entries: [Session], base: URL? = nil, key: String = "") {
         self.entries = entries
@@ -110,7 +114,7 @@ struct Discover: View {
     private var picks: [StoreItem] {
         let genres = journal.catalogueGenres.values.flatMap { $0 } + journal.metadata.values.flatMap(\.genres)
         let period = DiscoveryPreferences.period(date, weekly: weekly)
-        return DiscoveryFeed.recommended(visibleGroups, owned: owned.union(mappedOwned), genres: Set(genres), period: period)
+        return DiscoveryFeed.recommended(visibleGroups, owned: owned.union(matchesForScope.keys), genres: Set(genres), period: period)
     }
 
     @MainActor private func load(force: Bool = false) async {
@@ -384,7 +388,7 @@ struct Discover: View {
                  let source=ownershipRequest
                  let ids=await Task.detached(priority:.utility) {source.resolve()}.value
                  guard !Task.isCancelled,source==ownershipRequest else {return}
-                 mappedOwned=ids
+                 mappedVersions=ids;ownershipSnapshot=source
              }
              .onChange(of: retry) { _, _ in artRetry=Date();Task { await load(force: true) } }
              .onChange(of: scene) { _, phase in if phase == .active { date = .now } }
@@ -540,6 +544,7 @@ private struct DetailGallery: View {
     let appID: Int
     let pictures: [String]
     @State private var selected: String?
+    @State private var fullScreen=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var visible: String? {
         if let selected, pictures.contains(selected) { return selected }
@@ -550,17 +555,20 @@ private struct DetailGallery: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(pictures, id: \.self) { address in
-                        GameCover(title: title, source: address, steam: address == pictures.first ? appID : nil)
-                            .containerRelativeFrame(.horizontal)
+                        Button {selected=address;fullScreen=true} label:{
+                            GameCover(title:title,source:address,steam:address == pictures.first ? appID:nil,resolution:.hero)
+                                .containerRelativeFrame(.horizontal).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("放大图片")
                             .id(address)
                     }
                 }.scrollTargetLayout()
             }.scrollTargetBehavior(.paging).scrollPosition(id: $selected)
              .aspectRatio(1.86, contentMode: .fit)
+             .clipShape(.rect(cornerRadius:PlayLogUI.featureRadius))
              .overlay(alignment: .topTrailing) {
                 if let visible, let i = pictures.firstIndex(of: visible), pictures.count > 1 {
                     Text("\(i + 1) / \(pictures.count)").font(.caption2.bold().monospacedDigit())
-                        .padding(7).glassEffect(.regular, in:RoundedRectangle(cornerRadius:6)).padding(10)
+                        .padding(7).foregroundStyle(.white).background(.black.opacity(0.65),in:.capsule).padding(10).allowsHitTesting(false)
                 }
              }
             if pictures.count > 1 {
@@ -581,10 +589,56 @@ private struct DetailGallery: View {
                 }
             }
         }.onChange(of: pictures) { _, _ in selected = visible }
+         .gameSelection(visible)
+         .artworkWash(visible.flatMap{URL(string:$0)}.map{[$0]} ?? [])
+         .fullScreenCover(isPresented:$fullScreen) {
+            NavigationStack {
+                TabView(selection:Binding(get:{visible ?? ""},set:{selected=$0})) {
+                    ForEach(pictures,id:\.self) { address in
+                        PublicArtwork(url:URL(string:address),fit:true,resolution:.hero) {GamePrint(title:title)}
+                            .tag(address).accessibilityLabel(title)
+                    }
+                }.tabViewStyle(.page(indexDisplayMode:pictures.count>1 ? .always:.never))
+                 .background(Color.black.ignoresSafeArea())
+                 .toolbar {ToolbarItem(placement:.confirmationAction) {
+                    Button("完成"){fullScreen=false}
+                 }}
+            }.preferredColorScheme(.dark)
+         }
     }
 }
 
 struct SteamDetail: View {
+    @EnvironmentObject private var versionGroups:GameGroupsModel
+    @AppStorage("playlog.catalogue.gog.links.v1") private var libraryLinks=Data()
+    @State private var matchedRequest:OwnershipRequest?
+    @State private var matchedCopies=[Session]()
+    private var libraryRequest:OwnershipRequest {
+        OwnershipRequest(rows:entries,groups:versionGroups.snapshot.groups,links:libraryLinks,scope:base==nil ? "local":archive)
+    }
+    private var comparedCopies:[Session] {
+        var products=Set<[String]>()
+        let mapped=matchedRequest==libraryRequest ? matchedCopies:[]
+        return (platformRows+mapped+entries.filter{$0.ownedSteamID==seed.id}).filter { row in
+            guard row.deleted != true,let key=row.libraryProductKey else {return false}
+            return products.insert(key).inserted
+        }
+    }
+    @ViewBuilder private var versionsPanel:some View {
+        let copies=comparedCopies
+        if copies.count>1 || copies.contains(where:{$0.platform != catalogPlatform}) {
+            VStack(alignment:.leading,spacing:10) {
+                Text("已拥有的版本").font(.headline)
+                ForEach(copies) { copy in
+                    let account=copy.account ?? ""
+                    let label=account.count>12 ? "尾号 "+String(account.suffix(5)):account
+                    LabeledContent([copy.platform,label].filter{!$0.isEmpty}.joined(separator:" · "),
+                                   value:copy.minutes.map{shelfHours($0)} ?? "—")
+                        .font(.subheadline.monospacedDigit())
+                }
+            }.modifier(PlayLogCard())
+        }
+    }
     @Environment(\.playlogLayout) private var visualStyle
     @Environment(\.playlogPalette) private var palette
     @Environment(\.playlogArchive) private var archive
@@ -904,7 +958,7 @@ struct SteamDetail: View {
                         Text("\(count.formatted()) 条 Steam 购买评测").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                ProgressView(value:ratio).tint(accent)
+                ReviewBalance(total:count,positive:likes,compact:true)
             }
         }
     }
@@ -1036,6 +1090,11 @@ struct SteamDetail: View {
                 Label(ownershipLine,systemImage:platformRows.isEmpty ? "person.crop.circle":"checkmark.circle.fill")
                     .font(.caption.weight(.medium)).foregroundStyle(accent)
                     .accessibilityIdentifier("detail.ownership")
+            }
+            let other=Set(comparedCopies.map(\.platform)).subtracting([catalogPlatform]).sorted()
+            if !other.isEmpty {
+                Label(other.joined(separator:"、")+" 已拥有",systemImage:"checkmark.circle.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(accent)
             }
             if failed && confirmedDetail != nil {
                 Text("上次成功报价").font(.caption).foregroundStyle(.secondary)
@@ -1253,6 +1312,13 @@ struct SteamDetail: View {
     }
     private var market:some View {
         VStack(alignment:.leading,spacing:14) {
+            versionsPanel
+            if let rating=visibleRating,let total=rating.count,total>0,let positive=rating.positive,
+               (0...total).contains(positive) {
+                Button {tab="评测"} label:{
+                    ReviewBalance(total:total,positive:positive).modifier(PlayLogCard())
+                }.buttonStyle(.plain).accessibilityLabel("好评 \(positive) 条，差评 \(total-positive) 条，查看评测")
+            }
             DetailMetricGrid(values:indicators).accessibilityIdentifier("detail.allMetrics")
             contentPanel {
                 NavigationLink {
@@ -1315,7 +1381,7 @@ struct SteamDetail: View {
     private var gameScroll: some View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:visualStyle.gap) {
-                gallery.clipShape(.rect(cornerRadius:visualStyle.radius)).padding(.horizontal,PlayLogUI.pageMargin)
+                gallery.padding(.horizontal,PlayLogUI.pageMargin)
                 VStack(alignment:.leading,spacing:12) {
                     detailHeading
                     if let consoleOffer { ConsolePrice(site: catalogPlatform, offer: consoleOffer) }
@@ -1397,6 +1463,12 @@ struct SteamDetail: View {
             await loadReviews()
          }
          .task(id:personalViewScope) {await loadProgress()}
+         .task(id:libraryRequest) {
+            let request=libraryRequest, product=seed.id
+            let linked=await Task.detached(priority:.utility){request.resolve()[product] ?? []}.value
+            guard !Task.isCancelled,request==libraryRequest,product==seed.id else {return}
+            matchedCopies=linked;matchedRequest=request
+         }
          .task(id:activityTaskID) { if section=="统计" && catalogPlatform=="Steam" { await loadPersonal() } }
          .refreshable { await refreshDetailPage() }
     }
@@ -1743,5 +1815,32 @@ struct StoreCollectionScreen:View {
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:title))
          .task{if firstPage {await load()}}
          .onDisappear {ticket=UUID();loading=false}
+    }
+}
+
+private struct ReviewBalance:View {
+    let total,positive:Int
+    var compact=false
+    @Environment(\.dynamicTypeSize) private var size
+    var body:some View {
+        let fraction=Double(positive)/Double(max(1,total))
+        let axis=size.isAccessibilitySize ? AnyLayout(VStackLayout()):AnyLayout(HStackLayout(spacing:14))
+        axis {
+            if !compact {
+                ZStack {
+                    Circle().stroke(Color.secondary.opacity(0.16),lineWidth:7)
+                    Circle().trim(from:0,to:CGFloat(fraction)).stroke(Color.green,style:StrokeStyle(lineWidth:7,lineCap:.round))
+                        .rotationEffect(.degrees(-90))
+                    Text(fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .font(.headline).gameNumber(positive).minimumScaleFactor(0.6).lineLimit(1)
+                }.frame(width:72,height:72).padding(4)
+            }
+            VStack(spacing:6) {
+                LabeledContent("好评",value:positive.formatted())
+                ProgressView(value:fraction).tint(.green)
+                LabeledContent("差评",value:(total-positive).formatted())
+                ProgressView(value:1-fraction).tint(.orange)
+            }.font(.subheadline.monospacedDigit())
+        }
     }
 }

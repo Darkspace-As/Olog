@@ -295,6 +295,41 @@ typealias AchievementItem = StoreSearch.PublicAchievement
 /// Join by an unambiguous achievement identifier or localized name. A
 /// catalogue is allowed to add a picture or rarity, never a completion.
 enum AchievementCatalogue {
+    static func grade(_ rate:Double?) -> Int? {
+        guard let rate,(0...100).contains(rate) else {return nil}
+        return rate<1 ? 0 : rate<10 ? 1 : rate<20 ? 2 : rate<50 ? 3 : 4
+    }
+    struct Tile:Identifiable {
+        let id:Int
+        let x,y,span:Int
+    }
+    /// One independently renderable page. Each unlocked rare badge occupies
+    /// up to four cells. Every source item remains reachable exactly once.
+    static func mosaic(_ rows:[AchievementItem],columns:Int)->[Tile] {
+        guard columns>0 else {return []}
+        var cells=Set<Int>(), cursor=0, large=0
+        let maximum=rows.count/7
+        return rows.enumerated().map { i,item in
+            while cells.contains(cursor) {cursor+=1}
+            let x=cursor%columns,y=cursor/columns
+            let expand=columns>=3 && x+1<columns && large<maximum && item.unlocked==true &&
+                (grade(item.percent) ?? 5)<2 && !cells.contains(cursor+1) &&
+                !cells.contains(cursor+columns) && !cells.contains(cursor+columns+1)
+            if expand {
+                cells.formUnion([cursor+1,cursor+columns,cursor+columns+1])
+                large+=1
+            }
+            cursor+=1
+            return Tile(id:i,x:x,y:y,span:expand ? 2:1)
+        }
+    }
+    static func dated(_ items:[AchievementItem])->[AchievementItem] {
+        items.filter{$0.unlocked==true && ($0.stamp ?? 0)>0}.sorted {
+            if $0.stamp==$1.stamp {return $0.id<$1.id}
+            return ($0.stamp ?? 0)>($1.stamp ?? 0)
+        }
+    }
+
     static func owner(_ account:BrowserProfile?,appID:Int)->String? {
         guard let account,account.site == .steam,let raw=account.externalID,
               account.library.contains(where:{$0.appId==String(appID)}) else {return nil}
@@ -399,6 +434,44 @@ enum AchievementCatalogue {
     }
 }
 
+private func awardTint(_ rate:Double?)->AnyShapeStyle {
+    switch AchievementCatalogue.grade(rate) {
+    case 0:return AnyShapeStyle(LinearGradient(colors:[.pink,.orange,.mint,.blue,.purple],startPoint:.topLeading,endPoint:.bottomTrailing))
+    case 1:return AnyShapeStyle(Color.orange)
+    case 2:return AnyShapeStyle(Color.purple)
+    case 3:return AnyShapeStyle(Color.blue)
+    default:return AnyShapeStyle(Color.secondary)
+    }
+}
+
+private struct AchievementMosaic<Cell:View>:View {
+    let rows:[AchievementItem]
+    let columns:Int
+    @ViewBuilder let cell:(AchievementItem,CGFloat)->Cell
+    var body:some View {
+        let tiles=AchievementCatalogue.mosaic(rows,columns:columns)
+        let height=max(1,tiles.map{$0.y+$0.span}.max() ?? 1)
+        GeometryReader { area in
+            let step=area.size.width/CGFloat(columns)
+            ZStack(alignment:.topLeading) {
+                ForEach(tiles) { tile in
+                    let item=rows[tile.id]
+                    let side=max(1,step*CGFloat(tile.span)-5)
+                    cell(item,side)
+                        .overlay {
+                            if item.unlocked==true,let rate=item.percent {
+                                RoundedRectangle(cornerRadius:side*0.18)
+                                    .strokeBorder(awardTint(rate),lineWidth:tile.span==2 ? 2:1)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .offset(x:step*CGFloat(tile.x),y:step*CGFloat(tile.y))
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        }.aspectRatio(CGFloat(columns)/CGFloat(height),contentMode:.fit)
+    }
+}
+
 struct AchievementIcon:View {
     let row:AchievementItem
     let appID:Int
@@ -449,10 +522,10 @@ struct AchievementLine:View {
             if let rate=row.percent {
                 VStack(alignment:.trailing,spacing:5) {
                     HStack(spacing:4) {
-                        Image(systemName:"trophy.fill").foregroundStyle(rate<=10 ? Color.orange:.secondary)
+                        Image(systemName:"trophy.fill").foregroundStyle(awardTint(rate))
                         Text(String(format:"%.1f%%",rate)).monospacedDigit()
                     }.font(.caption.bold())
-                    ProgressView(value:rate,total:100).tint(rate<=10 ? Color.orange:accent)
+                    ProgressView(value:rate,total:100).tint(rate<10 ? Color.orange:accent)
                 }.frame(width:type.isAccessibilitySize ? 120:70)
                  .accessibilityElement(children:.combine).accessibilityLabel("全球解锁率")
                  .accessibilityValue(String(format:"%.1f%%",rate))
@@ -513,6 +586,7 @@ struct SteamPublicAchievementsPage:View {
     @State private var query=""
     @State private var mode="全部"
     @State private var wall=false
+    @State private var timeline=false
     @State private var showHidden=true
     @State private var rate:AchievementRate = .all
     @State private var order:SteamAchievementQuery.Order = .recent
@@ -574,8 +648,8 @@ struct SteamPublicAchievementsPage:View {
         let allKnown = !rows.isEmpty && rows.allSatisfy{$0.unlocked != nil} && (total==nil || total==rows.count)
         let count=allKnown ? complete.count:earned
         let number=total ?? rows.count
-        let rare=rows.filter{($0.percent ?? 101)<=10}
-        let common=rows.filter{($0.percent ?? -1)>10}
+        let rare=rows.filter{($0.percent ?? 101)<10}
+        let common=rows.filter{($0.percent ?? -1)>=10}
         return VStack(alignment:.leading,spacing:12) {
             HStack(spacing:10) {
                 if wall,let account {
@@ -645,30 +719,41 @@ struct SteamPublicAchievementsPage:View {
         }
     }
     private func tiles(_ rows:[AchievementItem])->some View {
-        LazyVGrid(columns:[GridItem(.adaptive(minimum:type.isAccessibilitySize ? 72:48),spacing:7)],spacing:7) {
-            ForEach(rows) { item in
-                NavigationLink {destination(item)} label:{
-                    AchievementIcon(row:item,appID:appID)
-                        .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(
-                            item.unlocked==true && (item.percent ?? 101)<=10 ? Color.orange:.clear,lineWidth:2))
-                }.buttonStyle(.plain).accessibilityLabel(item.name)
-                 .accessibilityValue(item.unlocked.map{$0 ? "已完成":"未完成"} ?? "")
+        LazyVStack(spacing:5) {
+            ForEach(Array(stride(from:0,to:rows.count,by:48)),id:\.self) { offset in
+                let page=Array(rows.dropFirst(offset).prefix(48))
+                AchievementMosaic(rows:page,columns:type.isAccessibilitySize ? 3:6) { item,side in
+                    NavigationLink {destination(item)} label:{
+                        AchievementIcon(row:item,appID:appID,side:side)
+                    }.buttonStyle(.plain).accessibilityLabel(item.name)
+                     .accessibilityValue(item.unlocked.map{$0 ? "已完成":"未完成"} ?? "")
+                }
             }
         }
+    }
+    private func unlocks(_ rows:[AchievementItem])->some View {
+        let entries=AchievementCatalogue.dated(rows)
+        let grouped=Dictionary(grouping:entries) {
+            Calendar.current.startOfDay(for:Date(timeIntervalSince1970:Double($0.stamp ?? 0)))
+        }
+        return List {
+            ForEach(grouped.keys.sorted(by:>),id:\.self) { day in
+                Section(day.formatted(date:.long,time:.omitted)) {
+                    ForEach(grouped[day] ?? []) { row in
+                        NavigationLink {destination(row)} label:{AchievementLine(row:row,appID:appID)}
+                    }
+                }
+            }
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"解锁时间轴"))
     }
     @MainActor private func poster(_ rows:[AchievementItem],all:[AchievementItem],scale:CGFloat)->UIImage? {
         let columns=8
         let art=VStack(spacing:14) {
             heading(all)
-            Grid(horizontalSpacing:5,verticalSpacing:5) {
-                ForEach(Array(stride(from:0,to:rows.count,by:columns)),id:\.self) { start in
-                    GridRow {
-                        ForEach(rows.dropFirst(start).prefix(columns)) { row in
-                            AchievementIcon(row:row,appID:appID,side:44)
-                        }
-                    }
-                }
+            AchievementMosaic(rows:rows,columns:columns) { item,side in
+                AchievementIcon(row:item,appID:appID,side:side)
             }
+            Text("GameLog").font(.caption.bold()).foregroundStyle(.secondary)
         }.padding(18).frame(width:440).background(Color(uiColor:.systemGroupedBackground))
          .environment(\.colorScheme,scheme)
         let renderer=ImageRenderer(content:art)
@@ -713,6 +798,9 @@ struct SteamPublicAchievementsPage:View {
         ToolbarItemGroup(placement:.topBarTrailing) {
             filters
             Menu {
+                if items.contains(where:{$0.unlocked==true && ($0.stamp ?? 0)>0}) {
+                    Button("解锁时间轴",systemImage:"calendar") {timeline=true}
+                }
                 Button {showingOfficial=true} label:{Label("Steam 官方成就页",systemImage:"safari")}
                 Button {retry+=1} label:{Label("重新加载",systemImage:"arrow.clockwise")}.disabled(loading)
                 if wall && !items.isEmpty && items.count<=5000 {
@@ -749,6 +837,8 @@ struct SteamPublicAchievementsPage:View {
             }.padding(PlayLogUI.pageMargin)
         }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"游戏成就"))
          .toolbar {tools(items,all:rows)}
+         .gameSelection(wall).gameSelection(mode)
+         .navigationDestination(isPresented:$timeline){unlocks(items).toolbar(.hidden,for:.tabBar)}
          .searchable(text:$query,prompt:"搜索成就")
          .navigationDestination(isPresented:$showingOfficial) {
              DetailBrowser(title:"Steam 成就",url:official).modifier(PlayLogTabVisibility(hidden:true))

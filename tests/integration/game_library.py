@@ -247,6 +247,23 @@ sellers[2].searchPositivePercent=45
 sellers[3].searchPositivePercent=90;sellers[3].reviewCount=13500
 sellers[4].searchPositivePercent=80;sellers[4].reviewCount=23000
 let section=["热销":sellers+[sellers[4]],"新品":[StoreItem(id:22,name:"Low reach")]]
+do {
+    let rates:[Double]=[0.8,1,9.9,10,20,50]
+    precondition(rates.map{AchievementCatalogue.grade($0)!} == [0,1,1,2,3,4])
+    let marks=(0..<67).map {AchievementItem(id:$0,name:"item",description:"",percent:0.7,unlocked:$0<44,stamp:$0)}
+    for columns in [3,6,8] {
+        var used=Set<Int>()
+        let tiles=AchievementCatalogue.mosaic(marks,columns:columns)
+        precondition(tiles.count==67 && tiles.contains{$0.span==2})
+        for tile in tiles {
+            precondition(tile.x+tile.span<=columns && (tile.id<44 || tile.span==1))
+            for x in tile.x..<(tile.x+tile.span) {
+                for y in tile.y..<(tile.y+tile.span) {precondition(used.insert(y*columns+x).inserted)}
+            }
+        }
+    }
+    precondition(AchievementCatalogue.dated(marks).map(\.id)==Array((1...43).reversed()))
+}
 let first=DiscoveryFeed.recommended(section,owned:[8],genres:[],period:0)
 let next=DiscoveryFeed.recommended(section,owned:[8],genres:[],period:1)
 precondition(first.map(\.id)==[4,5,6,7] && next.first?.id==5)

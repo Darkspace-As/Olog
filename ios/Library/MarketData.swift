@@ -72,6 +72,7 @@ enum MarketService {
 }
 
 struct MarketTrend: View {
+    @State private var selectedTime:Date?
     let activity: MarketActivity?
     let base: URL?
     @Environment(\.playlogAccent) private var accent
@@ -113,10 +114,16 @@ struct MarketTrend: View {
                             PointMark(x:.value("日期",point.date),y:.value("在线人数",point.players)).foregroundStyle(accent).symbolSize(9)
                         }
                     }
-                }.chartYScale(domain:0...max(1,points.map(\.players).max() ?? 1))
+                    if let selectedTime {
+                        RuleMark(x:.value("选择",selectedTime)).foregroundStyle(.secondary)
+                    }
+                }.chartXSelection(value:$selectedTime).chartYScale(domain:0...max(1,points.map(\.players).max() ?? 1))
                  .chartYAxis { AxisMarks(position:.leading) }.frame(height:150)
                  .accessibilityLabel("最近七天已采样 Steam 在线人数")
-                Text("每小时已观测最高值，仅统计 PlayLog 采集的数据；缺失时段不连线。").font(.caption).foregroundStyle(.secondary)
+                if let selectedTime,let point=points.min(by:{abs($0.date.timeIntervalSince(selectedTime))<abs($1.date.timeIntervalSince(selectedTime))}) {
+                    LabeledContent(point.date.formatted(date:.abbreviated,time:.shortened),value:"\(point.players.formatted()) 人在线")
+                        .font(.caption.monospacedDigit())
+                }
             }
         }
     }

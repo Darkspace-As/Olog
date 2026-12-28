@@ -117,12 +117,12 @@ final class TodayTests:XCTestCase {
         XCTAssertEqual(PlayLogPalette.allCases.count, 8)
         XCTAssertEqual(PlayLogLayout.allCases.count, 6)
         for layout in PlayLogLayout.allCases {
-            XCTAssertTrue((16...20).contains(layout.radius), "Card radius must stay rounded in every preset")
-            XCTAssertTrue([12, 16, 24].contains(layout.gap))
+            XCTAssertTrue((20...24).contains(layout.radius), "Card radius must stay rounded in every preset")
+            XCTAssertTrue([10, 13, 18].contains(layout.gap))
             XCTAssertEqual(PlayLogUI.moduleHorizontalInset(layout),
                            layout == .focus || layout == .stream ? 16 : 0)
         }
-        XCTAssertEqual(PlayLogUI.coverRadius, 10)
+        XCTAssertEqual(PlayLogUI.coverRadius, 12)
         XCTAssertGreaterThanOrEqual(PlayLogUI.touchTarget, 44)
         XCTAssertEqual(PlayLogUI.metricWidth(total: 300, count: 3, spacing: 8), 284.0 / 3, accuracy: 0.001)
         XCTAssertEqual(PlayLogUI.metricWidth(total: 300, count: 1, spacing: 8), 300)

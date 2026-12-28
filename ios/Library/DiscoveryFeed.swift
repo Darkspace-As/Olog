@@ -59,19 +59,29 @@ enum DiscoveryFeed {
     }
 
     static func mapped(_ rows:[Session],scope:String,links:Data,groups:[GameGroup],index:CatalogueVersionIndex)->Set<Int> {
+        Set(versions(rows,scope:scope,links:links,groups:groups,index:index).keys)
+    }
+
+    // Only a confirmed product link can transfer an ownership hint. A title
+    // match by itself must never become a license or a personal play record.
+    static func versions(_ rows:[Session],scope:String,links:Data,groups:[GameGroup],index:CatalogueVersionIndex)->[Int:[Session]] {
         let preferences=GOGMatch.links(links)
-        var ids=Set<Int>(), members=Set<GroupMember>()
+        var grouped=[GroupMember:Set<Int>]()
+        for group in groups {
+            let steam=Set(group.members.filter{$0.platform=="steam"}.compactMap{Candidate.steamProduct($0.appId)})
+            guard steam.count==1 else {continue}
+            for member in group.members {grouped[member,default:[]].formUnion(steam)}
+        }
+        var result=[Int:[Session]]()
         for row in rows where row.kind=="library" && row.deleted != true {
-            if let product=row.appId {members.insert(GroupMember(platform:row.platform.lowercased(),appId:product))}
+            guard let product=row.appId else {continue}
+            let member=GroupMember(platform:row.platform.lowercased(),appId:product)
+            var ids=grouped[member] ?? []
             if let key=GOGMatch(row,scope:scope),let id=preferences[key] {ids.insert(id)}
             if let id=index.steamID(row) {ids.insert(id)}
+            if ids.count==1,let id=ids.first {result[id,default:[]].append(row)}
         }
-        for group in groups where !members.isDisjoint(with:group.members) {
-            for member in group.members where member.platform=="steam" {
-                if let id=Candidate.steamProduct(member.appId) {ids.insert(id)}
-            }
-        }
-        return ids
+        return result
     }
 
     static func recommended(_ groups: [String:[StoreItem]], owned: Set<Int>, genres: Set<String>, period: Int) -> [StoreItem] {

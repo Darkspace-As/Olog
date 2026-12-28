@@ -497,6 +497,7 @@ enum DiscoveryLows {
 }
 
 struct DetailPriceHistory:View {
+    @State private var selectedDate:Date?
     @Environment(\.playlogAccent) private var accent
     let game:StoreItem
     let row:WatchedGame?
@@ -512,12 +513,22 @@ struct DetailPriceHistory:View {
                 value(low ?? "—","追踪最低价")
             }
             if !points.isEmpty {
-                Chart(points.suffix(90)) { point in
+                let samples=Array(points.suffix(90))
+                Chart(samples) { point in
                     LineMark(x:.value("日期",point.date),y:.value("价格",Double(point.amount)/100))
                         .interpolationMethod(.stepEnd).foregroundStyle(accent)
                     PointMark(x:.value("日期",point.date),y:.value("价格",Double(point.amount)/100))
                         .foregroundStyle(accent).symbolSize(14)
-                }.chartYAxis {AxisMarks(position:.leading)}.frame(height:112)
+                }.chartXSelection(value:$selectedDate)
+                 .chartYAxis {AxisMarks(position:.leading)}.frame(height:130)
+                if let date=selectedDate,let point=samples.min(by:{abs($0.date.timeIntervalSince(date))<abs($1.date.timeIntervalSince(date))}) {
+                    LabeledContent(point.date.formatted(date:.abbreviated,time:.shortened),value:point.label)
+                        .font(.subheadline.bold().monospacedDigit()).foregroundStyle(accent)
+                }
+                if let first=samples.first,let last=samples.last {
+                    let days=Calendar.current.dateComponents([.day],from:first.date,to:last.date).day ?? 0
+                    Text("\(samples.count) 次采样 · 跨度 \(days) 天").font(.caption).foregroundStyle(.secondary)
+                }
                 ForEach(points.suffix(3).reversed()) {point in
                     HStack {
                         Text(point.date,format:.dateTime.year().month().day()).foregroundStyle(.secondary)
