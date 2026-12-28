@@ -1365,7 +1365,7 @@ struct Accounts: View {
                 if let source=imports(for:item).first {
                     Text("\(source.games) 款").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+                if horizontal {Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)}
             }.contentShape(Rectangle()).accessibilityElement(children:.combine)
         }.buttonStyle(.plain).accessibilityIdentifier("source."+item.site.rawValue)
     }

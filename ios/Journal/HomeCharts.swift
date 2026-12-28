@@ -110,7 +110,7 @@ struct HomeHero: View {
         guard let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start else { return [] }
         return (0..<7).compactMap { i in
             guard let d = cal.date(byAdding: .day, value: i, to: start) else { return nil }
-            return PlayBreakdown(title: d.formatted(.dateTime.weekday(.abbreviated)), value: data.days.first { $0.id == d }?.seconds ?? 0)
+            return PlayBreakdown(title: d.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier:"zh_Hans_CN"))), value: data.days.first { $0.id == d }?.seconds ?? 0)
         }
     }
     private var portions: [PlayBreakdown] {

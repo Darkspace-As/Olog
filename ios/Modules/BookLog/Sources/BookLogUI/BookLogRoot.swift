@@ -1107,7 +1107,7 @@ private struct ReadingHome:View {
                     Image(systemName:"books.vertical.fill").font(.system(size:45)).foregroundStyle(.mint)
                     Text("书架为空").font(.title3.bold())
                     Button(action: importFile) { Label("导入 Reeden 备份", systemImage: "square.and.arrow.down").padding(12) }
-                        .buttonStyle(.plain).modifier(GlassAction()).disabled(model.busy)
+                        .buttonStyle(.plain).modifier(GlassAction()).environment(\.colorScheme,.dark).disabled(model.busy)
                 }.frame(maxWidth:.infinity,minHeight:205).foregroundStyle(.white)
                     .background(LinearGradient(colors:[Color(red:0.06,green:0.12,blue:0.20),Color(red:0.10,green:0.33,blue:0.31)],startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:7))
             }

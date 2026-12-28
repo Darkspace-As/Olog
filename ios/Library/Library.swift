@@ -104,7 +104,7 @@ struct ShelfNumbers:View {
             Text(shelfHours(minutes)).frame(maxWidth:.infinity,alignment:.leading)
             Text(mid).foregroundStyle(.secondary).frame(maxWidth:.infinity)
             Text(trailing).frame(maxWidth:.infinity,alignment:.trailing)
-        }.font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+        }.font(.footnote.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
     }
 }
 
@@ -1315,8 +1315,12 @@ struct ProfileGames:View {
             Text(game.earned == nil ? "游玩时长":(player.site == .psn ? "奖杯":"已解锁成就")).font(.caption2).opacity(0.85)
         }.padding(9).frame(maxWidth:.infinity,minHeight:large ? 132:98,alignment:.bottomLeading)
         .foregroundStyle(.white).background {
-            game.artwork(player.site,.wide,resolution:.thumbnail)
-                .overlay(LinearGradient(colors:[.black.opacity(0.25),.black.opacity(0.91)],startPoint:.top,endPoint:.bottom))
+            if game.cover.isEmpty && game.artworkSteamID(player.site,source:game.cover)==nil {
+                Rectangle().fill(player.site.ink.gradient)
+            } else {
+                game.artwork(player.site,.wide,resolution:.thumbnail)
+            }
+            LinearGradient(colors:[.black.opacity(0.28),.black.opacity(0.94)],startPoint:.top,endPoint:.bottom)
         }.clipShape(.rect(cornerRadius:5))
     }
     private var input:Input {
