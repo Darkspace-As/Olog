@@ -3,6 +3,59 @@ import UIKit
 @testable import PlayLog
 
 final class AccountDisplayTests: XCTestCase {
+    func testCrossPlatformPreviewKeepsFirstOccurrenceWithoutMutatingTheList() {
+        let source=["same","same","two","same","three","four"].enumerated().map { i,title in
+            ShelfGame(String(i),[],0,title:title)
+        }
+        XCTAssertTrue(ShelfResult.preview([]).isEmpty)
+        for _ in 0..<3 {
+            XCTAssertEqual(ShelfResult.preview(source).map(\.id),["0","2","4"])
+        }
+        XCTAssertEqual(source.count,6)
+    }
+
+    func testDeckOrderAndVisibilityPreserveSeparateAccounts() throws {
+        let a=BrowserProfile(site:.steam,alias:"one",id:UUID())
+        let b=BrowserProfile(site:.epic,alias:"one",id:UUID())
+        let c=BrowserProfile(site:.steam,alias:"two",id:UUID())
+        let all=[a,b,c]
+        var choices=PlayerPreferences()
+        choices.promote(c,among:all)
+        XCTAssertTrue(choices.primary(c,among:all))
+        XCTAssertEqual(LibrarySite.deckLeaders(choices.ordered(all)).map(\.id),[c.id,b.id])
+        choices.hidden.insert(c.id)
+        let saved=PlayerPreferences.decode(try JSONEncoder().encode(choices))
+        XCTAssertEqual(Set(saved.ordered(all).map(\.id)),Set([a.id,b.id]))
+        XCTAssertEqual(saved.ordered(all,includeHidden:true).count,3)
+        XCTAssertTrue(saved.primary(a,among:all))
+    }
+
+    func testDashboardRatingsAndEarnedFilter() {
+        let game=Candidate(title:"one",appId:"3",cover:"",minutes:0,earned:4,total:4)
+        let other=Candidate(title:"two",appId:"4",cover:"",minutes:30,earned:0,total:0)
+        let row=Session(id:"one",title:"one",platform:"Steam",device:"",start:0,end:0,rev:0,appId:"3")
+        var profile=PersonalProfile(identity:PersonalIdentity(row))
+        profile.rating=9
+        func results(_ site:LibrarySite,_ section:String)->[String] {
+            ProfileGames.Input(site:site,games:[other,game],profiles:[profile],segment:section,
+                               search:"",order:"总时长",pinned:[]).pick().0.map(\.id)
+        }
+        XCTAssertEqual(results(.steam,"完美通关"),["3"])
+        XCTAssertEqual(results(.steam,"拥有游戏"),["4","3"])
+        XCTAssertEqual(results(.steam,"我的评分"),["3"])
+        XCTAssertEqual(results(.epic,"我的评分"),[])
+    }
+
+    func testFriendCodeRequiresAnIndividualProfile() {
+        var player=BrowserProfile(site:.steam,alias:"A",id:UUID())
+        player.externalID="id/alias"
+        XCTAssertNil(player.friendCode)
+        player.externalID="profiles/76561197960265770"
+        XCTAssertEqual(player.friendCode,"42")
+        player.externalID="profiles/18446744073709551615"
+        XCTAssertNil(player.friendCode)
+    }
+
     func testPlatformValuesAndRankingAreScoped() throws {
         var steam=BrowserProfile(site:.steam,alias:"A",id:UUID())
         let game=Candidate(title:"G",appId:"3",cover:"",minutes:0,earned:4,total:4,fortnight:0)

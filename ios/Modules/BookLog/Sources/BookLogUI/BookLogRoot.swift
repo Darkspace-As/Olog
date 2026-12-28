@@ -208,7 +208,7 @@ public extension EnvironmentValues {
 private enum Design {
     static var accent:Color {Color.accentColor}
     static let spacing:CGFloat=16
-    static let radius:CGFloat=9
+    static let radius:CGFloat=7
 }
 private struct Surface<Content:View>:View {
     @ViewBuilder let content:Content
@@ -1037,6 +1037,61 @@ private struct BookRow:View {
     let book:SourceBook;@ObservedObject var model:BookModel
     var body:some View {HStack(spacing:12){BookThumbnail(workID:"source:"+book.id,model:model,width:44,height:60);VStack(alignment:.leading,spacing:5){Text(book.title).font(.headline).lineLimit(2);if let author=book.author,!author.isEmpty{Text(author).font(.subheadline).foregroundStyle(.secondary)};Text(progress(book.progress)).font(.caption).foregroundStyle(.secondary)};Spacer();if let s=book.seconds{Text(duration(s)).font(.caption).foregroundStyle(.secondary).monospacedDigit()}}}
 }
+private struct ReadingSummaryCard:View {
+    @ObservedObject var model:BookModel
+    @AppStorage("booklog.reading.summary.words") private var byWords=false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var slider
+    var body:some View {
+        let days=Array(model.days.prefix(7).reversed())
+        let values:[Int]=days.compactMap{byWords ? $0.words:$0.seconds}
+        let peak=max(1,values.max() ?? 0)
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Label("Reeden 累计阅读",systemImage:"book.pages").font(.subheadline.bold())
+                Spacer()
+                HStack(spacing:2) {
+                    ForEach([false,true],id:\.self) { words in
+                        Button {
+                            withAnimation(reduced ? nil:.snappy){byWords=words}
+                        } label:{
+                            Text(words ? "字数":"时长").font(.caption.bold()).frame(minWidth:48,minHeight:36)
+                                .background {
+                                    if words==byWords {
+                                        RoundedRectangle(cornerRadius:4).fill(.white.opacity(0.2))
+                                            .matchedGeometryEffect(id:"reading",in:slider)
+                                    }
+                                }
+                        }.buttonStyle(.plain).accessibilityAddTraits(words==byWords ? .isSelected:[])
+                    }
+                }.padding(3).background(.white.opacity(0.07),in:.rect(cornerRadius:6))
+            }
+            Text(duration(model.summary?.seconds)).font(.largeTitle.bold()).monospacedDigit()
+            HStack {
+                Label("\(model.summary?.days ?? 0) 天",systemImage:"calendar")
+                Spacer()
+                Label("\(model.summary?.readBooks ?? 0) 本",systemImage:"books.vertical")
+            }.font(.subheadline).opacity(0.82)
+            if !days.isEmpty {
+                HStack(alignment:.bottom,spacing:8) {
+                    ForEach(days) { day in
+                        let value=byWords ? (day.words ?? 0):day.seconds
+                        VStack(spacing:4) {
+                            Text(byWords ? (day.words?.formatted() ?? "—"):duration(value)).lineLimit(1).minimumScaleFactor(0.52)
+                            RoundedRectangle(cornerRadius:2).fill((byWords ? Color.orange:Color.mint).gradient)
+                                .frame(maxWidth:26).frame(height:value>0 ? max(2,60*CGFloat(value)/CGFloat(peak)):0)
+                            Text(String(day.day.suffix(5))).opacity(0.77).lineLimit(1).minimumScaleFactor(0.65)
+                        }.font(.caption2.monospacedDigit()).frame(maxWidth:.infinity)
+                            .accessibilityElement(children:.combine)
+                    }
+                }
+            }
+        }.padding(16).foregroundStyle(.white)
+            .background(LinearGradient(colors:[Color(red:0.07,green:0.14,blue:0.21),Color.accentColor.opacity(0.36)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            .background(Color(red:0.06,green:0.12,blue:0.15)).clipShape(.rect(cornerRadius:Design.radius))
+    }
+}
+
 private struct ReadingHome:View {
     @ObservedObject var model: BookModel
     let importFile: () -> Void
@@ -1045,12 +1100,16 @@ private struct ReadingHome:View {
     @State private var continuing: [SourceBook] = []
     @State private var readings: [ActiveReading] = []
     var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 20) {
+        ScrollView { VStack(alignment: .leading, spacing: 13) {
             ForEach(ReadingHomeLayout.resolved(layout).sections, id: \.self) { section in homeSection(section) }
             if model.books.isEmpty && model.localCount == 0 {
-                ContentUnavailableView("书架为空", systemImage: "books.vertical")
-                Button(action: importFile) { Label("导入 Reeden 备份", systemImage: "square.and.arrow.down").padding(12) }
-                    .buttonStyle(.plain).modifier(GlassAction()).disabled(model.busy)
+                VStack(spacing:14) {
+                    Image(systemName:"books.vertical.fill").font(.system(size:45)).foregroundStyle(.mint)
+                    Text("书架为空").font(.title3.bold())
+                    Button(action: importFile) { Label("导入 Reeden 备份", systemImage: "square.and.arrow.down").padding(12) }
+                        .buttonStyle(.plain).modifier(GlassAction()).disabled(model.busy)
+                }.frame(maxWidth:.infinity,minHeight:205).foregroundStyle(.white)
+                    .background(LinearGradient(colors:[Color(red:0.06,green:0.12,blue:0.20),Color(red:0.10,green:0.33,blue:0.31)],startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:7))
             }
         }.padding(Design.spacing) }
         .background(Color(uiColor: .systemGroupedBackground)).navigationTitle("阅读")
@@ -1079,15 +1138,20 @@ private struct ReadingHome:View {
     @ViewBuilder private func homeSection(_ section: ReadingHomeSection) -> some View {
         switch section {
         case .overview:
-            if !model.books.isEmpty { Surface {
-                Text("Reeden 累计阅读").font(.subheadline).foregroundStyle(.secondary)
-                Text(duration(model.summary?.seconds)).font(.largeTitle.bold()).monospacedDigit()
-                HStack { Label("\(model.summary?.days ?? 0) 天", systemImage: "calendar"); Spacer(); Label("\(model.summary?.readBooks ?? 0) 本", systemImage: "book") }.font(.subheadline).foregroundStyle(.secondary)
-            } }
+            if !model.books.isEmpty {
+                ReadingSummaryCard(model:model)
+            }
         case .personal:
             Surface {
                 NavigationLink { PersonalWorksPage(model: model) } label: {
-                    LabeledContent("自建书籍与版本", value: "\(model.localCount) 本")
+                    HStack {
+                        Image(systemName:"books.vertical.fill").foregroundStyle(Color.accentColor).frame(width:36,height:36)
+                            .background(Color.accentColor.opacity(0.12),in:.rect(cornerRadius:5))
+                        Text("自建书籍与版本").font(.headline)
+                        Spacer()
+                        Text("\(model.localCount) 本").monospacedDigit()
+                        Image(systemName:"chevron.right").font(.caption)
+                    }
                 }
                 if let manual = model.manualTotal {
                     NavigationLink { ReadingActivityPage(model: model, mode: .history(month: nil)) } label: {

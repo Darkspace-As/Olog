@@ -444,21 +444,66 @@ public extension EnvironmentValues {
         } else {
             HStack(spacing: 10) {
                 ForEach([LibraryStatus.completed, .watching, .planned], id: \.self) { item in
-                    Button { status = item } label: { Text(item.name).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10).background(status == item ? theme.tint.opacity(0.16) : Color.clear, in:RoundedRectangle(cornerRadius:6)) }.buttonStyle(.plain).accessibilityAddTraits(status == item ? [.isSelected] : [])
+                    Button {withAnimation(reduceMotion ? nil:.snappy){status=item}} label:{
+                        Text(item.name).font(.subheadline.bold()).frame(maxWidth:.infinity,minHeight:42)
+                            .background {
+                                if status==item {RoundedRectangle(cornerRadius:4).fill(theme.tint.opacity(0.18)).matchedGeometryEffect(id:"status",in:statusIndicator)}
+                            }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(status == item ? [.isSelected] : [])
                 }
                 Menu { ForEach([LibraryStatus.paused, .dropped], id: \.self) { item in Button(item.name) { status = item } } } label: { Image(systemName: "ellipsis.circle").font(.title2).frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("其他观看状态")
             }
             if status == .paused || status == .dropped { Text(status.name).font(.headline) }
         }
     }
+    @Namespace private var statusIndicator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var collectionSummary:some View {
+        let entries=model.entries
+        let kinds:[MediaKind]=[.movie,.series,.anime]
+        let peak=max(1,kinds.map{kind in entries.filter{$0.item.kind==kind}.count}.max() ?? 0)
+        return VStack(alignment:.leading,spacing:15) {
+            HStack {
+                VStack(alignment:.leading,spacing:6) {
+                    Label("我的片库",systemImage:"film.stack").font(.subheadline.bold())
+                    Text("\(entries.count) 部作品").font(.title.bold().monospacedDigit())
+                }
+                Spacer()
+                HStack(spacing:5) {
+                    ForEach(Array(entries.prefix(3))) { entry in
+                        FilmPoster(item:entry.item).frame(width:42,height:63)
+                    }
+                    if entries.isEmpty {Image(systemName:"movieclapper.fill").font(.system(size:48)).opacity(0.46)}
+                }.accessibilityHidden(true)
+            }
+            HStack(alignment:.bottom,spacing:10) {
+                ForEach(kinds,id:\.self) {kind in
+                    let count=entries.filter{$0.item.kind==kind}.count
+                    let color:Color=kind == .movie ? .orange:(kind == .anime ? .pink:.mint)
+                    Button {withAnimation(reduceMotion ? nil:.snappy){mediaFilter=mediaFilter==kind ? nil:kind}} label:{
+                        VStack(spacing:8) {
+                            HStack {
+                                Text(kind.name).lineLimit(1).minimumScaleFactor(0.7)
+                                Spacer(minLength:2)
+                                Text(count.formatted()).bold()
+                            }.font(.caption)
+                            GeometryReader {box in
+                                RoundedRectangle(cornerRadius:2).fill(.white.opacity(0.16))
+                                RoundedRectangle(cornerRadius:2).fill(color)
+                                    .frame(width:box.size.width*CGFloat(count)/CGFloat(peak))
+                            }.frame(height:5)
+                        }.padding(7).background(.white.opacity(mediaFilter==kind ? 0.16:0.04),in:.rect(cornerRadius:4))
+                    }.buttonStyle(.plain).accessibilityAddTraits(mediaFilter==kind ? .isSelected:[])
+                }
+            }
+        }.foregroundStyle(.white).padding(14)
+            .background(LinearGradient(colors:[Color(red:0.07,green:0.09,blue:0.16),theme.tint.opacity(0.42)],startPoint:.leading,endPoint:.bottomTrailing))
+            .background(Color(red:0.075,green:0.09,blue:0.15)).clipShape(.rect(cornerRadius:7))
+    }
     private var libraryPage: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("我的片库").font(.title2.bold())
-                    Text("\(model.entries.count) 部作品").font(.subheadline).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 13) {
+                collectionSummary
                 statusPicker
                 if !model.ready { if model.busy { ProgressView() } else { Button("重新读取档案") { Task { await model.load() } } } }
                 else {
@@ -472,7 +517,7 @@ public extension EnvironmentValues {
                         }
                     } else { entryGrid(entries) }
                 }
-            }.padding(18)
+            }.padding(14)
         }.background(FilmSurface())
         .navigationTitle(switcher == nil && requestSwitch == nil ? "FilmLog" : "片库")
         .navigationBarTitleDisplayMode(.inline)
@@ -511,7 +556,7 @@ public extension EnvironmentValues {
         }
     }
     @ViewBuilder private func entryGrid(_ entries: [LibraryEntry]) -> some View {
-        if entries.isEmpty { ContentUnavailableView { Label("暂无作品", systemImage: "film") } description: { Text("搜索影视并加入片库，或离线手动添加。") } actions: { Button("搜索影视") { showSearch = true }.buttonStyle(.borderedProminent).accessibilityIdentifier("film.library.emptySearch") } }
+        if entries.isEmpty { ContentUnavailableView { Label("暂无作品", systemImage: "film") } actions: { Button("搜索影视") { showSearch = true }.buttonStyle(.borderedProminent).accessibilityIdentifier("film.library.emptySearch") } }
         else if compact || posterStyle == .list || dynamicType.isAccessibilitySize {
             LazyVStack(spacing: 14) { ForEach(entries) { entry in NavigationLink { WorkPage(model: model, item: entry.item) } label: { FilmRow(item: entry.item, status: entry.status) }.buttonStyle(.plain) } }
         } else {
@@ -548,7 +593,7 @@ public extension EnvironmentValues {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack { Text(kind.name).font(.title2.bold()); Spacer(); Text("\(works.count) 部").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption) }
                             if !works.isEmpty { HStack(spacing: 8) { ForEach(Array(works.prefix(3))) { entry in FilmPoster(item: entry.item).frame(maxWidth: 78) } } }
-                        }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(theme.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                        }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(theme.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
                     }.buttonStyle(.plain)
                 }
             }.padding(18)
@@ -585,11 +630,11 @@ struct FilmPoster: View {
     let item: CatalogItem
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(.quaternary)
+            RoundedRectangle(cornerRadius: 6).fill(.quaternary)
             if let url = item.posterURL {
                 FilmPosterImage(url: url, placeholder: Image(systemName: item.kind == .anime ? "sparkles.tv" : "film"))
             } else { fallback }
-        }.aspectRatio(2.0/3.0, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
+        }.aspectRatio(2.0/3.0, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
     }
     private var fallback: some View { Image(systemName: item.kind == .anime ? "sparkles.tv" : "film").font(.title2).foregroundStyle(.secondary) }
 }
@@ -973,7 +1018,7 @@ private struct ThemePage: View {
         List {
             Section("明暗模式") { Picker("显示", selection: $appearance) { ForEach(FilmAppearance.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented) }
             Section("片库布局") { ForEach(PosterLayout.allCases,id: \.self) { layout in Button { compact = layout == .list; posterStyle = layout } label: { HStack { Label(layout.title,systemImage:layout.icon).foregroundStyle(.primary); Spacer(); if (compact ? PosterLayout.list : posterStyle) == layout { Image(systemName:"checkmark.circle.fill").foregroundStyle(theme.tint) } } }.buttonStyle(.plain) } }
-            Section("10 种主题配色") { ForEach(FilmTheme.allCases, id: \.self) { option in Button { theme = option } label: { HStack(spacing: 14) { RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: [option.tint, option.tint.opacity(0.28)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 48, height: 38); Text(option.label).foregroundStyle(.primary); Spacer(); if option == theme { Image(systemName: "checkmark.circle.fill").foregroundStyle(option.tint) } } }.buttonStyle(.plain).accessibilityAddTraits(option == theme ? [.isSelected] : []) } }
+            Section("10 种主题配色") { ForEach(FilmTheme.allCases, id: \.self) { option in Button { theme = option } label: { HStack(spacing: 14) { RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: [option.tint, option.tint.opacity(0.28)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 48, height: 38); Text(option.label).foregroundStyle(.primary); Spacer(); if option == theme { Image(systemName: "checkmark.circle.fill").foregroundStyle(option.tint) } } }.buttonStyle(.plain).accessibilityAddTraits(option == theme ? [.isSelected] : []) } }
         }.filmSurface().navigationTitle("主题与色彩").toolbar(.hidden, for: .tabBar)
     }
 }

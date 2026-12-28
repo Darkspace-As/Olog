@@ -127,9 +127,11 @@ struct HomeHero: View {
         let peak = CGFloat(max(1, bars.map(\.value).max() ?? 0))
         return HStack(alignment: .bottom, spacing: 10) {
             ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
-                VStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius:3).fill(bar.value == 0 ? layout.heroInk.opacity(0.22) : bright)
-                        .frame(height: 4 + 52 * CGFloat(bar.value) / peak)
+                VStack(spacing: 5) {
+                    Text(bar.value>0 ? (bar.value<60 ? "<1分":"\(bar.value / 60)分"):"")
+                        .font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.62)
+                    RoundedRectangle(cornerRadius:2).fill((bar.value == 0 ? layout.heroInk.opacity(0.22) : bright).gradient)
+                        .frame(maxWidth:28).frame(height: 3 + 55 * CGFloat(bar.value) / peak)
                     Text(bar.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
                 }.accessibilityElement(children: .ignore).accessibilityLabel(bar.title + "，" + shortTime(bar.value))
             }
@@ -165,17 +167,14 @@ struct HomeHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Picker("游玩周期",selection:$weekly) {
-                    Text("今日").tag(false)
-                    Text("本周").tag(true)
-                }.pickerStyle(.segmented).frame(maxWidth:156)
+                DashboardSwitch(second:$weekly,labels:["今日","本周"],name:"home.period").frame(maxWidth:156)
                 Spacer()
                 Menu {
                     Picker("表现形式", selection: $mode) {
                         ForEach(Mode.allCases, id: \.self) { style in Text(style.rawValue).tag(style) }
                     }
                 } label: { Label("表现形式", systemImage: "chart.bar.xaxis").labelStyle(.iconOnly).frame(width: 44, height: 44) }
-                .buttonStyle(.glass)
+                .buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius:6))
             }
             HStack(alignment:.bottom,spacing:10) {
                 VStack(alignment:.leading,spacing:4) {
@@ -208,7 +207,25 @@ struct HomeHero: View {
                     Text(shortTime(leader.seconds)).monospacedDigit()
                 }.font(.caption.bold())
             }
-        }.foregroundStyle(layout.heroInk).modifier(PlayLogCard(hero: true))
+            if data.played>0 {
+                Divider().overlay(layout.heroSecondary.opacity(0.34))
+                HStack(spacing:6) {
+                    Label("\(data.monthActive) 天活跃",systemImage:"calendar")
+                    Spacer(minLength:2)
+                    Label("\(data.streak) 天连续",systemImage:"flame.fill")
+                    Spacer(minLength:2)
+                    Label("\(data.played) 款玩过",systemImage:"gamecontroller.fill")
+                }.font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
+            }
+        }.foregroundStyle(layout.heroInk)
+        .background(alignment:.topTrailing) {
+            if !layout.neutralHero,let leader=(period.games.first ?? data.library.first) {
+                let row=leader.row
+                GameCover(title:row.title,source:row.cover ?? "",steam:row.platform=="Steam" ? Int(row.appId ?? ""):nil,shape:.hero)
+                    .opacity(0.19).mask(LinearGradient(colors:[.black,.clear],startPoint:.topTrailing,endPoint:.bottomLeading))
+                    .clipShape(.rect(cornerRadius:6))
+            }
+        }.modifier(PlayLogCard(hero: true))
         .animation(reduceMotion ? nil:.snappy,value:weekly)
         .animation(reduceMotion ? nil:.snappy,value:mode)
     }
@@ -236,8 +253,8 @@ struct GoalCard: View {
                     Image(systemName: "pencil").foregroundStyle(.secondary)
                 }
                 GeometryReader { box in
-                    Capsule().fill(Color.secondary.opacity(0.12)).overlay(alignment: .leading) {
-                        Capsule().fill(LinearGradient(colors: [.accentColor, .mint], startPoint: .leading, endPoint: .trailing))
+                    RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.12)).overlay(alignment: .leading) {
+                        RoundedRectangle(cornerRadius:3).fill(LinearGradient(colors: [.accentColor, .mint], startPoint: .leading, endPoint: .trailing))
                             .frame(width: box.size.width * min(1, CGFloat(seconds) / CGFloat(target)))
                     }
                 }.frame(height: 10)

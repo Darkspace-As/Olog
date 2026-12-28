@@ -160,10 +160,10 @@ struct DiscoveryBoard: View {
                         .frame(maxWidth: .infinity, minHeight: 35)
                         .background {
                             if platform == site {
-                                Capsule().fill(Color.accentColor.opacity(0.14))
+                                RoundedRectangle(cornerRadius:4).fill(Color.accentColor.opacity(0.14))
                                     .matchedGeometryEffect(id: "platform", in: platformHighlight)
                             }
-                        }.contentShape(Capsule())
+                        }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(platform == site ? .isSelected : [])
                     .accessibilityIdentifier("discover.platform."+site.rawValue)
             }
