@@ -1,5 +1,7 @@
 # OneLog 文档中心
 
+**四栏导航**　[本轮模拟器实测与录屏](product/PLAYLOG-FOUR-TABS.md) · [固定运行截图](product/BASELINES.md) · [设计变更](architecture/UI_SPEC.md)
+
 > **游戏库和账号**　[游戏库](../ios/Library/Library.swift) · [账号读取](../ios/AccountRead.js) · [数据边界](development/AI_HANDOFF.md) · [界面规范](architecture/UI_SPEC.md)
 
 > **2026-12-28 · 游戏详情**　[游戏资料与统计](../ios/Library/Discover.swift) · [个人时间轴](../ios/Library/GameStatistics.swift) · [接手说明](development/AI_HANDOFF.md)。本轮只更新源码。

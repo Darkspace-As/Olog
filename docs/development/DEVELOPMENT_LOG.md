@@ -1,5 +1,9 @@
 # PlayLog 开发日志与执行计划
 
+## 2026-12-28 · PlayLog 四栏导航
+
+本轮改动仅限游戏域，整合到 OneLog 的开发分支。见[需求与参考图索引](../architecture/UI_SPEC.md)、[操作基准](../product/BASELINES.md)和[本轮验证记录](../product/PLAYLOG-FOUR-TABS.md)。只做模拟器验收，未生成新设备包。原 Build 11 未包含这轮改动。
+
 ## 2026-12-28 · OneLog 0.4 Build 11
 
 [真机包](https://github.com/Darkspace-As/Olog/actions/runs/52237759093/job/161539936974)来自 [6b8cc01](https://github.com/Darkspace-As/Olog/commit/6b8cc018488e1312b6b018c7ae77f7705c147fc9)，与整合分支 be9d692 的 iOS 源码相同。未发布 Release。
