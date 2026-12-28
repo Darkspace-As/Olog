@@ -104,3 +104,28 @@ let deal = discoveryPage.hits[0]
 precondition(deal.reviews == 1259 && deal.positivePercent == 93 && deal.cents == 399)
 precondition(deal.discount == 60 && deal.expiry == 1893456000 && deal.tags == ["动作", "射击"])
 precondition(discoveryPage.hits[1].price == "免费游玩" && discoveryPage.hits[2].price == nil)
+
+let gameSchema=Data(#"{"response":{"achievements":[{"internal_name":"Achievement_GOSCC_4","localized_name":"同行","icon":"7a2.jpg","player_percent_unlocked":"48.6","hidden":true},{"internal_name":"other","localized_name":"归来","icon":"../evil.jpg"}]}}"#.utf8)
+let decodedGame=try StoreSearch.gameAchievements(gameSchema,appID:1426210)
+precondition(decodedGame.count==2 && decodedGame[0].name=="同行" && decodedGame[0].percent==48.6)
+precondition(decodedGame[0].icon?.hasSuffix("/apps/1426210/7a2.jpg")==true && decodedGame[1].icon==nil)
+precondition(decodedGame.allSatisfy{$0.unlocked==nil} && decodedGame[0].hidden)
+
+let pointShop=Data(#"{"response":{"definitions":[{"appid":42,"point_cost":"500","community_item_data":{"item_title":"星空","item_image_large":"art.png"}},{"appid":77,"community_item_data":{"item_image_small":"unrelated.png"}}]}}"#.utf8)
+let pointItems=try StoreSearch.collectibles(pointShop,appID:42,badges:false)
+precondition(pointItems.count==1 && pointItems.first?.points==500)
+let badgeData=Data(#"{"response":{"item_definitions":[{"appid":42,"item_class":1,"item_key_values":{"level_images":{"1":"x.png","2":"y.png"}}},{"appid":42,"item_class":2,"item_image_large":"no.png"}]}}"#.utf8)
+let badgeItems=try StoreSearch.collectibles(badgeData,appID:42,badges:true)
+precondition(badgeItems.count==2 && badgeItems.first?.id=="x.png")
+
+let simulatedText="于 2025年11月6日 下午 2:12 解锁"
+let earlyText="解锁时间 2025 年 11 月 6 日 上午 11:50"
+let time1=StoreSearch.unlockSortKey(earlyText)
+let time2=StoreSearch.unlockSortKey(simulatedText)
+precondition(time1 != nil && time2 != nil && time2! - time1! == 8520)
+precondition(StoreSearch.unlockSortKey("2025 年 02 月 30 日 20:10")==nil)
+precondition(StoreSearch.statisticsPath(URL(string:"https://steamcommunity.com/id/sample/stats/42/achievements/?l=schinese")!,appID:42,owner:"id/sample",html:""))
+precondition(!StoreSearch.statisticsPath(URL(string:"https://steamcommunity.com/id/other/stats/42/achievements/")!,appID:42,owner:"id/sample",html:""))
+precondition(StoreSearch.collectibleIcon("https://example.invalid/community_assets/images/items/42/a.png",appID:42)==nil)
+precondition(StoreSearch.collectibleIcon("https://shared.fastly.steamstatic.com/community_assets/images/items/50/a.png",appID:42)==nil)
+print("PASS: localized schema, public icon scope, badge levels, point items and unlock chronology")

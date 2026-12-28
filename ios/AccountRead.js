@@ -147,9 +147,9 @@ if(consolePage){
    return url.pathname.match(/^\/app\/([1-9]\d{0,9})(?:\/|$)/)?.[1]
   }catch{}
  }
- const rowSelector='.gameListRow, .gameListRowItem, [data-appid], [data-game-appid], [data-testid="game-row"], [class*="gamelistitem" i], [class*="gameslistitem" i], [class*="gamelistrow" i], [data-testid="game-card"]'
- const rowOwner=card=>card?.getAttribute?.('data-appid')||card?.getAttribute?.('data-game-appid')
- const imageSelector='img[src*="/apps/"], img[data-src*="/apps/"], img[srcset*="/apps/"], img[data-srcset*="/apps/"]'
+ const rowSelector='.gameListRow, .gameListRowItem, [data-appid], [data-game-appid], [data-app-id], .gameListRow[id^="game_"], [data-testid="game-row"], [class*="gamelistitem" i], [class*="gameslistitem" i], [class*="gamelistrow" i], [data-testid="game-card"]'
+ const rowOwner=card=>card?.getAttribute?.('data-appid')||card?.getAttribute?.('data-game-appid')||card?.getAttribute?.('data-app-id')||card?.id?.match(/^game_([1-9]\d{0,9})$/)?.[1]
+ const imageSelector='img[src*="/apps/"], img[data-src*="/apps/"], img[data-original*="/apps/"], img[srcset*="/apps/"], img[data-srcset*="/apps/"]'
  const titleSelector='.gameListRowItemName, .game_name, [data-testid="game-title"], [class*="gamename" i], [class*="gametitle" i]'
  const timeSelector='.hours_played, .gameListRowItemHours, [data-testid="playtime"], [class*="playtime" i]'
  const hidden=card=>card?.hidden||card?.getAttribute?.('aria-hidden')==='true'
@@ -158,12 +158,12 @@ if(consolePage){
   if(!image)return
   // A recycled image can still display the last downloaded currentSrc.
   // Prefer the current row's lazy source and declared src during the swap.
-  for(const source of [image.getAttribute?.('data-src'),image.getAttribute?.('src'),image.src,image.currentSrc,...((image.getAttribute?.('srcset')||'')+','+(image.getAttribute?.('data-srcset')||'')).split(',').map(value=>value.trim().split(/\s+/)[0])]){
+  for(const source of [image.getAttribute?.('data-src'),image.getAttribute?.('data-original'),image.getAttribute?.('src'),image.src,image.currentSrc,...((image.getAttribute?.('srcset')||'')+','+(image.getAttribute?.('data-srcset')||'')).split(',').map(value=>value.trim().split(/\s+/)[0])]){
    if(!source)continue
    try{
     const url=new URL(source,location.href)
     if(url.protocol==='https:'&&!url.port&&!url.username&&!url.password&&
-      (url.hostname.endsWith('.steamstatic.com')||url.hostname==='steamcdn-a.akamaihd.net')){
+      (url.hostname.endsWith('.steamstatic.com')||url.hostname.endsWith('.steamusercontent.com')||url.hostname==='steamcdn-a.akamaihd.net')){
      const id=url.pathname.match(/\/apps\/([1-9]\d{0,9})\//)?.[1]
      if(id)return id
     }
@@ -264,8 +264,8 @@ if(consolePage){
  function structured(){
   // The community page may hydrate from a serialized game list. Accept
   // only explicitly named game fields, never any generic app recommendations.
-  for(const node of Array.from(document.querySelectorAll('[data-profile-games], #games_list_root[data-games], #gameslist[data-games]')).slice(0,4)){
-   const json=node.getAttribute?.('data-profile-games')||node.getAttribute?.('data-games')
+  for(const node of Array.from(document.querySelectorAll('[data-profile-games], #application_config[data-profile-gameslist], #games_list_root[data-games], #gameslist[data-games]')).slice(0,4)){
+   const json=node.getAttribute?.('data-profile-games')||node.getAttribute?.('data-profile-gameslist')||node.getAttribute?.('data-games')
    if(typeof json!=='string'||json.length>MAX_BYTES)continue
    let data
    try{data=JSON.parse(json)}catch{continue}
@@ -391,6 +391,8 @@ if(consolePage){
   const sweep=restart||!!(resume&&prior.sweeping)
   const checkpointSize=sweep&&!restart?prior.checkpointSize:cards.size
   let lastGrowth=Date.now()
+  const gaps=[]
+  const foreground=typeof foregroundSteam==='boolean' && foregroundSteam
   progress.rechecking=!!resume
   const wait=async ms=>{await new Promise(resolve=>setTimeout(resolve,ms));collect()}
   try{
@@ -407,6 +409,7 @@ if(consolePage){
     // Re-reading previously collected rows should not incur a network wait
     // for every viewport. Allow a short grace period for lazy rendering.
     if(cards.size===before&&cards.size>0&&top!==scroll.scrollTop&&incomplete()&&(!resume||noNew<2))await wait(205)
+    if(foreground&&cards.size===before&&scroll.scrollTop!==top&&gaps.length<12)gaps.push(top)
     if(cards.size!==before)lastGrowth=Date.now()
     progress.rechecking=cards.size===before&&cards.size>0&&Date.now()-lastGrowth>=1800
     position=scroll.scrollTop
@@ -417,6 +420,26 @@ if(consolePage){
    }
    checkCancelled()
    progress.bottom=stalled>=7&&position+scroll.clientHeight>=scroll.scrollHeight-8
+   // For a near-complete interactive read, revisit skipped frames and the
+   // final viewport now instead of scanning hundreds of rows all over again.
+   if(foreground&&progress.bottom&&scroll.clientHeight>0&&progress.expected>cards.size&&
+      cards.size>=progress.expected*0.90&&Date.now()+1800<deadline){
+    const end=scroll.scrollHeight
+    for(const gap of [...gaps,Math.max(0,position-scroll.clientHeight)]){
+     if(!incomplete()||Date.now()+1550>=deadline)break
+     scroll.scrollTop=gap+Math.floor(scroll.clientHeight*0.43)
+     await wait(220)
+    }
+    scroll.scrollTop=position
+    await wait(400)
+    const seen=cards.size
+    await wait(650)
+    structured()
+    checkCancelled()
+    progress.bottom=scroll.scrollHeight===end&&scroll.scrollTop+scroll.clientHeight>=end-8
+    progress.settledSubset=progress.bottom&&seen===cards.size&&cards.size<progress.expected&&
+      (location.href||location.pathname)===key&&!document.querySelector?.('[aria-busy="true"], .profile_private_info')
+   }
    if(cards.size&&incomplete()&&(progress.expected||!progress.bottom)){
     progress.more=true
     progress.advancing=!progress.bottom&&position>(restart||!resume?0:prior.position)

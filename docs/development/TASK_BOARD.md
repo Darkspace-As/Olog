@@ -1,5 +1,11 @@
 # PlayLog 长期任务看板
 
+## 2026-12-29 · 游戏模块 Build 19
+
+- [x] [游戏源码与离线回归](../product/PLAYLOG-BUILD19.md)
+- [ ] 实测个人 Steam 大库、地区可用性和网络受限回退
+- [ ] iPhone 与 iPad 复核深浅色、动态字体、手势、滚动和转场
+
 ## 2026-12-29 · 游戏方案 F
 
 - [x] [Games 六阶段源码和本地回归](../product/PLAYLOG-PLAN-F.md)

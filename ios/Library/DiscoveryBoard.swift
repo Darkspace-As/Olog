@@ -138,33 +138,16 @@ struct DiscoveryBoard: View {
     @Namespace private var platformHighlight
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var platforms: some View {
-        HStack(spacing: 3) {
-            ForEach([LibrarySite.steam, .xbox, .nintendo, .psn], id: \.self) { site in
-                Button {
-                    guard platform != site else { return }
-                    platform = site
-                    if !boards.contains(board) { board = "热销" }
-                    filter = DiscoveryFilter()
-                    sale = .standard
-                } label: {
-                    HStack(spacing: 4) {
-                        if site == .steam { Image(systemName: "desktopcomputer") }
-                        else { PlatformMark(site: site, size: 14) }
-                        Text(site == .steam ? "PC" : site.rawValue).lineLimit(1)
-                    }.font(.footnote.weight(platform == site ? .bold : .regular)).minimumScaleFactor(0.75)
-                        .foregroundStyle(platform == site ? Color.primary : .secondary)
-                        .frame(maxWidth: .infinity, minHeight: 35)
-                        .background {
-                            if platform == site {
-                                RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius).fill(Color.accentColor.opacity(0.14))
-                                    .matchedGeometryEffect(id: "platform", in: platformHighlight)
-                            }
-                        }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(platform == site ? .isSelected : [])
-                    .accessibilityIdentifier("discover.platform."+site.rawValue)
+        Picker("榜单平台",selection:Binding(get:{platform},set:{site in
+            guard platform != site else {return}
+            platform=site
+            if !boards.contains(board) {board="热销"}
+            filter=DiscoveryFilter();sale = .standard
+        })) {
+            ForEach([LibrarySite.steam,.xbox,.nintendo,.psn],id:\.self) {site in
+                Text(site == .steam ? "PC":site.rawValue).tag(site).accessibilityIdentifier("discover.platform."+site.rawValue)
             }
-        }.padding(4).glassEffect(.regular, in:RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
-         .animation(reducedMotion ? nil : .snappy, value: platform)
+        }.pickerStyle(.segmented)
     }
     private func categoryLabel(_ value: String) -> some View {
         let selected = board == value

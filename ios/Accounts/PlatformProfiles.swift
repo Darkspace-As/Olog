@@ -82,7 +82,7 @@ extension BrowserProfile {
         for pass in 0..<8 {
             try Task.checkCancellation()
             guard browser.url==target else {throw LedgerError.stale}
-            do {return try await readPass(in:browser,allowSubset:allowSubset && pass>0)}
+            do {return try await readPass(in:browser,allowSubset:allowSubset)}
             catch let short as SteamReadFailure {
                 stalled=short.received<=last && !short.advancing ? stalled+1:0
                 last=max(last,short.received)
@@ -114,7 +114,7 @@ extension BrowserProfile {
             throw error;
         }
         """
-        let result=try await browser.callAsyncJavaScript(script,arguments:["platform":site.rawValue],in:nil,contentWorld:.defaultClient)
+        let result=try await browser.callAsyncJavaScript(script,arguments:["platform":site.rawValue,"foregroundSteam":site == .steam && allowSubset],in:nil,contentWorld:.defaultClient)
         if (result as? String)=="sign-in-required" {throw ProfileReadIssue.signIn}
         if (result as? String)=="no-readable-rows" {throw ProfileReadIssue.empty}
         guard let text=result as? String,text.utf8.count<=16_000_000 else {throw LedgerError.invalid}
@@ -135,7 +135,7 @@ extension BrowserProfile {
         var verifiedSubset=false
         if site == .steam {
             let state=try await browser.callAsyncJavaScript(
-                "const s=globalThis.playlogReadState; return [s?.complete===true,s?.exhausted===true && s?.bottom===true && !s?.cancelled,s?.advancing===true || (s?.bottom===true && !s?.exhausted && !s?.cancelled)]",
+                "const s=globalThis.playlogReadState; return [s?.complete===true,(s?.exhausted===true || s?.settledSubset===true) && s?.bottom===true && !s?.cancelled,s?.advancing===true || (s?.bottom===true && !s?.exhausted && !s?.cancelled)]",
                 arguments:[:],in:nil,contentWorld:.defaultClient) as? [Bool]
             guard browser.url==url,!Task.isCancelled,state?.count==3 else {throw LedgerError.stale}
             verifiedSubset=allowSubset && state?[1]==true && (expected.map{$0>rows.count && $0<=10000} ?? false)

@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+**游戏模块 · Build 19**　[Steam 部分保存、成就图标与墙、踪迹三视图、回归记录](product/PLAYLOG-BUILD19.md)
+
 **游戏模块 · 方案 F**　[六阶段与 40 项验收清单](product/PLAYLOG-PLAN-F.md) · Games 源码，待原生验证
 
 **游戏模块 · Build 17 反馈修正**　[Steam 短读、成就墙、个人页与设置](product/PLAYLOG-BUILD18.md) · 源码及本地验证

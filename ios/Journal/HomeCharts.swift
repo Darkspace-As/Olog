@@ -252,6 +252,7 @@ struct HomeHero: View {
                         .font(.caption).foregroundStyle(layout.heroSecondary)
                 }
                 Spacer(minLength:0)
+                if mode == .vertical && type < .xxLarge {vertical.frame(maxWidth:215)} else {
                 let samples=Array((period.games.isEmpty ? data.library:period.games).prefix(3))
                 HStack(spacing:4) {
                     ForEach(samples) {game in
@@ -259,6 +260,7 @@ struct HomeHero: View {
                             .frame(width:38,height:55).clipShape(.rect(cornerRadius:4))
                     }
                 }.accessibilityHidden(true)
+                }
             }
             if weekly && (data.priorWeekSeconds>0 || data.week.seconds>0) {
                 let delta=data.week.seconds-data.priorWeekSeconds
@@ -267,7 +269,7 @@ struct HomeHero: View {
             }
             switch mode {
             case .vertical:
-                vertical
+                if type >= .xxLarge {vertical}
                 if let bar=buckets.first(where:{$0.title==selection}) {
                     Text(bar.title+"  ·  "+shortTime(bar.value)).font(.caption.bold())
                 }
@@ -385,7 +387,7 @@ struct HomeChartMenu:View {
             }
         } label:{
             Image(systemName:symbol).font(.subheadline.bold()).frame(width:44,height:PlayLogUI.compactHeight)
-                .glassEffect(.regular.interactive(),in:.rect(cornerRadius:PlayLogUI.controlRadius))
+                .glassEffect(.regular.interactive(),in:.capsule)
                 .frame(height:44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("表现形式").accessibilityValue(mode.rawValue).accessibilityIdentifier(identifier)
     }

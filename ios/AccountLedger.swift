@@ -470,8 +470,8 @@ struct AccountReading {
     // A cached owner can survive a partial read. Refresh requires fresh evidence.
     let observedOwner:String?
     let expected:Int?
-    // Only the visible login workflow can opt in after a verified second
-    // end-of-list scan. A timeout or a short background refresh is not proof.
+    // Only the visible login workflow can opt in after a verified, stable
+    // end-of-list recheck. A timeout or a short background refresh is not proof.
     let verifiedSubset:Bool
     init(_ previous:BrowserProfile,rows:[Candidate],owner:String?,name:String?,expected:Int?=nil,
          verifiedSubset:Bool=false) throws {

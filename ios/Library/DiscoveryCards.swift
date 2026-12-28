@@ -121,7 +121,7 @@ struct DiscoverBanner: View {
             PublicArtworkSession.allows(url) && GameImages.steamID(url.absoluteString)==item.id
         }
         var seen=Set<URL>()
-        return (landscapes + Array(screens.prefix(2)) + options).filter{PublicArtworkSession.allows($0) && seen.insert($0).inserted}
+        return (Array(screens.prefix(2)) + [URL(string:item.header)].compactMap{$0} + landscapes + options).filter{PublicArtworkSession.allows($0) && seen.insert($0).inserted}
     }
     @MainActor private func load(_ paths:[URL]) async {
         var small:UIImage?
@@ -133,29 +133,20 @@ struct DiscoverBanner: View {
                 picture=(item.id,image,true)
                 return
             }
-            if bitmap.width>bitmap.height && bitmap.width>(small?.cgImage?.width ?? 0) {small=image}
+            if bitmap.width>bitmap.height && bitmap.width>(small?.cgImage?.width ?? 0) {small=image;picture=(item.id,image,false)}
         }
         if !Task.isCancelled,let small {picture=(item.id,small,false)}
     }
     var body:some View {
         let paths=sources
-        LinearGradient(colors:palette.hero,startPoint:.topLeading,endPoint:.bottomTrailing)
+        LinearGradient(colors:[palette.accent.opacity(0.18),Color(uiColor:.secondarySystemGroupedBackground)],startPoint:.topLeading,endPoint:.bottomTrailing)
             .overlay {
                 if let picture,picture.id==item.id {
-                    if picture.wide { Image(uiImage:picture.image).resizable().scaledToFill() }
-                    else {
-                        GeometryReader { box in
-                            Image(uiImage:picture.image).resizable().scaledToFit()
-                                .frame(width:min(box.size.width*0.68,picture.image.size.width),
-                                       height:box.size.height*0.49)
-                                .frame(maxWidth:.infinity,alignment:.center).padding(.top,10)
-                        }
-                    }
+                    Image(uiImage:picture.image).resizable().scaledToFill()
                 } else {
-                    PlatformMark(site:.steam,size:56).foregroundStyle(.white.opacity(0.25)).offset(y:-20)
+                    Image(systemName:"gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
                 }
             }.clipped()
-            .overlay(LinearGradient(colors:[.clear,.black.opacity(0.12),.black.opacity(0.92)],startPoint:.top,endPoint:.bottom))
             .overlay(alignment:.topTrailing) {
                 if let remaining=item.remaining {StoreBadge(text:remaining).padding(12)}
             }.overlay(alignment:.bottomLeading) {
@@ -166,7 +157,8 @@ struct DiscoverBanner: View {
                         Spacer(minLength:4)
                         CompactQuote(price:item.quoteLabel,original:item.original,discount:item.displayDiscount).layoutPriority(1)
                     }
-                }.foregroundStyle(.white).environment(\.colorScheme,.dark).padding(PlayLogUI.pageMargin)
+                }.foregroundStyle(.primary).padding(.horizontal,12).padding(.vertical,9)
+                    .background(.regularMaterial,in:.rect(cornerRadius:12)).padding(9)
             }.clipShape(.rect(cornerRadius:PlayLogUI.featureRadius))
              .accessibilityElement(children:.combine)
              .task(id:paths.map(\.absoluteString)+[String(retry.timeIntervalSinceReferenceDate)]) {await load(paths)}
