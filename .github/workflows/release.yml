@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 17 device and iPhone checks
+name: OneLog 0.4 build 18 device and iPhone checks
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: e1d28bde85b9c9d5fbba0b7b25986c3a12721d81
+          ref: 681a267c9fc78c2b841babd03b678d243e7fefcf
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -145,9 +145,9 @@ jobs:
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "719b8c84886965c3586b6d4ba2e81018ae21b3f4"
+          test "$(git rev-parse HEAD:ios)" = "712b9e255dc8172f457fecd1eba882f718e6dec5"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "e1d28bde85b9c9d5fbba0b7b25986c3a12721d81"
+          test "$(git rev-parse HEAD)" = "681a267c9fc78c2b841babd03b678d243e7fefcf"
           xcodegen generate
           xcrun simctl list runtimes
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
@@ -265,7 +265,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: e1d28bde85b9c9d5fbba0b7b25986c3a12721d81
+          ref: 681a267c9fc78c2b841babd03b678d243e7fefcf
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -300,7 +300,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "e1d28bde85b9c9d5fbba0b7b25986c3a12721d81"
+          test "$(git rev-parse HEAD)" = "681a267c9fc78c2b841babd03b678d243e7fefcf"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -315,19 +315,19 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.darkspace.playlog
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 17
-          test "$(git rev-parse HEAD:ios)" = "719b8c84886965c3586b6d4ba2e81018ae21b3f4"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build17-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build17-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build17-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 18
+          test "$(git rev-parse HEAD:ios)" = "712b9e255dc8172f457fecd1eba882f718e6dec5"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build18-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build18-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build18-unsigned.ipa > SHA256SUMS)
           printf 'commit=%s\nworkflow=%s\nbuild=%s\nplatform=iphoneos arm64 unsigned\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$expected" > "$RUNNER_TEMP/BUILD_INFO.txt"
       - name: Upload verified review IPA
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device17
+          name: device18
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build17-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build18-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
