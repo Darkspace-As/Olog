@@ -178,6 +178,14 @@ struct BrowserProfile: Codable, Identifiable {
     var playerCard:PublicPlayerCard?
     var steamWishlistCount:Int?
     var steamCartCount:Int?
+    // Counts belong to the same verified scan, never the merged local library.
+    var steamScanTotal:Int?
+    var steamScanRead:Int?
+    var pendingSteamCount:Int? {
+        guard site == .steam, let total=steamScanTotal, let read=steamScanRead,
+              (1...10000).contains(total), read>0, read<total else {return nil}
+        return total-read
+    }
     let site: LibrarySite
     let alias: String
     let id: UUID
@@ -213,6 +221,7 @@ struct BrowserProfile: Codable, Identifiable {
     var accessIssue: ProfileAccess?
     var readStatus: String {
         if let accessIssue { return accessIssue.title }
+        if let pendingSteamCount {return "待补读 \(pendingSteamCount) 款"}
         if issue != nil { return "等待重试" }
         if lastRead != nil { return "已读取" }
         if !library.isEmpty { return "本机已保存" }
@@ -471,6 +480,10 @@ struct AccountReading {
         try copy.receive(rows,owner:owner,name:name)
         self.observedOwner=owner
         self.expected=expected
+        if copy.site == .steam, let expected, expected==rows.count || verifiedSubset {
+            copy.steamScanRead=rows.count
+            copy.steamScanTotal=expected
+        }
         if let expected,expected>rows.count {
             copy.issue="本次读取 \(rows.count) / \(expected) 项，尚未读全；未显示的记录已保留。"
         }

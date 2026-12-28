@@ -1235,6 +1235,8 @@ struct Accounts: View {
     var initialPlayer:UUID?=nil
     @State private var presented=false
     @State private var expandedPlatforms=Set<LibrarySite>()
+    @State private var syncDetails=false
+    @State private var pendingScan:UUID?
     @AppStorage("playlog.deck.preferences") private var deckPreferences=Data()
     private var displayPreferences:PlayerPreferences {PlayerPreferences.decode(deckPreferences)}
     private func promote(_ item:BrowserProfile) {
@@ -1379,6 +1381,10 @@ struct Accounts: View {
             }.buttonStyle(.plain).accessibilityIdentifier("source.account."+item.site.rawValue)
             let primary=displayPreferences.primary(item,among:browsers)
             Menu {
+                if let count=item.pendingSteamCount {
+                    Button("补读 \(count) 款", systemImage:"arrow.clockwise") {route=AccountRoute(item,start:.login)}
+                        .disabled(revision==nil || refreshingID != nil)
+                }
                 Button(primary ? "当前主账号":"设为主账号"){promote(item)}.disabled(primary)
                 removeAccount(item)
             } label:{
@@ -1461,6 +1467,12 @@ struct Accounts: View {
             }
             if !browsers.isEmpty {
                 Section {
+                    Button {syncDetails=true} label:{
+                        let gaps=browsers.compactMap(\.pendingSteamCount).reduce(0,+)
+                        LabeledContent {
+                            if gaps>0 {Text("待补读 \(gaps) 款").foregroundStyle(.orange)}
+                        } label:{Label("同步状态",systemImage:"arrow.triangle.2.circlepath")}
+                    }.accessibilityIdentifier("accounts.sync.overview")
                     NavigationLink {AccountPresentationPage(profiles:browsers)} label:{
                         Label("平台偏好管理",systemImage:"list.number")
                     }.accessibilityIdentifier("accounts.preferences")
@@ -1558,6 +1570,16 @@ struct Accounts: View {
             Button("取消",role:.cancel) {}
         } message: { item in
             Text("停止同步 "+item.uid+"，保留所有已导入游戏和游玩记录。")
+        }
+        .sheet(isPresented:$syncDetails,onDismiss:{
+            defer {pendingScan=nil}
+            guard let pendingScan, let current=browsers.first(where:{$0.id==pendingScan}),
+                  current.pendingSteamCount != nil, revision != nil else {return}
+            route=AccountRoute(current,start:.login)
+        }) {
+            NavigationStack {
+                PlatformSyncOverview(accounts:browsers) { pendingScan=$0.id }
+            }
         }
         .sheet(isPresented:$gogSheet) {
             NavigationStack {
@@ -2110,5 +2132,47 @@ struct SteamLoginSession:View {
         .task(id:active) {await updateProgress()}
         .task(id:active) {await watchLibrary()}
         .task(id:[String(status.committed),String(phase == .active),attempt.uuidString]) {await watchSupplement()}
+    }
+}
+
+private struct PlatformSyncOverview: View {
+    let accounts:[BrowserProfile]
+    let retry:(BrowserProfile)->Void
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        List {
+            ForEach(accounts) { profile in
+                Section {
+                    LabeledContent("游戏库",value:"\(profile.library.count) 款")
+                    if let last=profile.lastRead {
+                        LabeledContent("最近读取",value:last.formatted(date:.abbreviated,time:.shortened))
+                    }
+                    if let gap=profile.pendingSteamCount,let total=profile.steamScanTotal {
+                        ProgressView(value:Double(total-gap),total:Double(total)) {
+                            Text("上次读取 \(total-gap) / \(total)").monospacedDigit()
+                        }.tint(.orange)
+                        Button("补读 \(gap) 款",systemImage:"arrow.clockwise") {
+                            retry(profile)
+                            dismiss()
+                        }
+                    }
+                    if profile.site == .steam {
+                        if let count=profile.steamWishlistCount {LabeledContent("心愿单",value:"\(count) 款")}
+                        if let count=profile.steamCartCount {LabeledContent("购物车",value:"\(count) 项")}
+                    }
+                    if let issue=profile.issue,profile.pendingSteamCount==nil {
+                        Text(issue).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header:{
+                    HStack {
+                        PlatformMark(site:profile.site,size:20)
+                        Text(profile.bannerTitle)
+                        Spacer()
+                        Text(profile.readStatus)
+                    }.textCase(nil)
+                }
+            }
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"同步状态"))
+         .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
     }
 }
