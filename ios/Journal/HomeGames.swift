@@ -12,6 +12,25 @@ struct GameContext {
     }
 }
 
+// A reversible catalogue preference. Never turns a GOG purchase into a Steam copy.
+struct GOGMatch:Codable,Hashable {
+    let scope,account,product:String
+    init?(_ row:Session,scope:String?) {
+        guard let scope,!scope.isEmpty,row.platform=="GOG",row.kind=="library",row.deleted != true,
+              let product=row.appId,!product.isEmpty else {return nil}
+        self.scope=scope;account=row.account ?? "";self.product=product
+    }
+    static func links(_ data:Data)->[Self:Int] {
+        ((try? JSONDecoder().decode([Self:Int].self,from:data)) ?? [:]).filter{ $0.value>0 && $0.value<=Int(UInt32.max) }
+    }
+    func setting(_ value:Int?,in data:Data)->Data {
+        var values=Self.links(data)
+        if !data.isEmpty && (try? JSONDecoder().decode([Self:Int].self,from:data)) == nil {return data}
+        values[self]=value
+        return (try? JSONEncoder().encode(values)) ?? data
+    }
+}
+
 struct CataloguePage<Personal: View>: View {
     let versions: [Session]
     let context: GameContext
@@ -23,7 +42,16 @@ struct CataloguePage<Personal: View>: View {
     @State private var loading = true
     @State private var failed = false
     @State private var retry = 0
-
+    @AppStorage("playlog.catalogue.gog.links.v1") private var matches=Data()
+    private var matchKey:GOGMatch? {
+        let keys=Set(versions.compactMap {GOGMatch($0,scope:context.base==nil ? "local":context.archive)})
+        guard keys.count==1,!versions.contains(where:{$0.platform != "GOG"}) else {return nil}
+        return keys.first
+    }
+    private var catalogueSearch:some View {
+        StoreSearchScreen(entries:context.rows,base:context.base,key:context.key,region:region,
+                          initialQuery:versions.first?.title ?? "",versions:versions,matchKey:matchKey)
+    }
     var body: some View {
         Group {
             if let item {
@@ -42,7 +70,7 @@ struct CataloguePage<Personal: View>: View {
                             .foregroundStyle(.secondary)
                         if failed { Button("重试") { retry += 1 } }
                         NavigationLink {
-                            StoreSearchScreen(entries: context.rows, base: context.base, key: context.key, region: region)
+                            catalogueSearch
                         } label: { Label("在 Steam 中搜索", systemImage: "magnifyingglass") }
                     }
                     personal()
@@ -51,6 +79,19 @@ struct CataloguePage<Personal: View>: View {
         }.toolbar {
             if item != nil {
                 ToolbarItem(placement: .topBarTrailing) { personal() }
+                if let matchKey {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Menu {
+                            NavigationLink {catalogueSearch} label:{Label("重新匹配",systemImage:"magnifyingglass")}
+                            if GOGMatch.links(matches)[matchKey] != nil {
+                                Button("解除资料关联",systemImage:"link.badge.minus") {
+                                    matches=matchKey.setting(nil,in:matches)
+                                    item=nil;failed=false;loading=false
+                                }
+                            }
+                        } label:{Label("Steam 资料关联",systemImage:"link")}
+                    }
+                }
             }
         }.task(id: retry) { await resolve() }
     }
@@ -60,6 +101,10 @@ struct CataloguePage<Personal: View>: View {
         loading = true
         failed = false
         defer { loading = false }
+        if let matchKey,let id=GOGMatch.links(matches)[matchKey] {
+            item=StoreItem(id:id,name:versions.first?.title ?? "")
+            return
+        }
         let scope = context.base == nil ? "local" : context.archive ?? "unverified"
         let index = CatalogueVersionIndex((try? AccountLedger(scope: scope).read().accounts) ?? [])
         let ids = Set(versions.compactMap { index.steamID($0) })

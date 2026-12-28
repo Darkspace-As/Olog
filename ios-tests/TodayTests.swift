@@ -15,10 +15,10 @@ final class TodayTests:XCTestCase {
                           DiscoveryPreferences.period(tuesday, weekly: false, calendar: calendar))
         XCTAssertEqual(DiscoveryPreferences.regions("hk,hk,invalid,jp", current: "cn"), ["hk","jp","cn"])
         let rows = (1...7).map { StoreItem(id: $0, name: "Sample \($0)") }
-        let groups = ["新品": rows, "热销": [rows[0]]]
+        let groups = ["新品": rows, "热销": Array(rows.prefix(4))]
         let first = DiscoveryFeed.recommended(groups, owned: [3], genres: [], period: 0)
         let next = DiscoveryFeed.recommended(groups, owned: [3], genres: [], period: 1)
-        XCTAssertEqual(Set(first.map(\.id)), Set([1,2,4,5,6,7]))
+        XCTAssertEqual(Set(first.map(\.id)), Set([1,2,4]))
         XCTAssertNotEqual(first.first?.id, next.first?.id)
         let enriched = DiscoveryFeed.merge(rows, with: [StoreItem(id: 1, name: "Sample 1", price: "免费")], board: "新品")
         XCTAssertEqual(enriched.first?.discoveryAmount, 0)
@@ -353,6 +353,12 @@ final class TodayTests:XCTestCase {
         let data = HomeSnapshot(HomeInput(rows: [library, play], groups: [], profiles: [profile], day: start, calendar: cal))
         XCTAssertEqual(data.year.seconds, 100)
         XCTAssertEqual(data.total, 200)
+        XCTAssertNil(data.libraryPlaytime)
+        let imported = HomeSnapshot(HomeInput(rows:[library],groups:[],profiles:[],day:start,calendar:cal))
+        XCTAssertEqual(imported.libraryPlaytime?.seconds, 45000 * 60)
+        XCTAssertEqual(imported.libraryPlaytime?.parts.first?.title, "Example")
+        XCTAssertEqual(imported.year.seconds, 0)
+        XCTAssertEqual(imported.total, 0)
         XCTAssertEqual(data.finished.count, 1)
         XCTAssertEqual(data.series.first?.complete, 1)
         let result = AnnualReportInput(rows: [library, play], identityRows: [library, play], links: [],

@@ -203,7 +203,7 @@ struct ConsoleBoard: View {
                                     Text(offer.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                                     CompactQuote(price: offer.cents.map { $0 == 0 ? "免费" : SteamStore.money($0, "USD") } ?? "查看报价",
                                                  original: offer.original.map { SteamStore.money($0, "USD") }, discount: nil)
-                                    Text(site.rawValue).font(.caption2).foregroundStyle(.secondary)
+                                    Text(site.rawValue+" · 美区 USD").font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
                             }.contentShape(Rectangle())
@@ -292,7 +292,7 @@ struct ConsolePrice: View {
     let offer: ConsoleCatalog.Offer
     var body: some View {
         HStack {
-            Text(site).font(.subheadline.bold())
+            Text(site+" · 美区 USD").font(.subheadline.bold())
             Spacer()
             CompactQuote(price: offer.cents.map { $0 == 0 ? "免费" : SteamStore.money($0, "USD") } ?? "暂无报价",
                          original: offer.original.map { SteamStore.money($0, "USD") }, discount: offer.discount)

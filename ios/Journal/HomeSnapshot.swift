@@ -46,6 +46,37 @@ struct PlayBreakdown: Identifiable {
     }
 }
 
+/// Platform totals have no date. Keep them as a separate source on the
+/// lifetime card, never in the calendar, day counts or session totals.
+struct LibraryPlaytime {
+    let seconds, played: Int
+    let parts: [PlayBreakdown]
+
+    init(_ rows: [Session], identity: GameIdentity) {
+        var best = [String:Session]()
+        for row in rows where row.deleted != true && row.kind == "library" {
+            guard row.libraryProductKey != nil, let minutes = row.minutes,
+                  (1...100_000_000).contains(minutes) else { continue }
+            let key = identity.key(row)
+            // An overlapping platform copy or second snapshot isn't a new play.
+            if minutes > (best[key]?.minutes ?? 0) { best[key] = row }
+        }
+        played = best.count
+        var values: [(key:String, name:String, time:Int)] = []
+        values.reserveCapacity(best.count)
+        for (key,row) in best {
+            values.append((key,identity.title([row]),(row.minutes ?? 0)*60))
+        }
+        values.sort { a,b in a.time == b.time ? a.key < b.key : a.time > b.time }
+        seconds = values.reduce(0) { $0 + $1.time }
+        var slices = values.prefix(5).map { PlayBreakdown(title:$0.name, value:$0.time) }
+        if values.count > 5 {
+            slices.append(PlayBreakdown(title:"其他", value:values.dropFirst(5).reduce(0) { $0 + $1.time }))
+        }
+        parts = slices
+    }
+}
+
 struct HomePeriod {
     let seconds: Int
     let sessions: Int
@@ -127,6 +158,7 @@ struct SeriesProgress: Identifiable {
 struct HomeSnapshot {
     let today, week, month, year: HomePeriod
     let lifetimeHours:[PlayBreakdown]
+    let libraryPlaytime:LibraryPlaytime?
     let days: [PlayDay]
     let library, recent, dormant, close, finished, dropped, memories, waiting: [HomeGame]
     let series: [SeriesProgress]
@@ -158,6 +190,8 @@ struct HomeSnapshot {
         year = period(.year)
         total = playedSeconds(plays)
         lifetimeHours = PlayBreakdown.times(plays,calendar:cal)
+        let imported = LibraryPlaytime(live,identity:id)
+        libraryPlaytime = imported.seconds>0 ? imported : nil
         played = Set(plays.map { id.key($0) }).count
         let first = plays.map(\.start).min().map { cal.startOfDay(for: Date(timeIntervalSince1970: Double($0))) } ?? day
         let count = max(91, (cal.dateComponents([.day], from: first, to: day).day ?? 0) + 1)

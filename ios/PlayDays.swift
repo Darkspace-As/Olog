@@ -44,11 +44,18 @@ func daily(_ rows: [Session], count: Int, ending: Date = .now, calendar: Calenda
 struct ActivityMonth {
     let days: [PlayDay]
     let leading: Int
+    private(set) var events=Set<Date>()
     var weekCount: Int { (leading + days.count + 6) / 7 }
     init(rows:[Session],selected:Date,calendar:Calendar = .current) {
         guard let interval=calendar.dateInterval(of:.month,for:selected),
               let range=calendar.range(of:.day,in:.month,for:selected) else {
             days=[];leading=0;return
+        }
+        let lower=interval.start.timeIntervalSince1970, upper=interval.end.timeIntervalSince1970
+        for row in rows where row.deleted != true && row.end>0 && Double(row.end)>=lower && Double(row.end)<upper {
+            let imported=row.kind=="library" && row.start==row.end
+            let noted=row.kind != "library" && !(row.achievement ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            if imported || noted {events.insert(calendar.startOfDay(for:Date(timeIntervalSince1970:Double(row.end))))}
         }
         leading=(calendar.component(.weekday,from:interval.start)+5)%7
         days=daily(rows,count:range.count,ending:interval.end.addingTimeInterval(-1),calendar:calendar)

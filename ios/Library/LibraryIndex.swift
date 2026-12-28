@@ -70,6 +70,7 @@ struct VersionIndex {
     struct Input: Equatable {
         let entries: [Session]
         let snapshot: GroupSnapshot
+        var catalogue = CatalogueVersionIndex([])
     }
     struct Choice: Identifiable {
         let id: String
@@ -80,14 +81,22 @@ struct VersionIndex {
         let steam: Int?
         let keywords: String
     }
+    struct Suggestion: Identifiable {
+        let id: String
+        let choices: [Choice]
+        var title: String { choices[0].title }
+        var platforms: String { choices.map(\.platforms).joined(separator:" · ") }
+    }
     let source: Input
     let choices: [Choice]
+    let suggestions: [Suggestion]
 
     init(_ source: Input) {
         self.source = source
         let rows = source.entries.filter { $0.deleted != true }
         let identity = GameIdentity(rows, links: source.snapshot.groups)
-        choices = identity.groups(rows).compactMap { key, versions -> Choice? in
+        let grouped = identity.groups(rows)
+        let options = grouped.compactMap { key, versions -> Choice? in
             guard !Task.isCancelled else {return nil}
             let members = Set(versions.compactMap { identity.member($0) })
             guard !members.isEmpty else { return nil }
@@ -100,6 +109,63 @@ struct VersionIndex {
                           steam:steam, keywords:title+" "+names.joined(separator:" "))
         }.sorted {
             let order = $0.title.localizedStandardCompare($1.title)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        choices = options
+        suggestions = Self.suggest(options, grouped:grouped, catalogue:source.catalogue)
+    }
+
+    // Only propose copies in this library. Use an explicit catalogue link
+    // first, then an unambiguous title. Preserve sequel and edition qualifiers.
+    private static func suggest(_ options:[Choice], grouped:[String:[Session]],
+                                catalogue:CatalogueVersionIndex) -> [Suggestion] {
+        var names = [String:Set<String>]()
+        var links = [String:Int]()
+        var known = [String:Set<Int>]()
+        for choice in options {
+            if Task.isCancelled {return []}
+            let owned = (grouped[choice.id] ?? []).filter { row in
+                row.libraryProductKey != nil && catalogue.record(row)?.canMatchBaseGame != false
+            }
+            guard !owned.isEmpty else {continue}
+            let ids = Set(owned.compactMap {catalogue.steamID($0)})
+            let titles = Set(owned.flatMap { row in
+                [row.title,catalogue.displayTitle(row)].compactMap { name -> String? in
+                    guard let name else {return nil}
+                    let key=StoreSearch.catalogueTitleKey(name).trimmingCharacters(in:CharacterSet(charactersIn:"《》"))
+                    return key.isEmpty ? nil:key
+                }
+            })
+            for name in titles {known[name,default:[]].formUnion(ids)}
+            guard ids.count <= 1 else {continue}
+            names[choice.id] = titles
+            links[choice.id] = ids.first
+        }
+        var buckets = [String:[Choice]]()
+        for choice in options {
+            guard let titles=names[choice.id] else {continue}
+            let key:String
+            if let id=links[choice.id] {
+                key="steam:\(id)"
+            } else {
+                guard titles.count==1,let title=titles.first,let ids=known[title],ids.count<=1 else {continue}
+                key=ids.first.map{"steam:\($0)"} ?? "title:"+title
+            }
+            buckets[key,default:[]].append(choice)
+        }
+        return buckets.compactMap { key, items -> Suggestion? in
+            guard items.count>1 else {return nil}
+            var platforms=Set<String>()
+            for item in items {
+                let group=Set(item.members.map(\.platform))
+                guard platforms.isDisjoint(with:group) else {return nil}
+                platforms.formUnion(group)
+            }
+            // Retain the existing group title when extending a prior merge.
+            let ordered=items.filter{$0.id.hasPrefix("group:")} + items.filter{!$0.id.hasPrefix("group:")}
+            return Suggestion(id:key,choices:ordered)
+        }.sorted {
+            let order=$0.title.localizedStandardCompare($1.title)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
     }

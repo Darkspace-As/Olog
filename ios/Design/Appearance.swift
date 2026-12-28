@@ -84,7 +84,7 @@ enum PlayLogLayout: String, CaseIterable, Identifiable {
         case .journal: "均衡卡片与清晰层级"
         case .arena: "紧凑数据、横向封面、排行"
         case .focus: "纯净背景、留白、轻量列表"
-        case .stream: "按日分组、连续足迹"
+        case .stream: "按日分组、连续踪迹"
         case .cinema: "大幅封面、沉浸浏览"
         case .studio: "整齐指标、紧凑统计"
         }

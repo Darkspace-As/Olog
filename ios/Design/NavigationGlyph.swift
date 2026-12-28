@@ -2,13 +2,14 @@ import SwiftUI
 
 // The tab bar provides selection, tint and scaling for native symbols.
 enum NavigationGlyph: String, CaseIterable {
+    // Keep the persisted library key so existing custom orders keep their position.
     case today, discover, library, profile
 
     var title: String {
         switch self {
         case .today: return "首页"
         case .discover: return "发现"
-        case .library: return "游戏库"
+        case .library: return "踪迹"
         case .profile: return "我的"
         }
     }
@@ -17,7 +18,7 @@ enum NavigationGlyph: String, CaseIterable {
         switch self {
         case .today: return "house"
         case .discover: return "safari"
-        case .library: return "books.vertical"
+        case .library: return "calendar.badge.clock"
         case .profile: return "person.crop.circle"
         }
     }

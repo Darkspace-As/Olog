@@ -1713,11 +1713,12 @@ struct AccountPresentationPage:View {
 // preference for scheduled public reads is independent of this request.
 struct SteamImportStatus {
     enum Stage:Int,CaseIterable {
-        case library,achievements,prices,wishlist,cart,save
-        var title:String {["游戏库","成就","账号估值","心愿单","购物车","保存游戏库"][rawValue]}
-        var glyph:String {["square.grid.2x2","trophy","yensign.circle","heart","cart","tray.and.arrow.down"][rawValue]}
+        case library,achievements,save,prices,wishlist,cart
+        var title:String {["游戏库","成就","保存游戏库","账号估值","心愿单","购物车"][rawValue]}
+        var glyph:String {["square.grid.2x2","trophy","tray.and.arrow.down","yensign.circle","heart","cart"][rawValue]}
     }
     var stage=Stage.library
+    var rechecking=false
     var read=0,total=0,scored=0,earned=0,processed=0
     var prices=AccountValue()
     var wishes:Int?
@@ -1725,17 +1726,21 @@ struct SteamImportStatus {
     var done=false
     var failure:String?
     var result=""
+    var committed=false
+    var supplementalIssue=false
     var terminal:Bool {done || failure != nil}
     func label(_ item:Stage)->String {
         switch item {
-        case .library:return total>0 ? "\(read) / \(total) 款":"\(read) 款"
-        case .achievements:return scored>0 ? "\(scored) 款 · 解锁 \(earned) 个":(stage.rawValue>1 ? "平台未提供":"等待读取")
+        case .library:
+            let count=total>0 ? "\(read) / \(total) 款":"\(read) 款"
+            return stage == .library && rechecking && !terminal ? "正在补读 · "+count:count
+        case .achievements:return scored>0 ? "\(scored) 款 · 解锁 \(earned) 个":(stage.rawValue>Stage.achievements.rawValue ? "平台未提供":"等待读取")
         case .prices:
-            if prices.prices.isEmpty {return stage.rawValue>2 ? "暂无人民币报价":"已核对 \(processed) 款"}
+            if prices.prices.isEmpty {return stage.rawValue>Stage.prices.rawValue || done ? "暂无人民币报价":"已核对 \(processed) 款"}
             return "¥"+prices.total+" · \(prices.prices.count) 款有报价"
-        case .wishlist:return wishes.map{"\($0) 款"} ?? (stage.rawValue>3 ? "商店未提供":"等待读取")
-        case .cart:return cart.map{"\($0) 件"} ?? (stage.rawValue>4 ? "商店未提供":"等待读取")
-        case .save:return done ? result:(failure != nil ? "未完成":"写入中")
+        case .wishlist:return wishes.map{"\($0) 款"} ?? (stage.rawValue>Stage.wishlist.rawValue || done ? "商店未提供":"等待读取")
+        case .cart:return cart.map{"\($0) 件"} ?? (stage.rawValue>Stage.cart.rawValue || done ? "商店未提供":"等待读取")
+        case .save:return committed || done ? result:(failure != nil ? "未完成":"写入中")
         }
     }
     func available(_ item:Stage)->Bool {
@@ -1795,6 +1800,9 @@ struct SteamImportScreen:View {
                             .font(.title2.bold())
                     }.padding(.top,24)
                     ForEach(SteamImportStatus.Stage.allCases,id:\.rawValue) {row($0)}
+                    if status.supplementalIssue {
+                        Text("游戏库已保存，部分附加资料暂未更新").font(.caption).foregroundStyle(.secondary)
+                    }
                     if let problem=status.failure {
                         Text(problem).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
                     }
@@ -1807,7 +1815,7 @@ struct SteamImportScreen:View {
                 } else if status.done {
                     Button("完成",action:close).buttonStyle(.glassProminent).accessibilityIdentifier("steam.finish")
                 } else {
-                    Button("取消",action:close).buttonStyle(.glass)
+                    Button(status.committed ? "完成": "取消",action:close).buttonStyle(.glass)
                 }
             }.controlSize(.large).padding(.vertical,14)
         }.background(LinearGradient(colors:[Color(red:0.065,green:0.115,blue:0.18),Color(red:0.025,green:0.033,blue:0.05)],
@@ -1830,6 +1838,14 @@ struct SteamLoginSession:View {
     @State private var active=false
     @State private var attempt=UUID()
     @State private var status=SteamImportStatus()
+    // UI suspension can cancel the web task after the primary commit.
+    // Retain its cursor independently so resumption never repeats an insert.
+    private struct Supplement {
+        var profile:BrowserProfile
+        let games:[Candidate]
+        let owner:String
+    }
+    @State private var supplement:Supplement?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     init(profile:BrowserProfile,local:Bool,isCurrent:@escaping ()->Bool,save:@escaping (BrowserProfile)->Bool) {
@@ -1843,18 +1859,35 @@ struct SteamLoginSession:View {
     }
     private func close() {stop();browser.stopLoading();dismiss()}
     private func visit() {
-        stop();error="";status=SteamImportStatus();active=false;awaitingRedirect=false
+        stop();supplement=nil;error="";status=SteamImportStatus();active=false;awaitingRedirect=false
         if let page=profile.page {browser.load(URLRequest(url:page,timeoutInterval:30))}
     }
     private func valid(_ ticket:UUID)->Bool {
         !Task.isCancelled && attempt==ticket && phase == .active && browser.url==url && profile.site.accepts(url)
     }
+    // A suspended web process may never resolve the async JS call. The watchdog
+    // runs independently of polling and invalidates that attempt before retry.
+    private func watchLibrary() async {
+        let ticket=attempt
+        var last=status.read
+        while active && status.stage == .library && !status.terminal && valid(ticket) {
+            do {try await Task.sleep(for:.seconds(25))} catch {return}
+            guard valid(ticket),active,status.stage == .library,!status.terminal else {return}
+            if last==status.read {
+                status.failure="Steam 暂时没有返回更多游戏，原有记录已保留。"
+                stop()
+                return
+            }
+            last=status.read
+        }
+    }
     private func updateProgress() async {
         let ticket=attempt
         while active && !status.terminal && status.stage == .library && valid(ticket) {
-            let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0]"
+            let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0,s?.rechecking ? 1:0]"
             if let pair=try? await browser.callAsyncJavaScript(js,arguments:[:],in:nil,contentWorld:.defaultClient) as? [Int],
-                pair.count==4,valid(ticket),status.stage == .library,!status.terminal {
+                pair.count==5,valid(ticket),status.stage == .library,!status.terminal {
+                status.rechecking=pair[4]==1
                 status.read=max(status.read,pair[0]);status.total=max(status.total,pair[1])
                 status.scored=max(status.scored,pair[2]);status.earned=max(status.earned,pair[3])
             }
@@ -1904,7 +1937,9 @@ struct SteamLoginSession:View {
             do {reading=try await profile.preview(in:browser);break}
             catch ProfileReadIssue.empty where pass<3 {try await Task.sleep(for:.seconds(2))}
         }
-        guard let reading,let owner=reading.observedOwner else {throw ProfileReadIssue.empty}
+        guard let reading else {throw ProfileReadIssue.empty}
+        let owner=try reading.checkedSteamOwner()
+        guard profile.site.publicPlayer(owner)==owner else {throw LedgerError.identity}
         guard valid(ticket),isCurrent() else {throw LedgerError.stale}
         let games=reading.rows
         status.total=reading.expected ?? games.count;status.read=games.count
@@ -1912,11 +1947,34 @@ struct SteamLoginSession:View {
         let stats=AccountLibraryOverview(games)
         status.scored=stats.earnedCoverage;status.earned=stats.knownEarned ?? 0
         var updated=reading.profile
+        status.stage = .save
+        if local {
+            let plan = try await Task.detached(priority:.userInitiated) {
+                reading.automaticPlan(existing:try LocalJournal.read())
+            }.value
+            guard plan.conflicts==0 else {throw SteamWriteProblem.conflict}
+            guard valid(ticket),isCurrent() else {throw LedgerError.stale}
+            // Keep a recoverable account snapshot if the journal write fails.
+            guard save(updated) else {throw SteamWriteProblem.snapshot}
+            if !plan.changes.isEmpty {_ = try LocalJournal.save(plan.rowsForSave())}
+            updated.acknowledge(plan)
+            status.result="新增 \(plan.inserted) · 更新 \(plan.updated)"
+        } else {status.result="已保存账号资料"}
+        guard save(updated) else {throw SteamWriteProblem.account}
+        status.committed=true
+        supplement=Supplement(profile:updated,games:games,owner:owner)
+        try await enrich(ticket)
+    }
+
+    private func enrich(_ ticket:UUID) async throws {
+        guard let pending=supplement,valid(ticket),isCurrent() else {throw LedgerError.stale}
+        let games=pending.games
+        var updated=pending.profile
         var list=updated.library
         let positions=Dictionary(uniqueKeysWithValues:list.enumerated().map{($1.id,$0)})
         status.stage = .prices
         var failures=0
-        for first in stride(from:0,to:games.count,by:40) {
+        for first in stride(from:status.processed,to:games.count,by:40) {
             guard valid(ticket) else {throw CancellationError()}
             let batch=games[first..<min(first+40,games.count)]
             let ids=batch.compactMap{$0.catalogueID(for:.steam)}
@@ -1925,38 +1983,52 @@ struct SteamLoginSession:View {
             if failures<2 {
                 do {
                     let quotes=try await ReferencePrices.shared.quotes(ids)
+                    guard valid(ticket) else {throw CancellationError()}
                     for game in batch {
                         if let i=positions[game.id],let id=game.catalogueID(for:.steam),let amount=quotes[id] {
                             list[i].listCNY=amount;status.prices.prices[game.id]=amount
                         }
                     }
                     failures=0
-                } catch {failures+=1}
+                } catch is CancellationError {throw CancellationError()}
+                catch {failures+=1;status.supplementalIssue=true}
             }
+            guard valid(ticket) else {throw CancellationError()}
             status.processed=first+batch.count
+            updated.games=list
+            supplement=Supplement(profile:updated,games:games,owner:pending.owner)
+            if status.processed % 200 == 0 {
+                guard isCurrent(),save(updated) else {throw LedgerError.stale}
+            }
         }
         updated.games=list
         guard valid(ticket) else {throw CancellationError()}
         status.stage = .wishlist
-        let counts=await storeCounts(owner)
+        let counts=await storeCounts(pending.owner)
+        guard valid(ticket),isCurrent() else {throw LedgerError.stale}
         status.wishes=counts.0
         status.stage = .cart
         status.cart=counts.1
-        updated.steamWishlistCount=counts.0
-        updated.steamCartCount=counts.1
-        guard valid(ticket),isCurrent() else {throw LedgerError.stale}
-        status.stage = .save
-        if local {
-            let plan=reading.automaticPlan(existing:try LocalJournal.read())
-            guard plan.conflicts==0 else {throw SteamWriteProblem.conflict}
-            if !plan.changes.isEmpty {_ = try LocalJournal.save(plan.rowsForSave())}
-            updated.acknowledge(plan)
-            status.result="新增 \(plan.inserted) · 更新 \(plan.updated)"
-        } else {status.result="已保存账号资料"}
-        guard save(updated) else {throw SteamWriteProblem.account}
+        if let wishes=counts.0 {updated.steamWishlistCount=wishes}
+        if let cart=counts.1 {updated.steamCartCount=cart}
+        if !save(updated) {status.supplementalIssue=true}
+        supplement=nil
         status.done=true
     }
-    private enum SteamWriteProblem:Error {case conflict,account}
+    private enum SteamWriteProblem:Error {case conflict,snapshot,account}
+    private func finishPartial() {
+        status.supplementalIssue=true;status.done=true;supplement=nil;stop()
+    }
+    private func watchSupplement() async {
+        let ticket=attempt
+        guard status.committed else {return}
+        while status.committed && !status.terminal && valid(ticket) {
+            let progress=status.processed,stage=status.stage
+            do {try await Task.sleep(for:.seconds(25))} catch {return}
+            guard valid(ticket),!status.terminal else {return}
+            if progress==status.processed && stage==status.stage {finishPartial();return}
+        }
+    }
     private func start() async {
         guard phase == .active,!loading,!status.terminal,let url,url.scheme=="https" else {return}
         guard url.host=="steamcommunity.com" || url.host=="store.steampowered.com" else {return}
@@ -1974,9 +2046,11 @@ struct SteamLoginSession:View {
             try await Task.sleep(for:.milliseconds(600))
             guard valid(ticket),!browser.isLoading else {return}
             active=true
-            try await importGames(ticket)
+            if status.committed {try await enrich(ticket)}
+            else {try await importGames(ticket)}
         } catch {
             guard !Task.isCancelled,ticket==attempt,!status.terminal else {return}
+            if status.committed {finishPartial();return}
             switch error {
             case let short as SteamReadFailure:
                 status.read=short.received;status.total=short.expected ?? 0;status.failure=short.summary
@@ -1985,6 +2059,7 @@ struct SteamLoginSession:View {
             case LedgerError.identity:status.failure="登录的玩家与绑定的账号不同，请切换 Steam 账号。"
             case LedgerError.stale:status.failure="读取期间账号发生变化，请重新进入。"
             case SteamWriteProblem.conflict:status.failure="游戏库中有重复或已删除的记录，请核对后重试。"
+            case SteamWriteProblem.snapshot:status.failure="账号资料未能保存，原游戏库已保留。"
             case SteamWriteProblem.account:status.failure="游戏库已处理，但账号状态保存失败，请重新进入核对。"
             default:status.failure=status.stage == .save ? "本机写入失败，请检查存储空间。":"Steam 页面中断或响应超时，请检查网络后重试。"
             }
@@ -2007,19 +2082,28 @@ struct SteamLoginSession:View {
         .onAppear {if browser.url==nil {visit()}}
         .onReceive(browser.publisher(for:\.url)) {next in
             if next?.path.hasPrefix("/login")==true {awaitingRedirect=true}
-            if url != next,active,!status.terminal {stop();active=false;status=SteamImportStatus()}
+            if url != next,active,!status.terminal {
+                if status.committed {finishPartial()}
+                else {stop();active=false;status=SteamImportStatus()}
+            }
             url=next
         }
         .onReceive(browser.publisher(for:\.isLoading)) {loading=$0}
         .onChange(of:phase) {_,next in
             if next != .active && active && !status.terminal {
-                stop();status.failure="离开前台，读取已中断。原有记录已保留。"
+                stop()
+                if !status.committed {status.failure="离开前台，读取已中断。原有记录已保留。"}
             }
         }
         .onChange(of:error) {_,value in
-            if !value.isEmpty && !status.terminal {stop();active=true;status.failure=value}
+            if !value.isEmpty && !status.terminal {
+                if status.committed {finishPartial()}
+                else {stop();active=true;status.failure=value}
+            }
         }
         .task(id:[url?.absoluteString ?? "",String(loading),String(phase == .active),attempt.uuidString]) {await start()}
         .task(id:active) {await updateProgress()}
+        .task(id:active) {await watchLibrary()}
+        .task(id:[String(status.committed),String(phase == .active),attempt.uuidString]) {await watchSupplement()}
     }
 }

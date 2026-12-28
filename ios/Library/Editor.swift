@@ -114,7 +114,7 @@ struct EntryEditor: View {
                         Text("结束时间不能早于开始时间").foregroundStyle(.red)
                     } else { LabeledContent("本次时长",value:duration([entry])) }
                 }
-                Section("足迹") {
+                Section("踪迹") {
                     TextField("解锁成就",text:text(\.achievement))
                     TextField("游玩笔记",text:text(\.note),axis:.vertical).lineLimit(3...8)
                     DisclosureGroup("更多选项") {
@@ -146,7 +146,7 @@ struct EntryEditor: View {
                 }, online: source == .steam)
             }
             .navigationBarBackButtonHidden(source != nil)
-            .navigationTitle(entry.rev == 0 ? "记录游玩" : "编辑足迹")
+            .navigationTitle(entry.rev == 0 ? "记录游玩" : "编辑踪迹")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }

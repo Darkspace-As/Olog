@@ -33,6 +33,9 @@ enum DiscoveryFeed {
                 if item.genres.isEmpty { item.genres = other.genres }
                 item.searchPositivePercent = item.searchPositivePercent ?? other.searchPositivePercent
                 item.reviewCount = item.reviewCount ?? other.reviewCount
+                item.productType = item.productType ?? other.productType
+                item.parentAppID = item.parentAppID ?? other.parentAppID
+                item.comingSoon = item.comingSoon ?? other.comingSoon
                 item.releaseStamp = item.releaseStamp ?? other.releaseStamp
                 item.releaseLabel = item.releaseLabel ?? other.releaseLabel
                 item.searchYear = item.searchYear ?? other.searchYear
@@ -49,22 +52,60 @@ enum DiscoveryFeed {
         }
     }
 
-    static func recommended(_ groups: [String:[StoreItem]], owned: Set<Int>, genres: Set<String>, period: Int) -> [StoreItem] {
-        let lists = sections.map { groups[$0] ?? [] }
-        let pool = (0..<(lists.map(\.count).max() ?? 0)).flatMap { index in
-            lists.compactMap { $0.indices.contains(index) ? $0[index] : nil }
+    static func mapped(_ rows:[Session],scope:String,links:Data,groups:[GameGroup],index:CatalogueVersionIndex)->Set<Int> {
+        let preferences=GOGMatch.links(links)
+        var ids=Set<Int>(), members=Set<GroupMember>()
+        for row in rows where row.kind=="library" && row.deleted != true {
+            if let product=row.appId {members.insert(GroupMember(platform:row.platform.lowercased(),appId:product))}
+            if let key=GOGMatch(row,scope:scope),let id=preferences[key] {ids.insert(id)}
+            if let id=index.steamID(row) {ids.insert(id)}
         }
-        var unique = Set<Int>()
-        let available = pool.filter { unique.insert($0.id).inserted && !owned.contains($0.id) }
-        let prioritized = (available.isEmpty ? merge(pool, with: [], board: "") : available).sorted {
+        for group in groups where !members.isDisjoint(with:group.members) {
+            for member in group.members where member.platform=="steam" {
+                if let id=Candidate.steamProduct(member.appId) {ids.insert(id)}
+            }
+        }
+        return ids
+    }
+
+    static func recommended(_ groups: [String:[StoreItem]], owned: Set<Int>, genres: Set<String>, period: Int) -> [StoreItem] {
+        var seen = Set<Int>()
+        func eligible(_ item: StoreItem) -> Bool {
+            guard item.id > 0, item.comingSoon != true, item.parentAppID == nil,
+                  item.productType == nil || item.productType == "game",
+                  (item.searchPositivePercent ?? 100) >= 70 else { return false }
+            return seen.insert(item.id).inserted
+        }
+        // Keep storefront rank within each tier. Daily/weekly rotation is
+        // restricted to the leading titles, never the whole mixed feed.
+        let sellers = (groups["热销"] ?? []).filter(eligible)
+        let fresh = sellers.filter { !owned.contains($0.id) }
+        let ranked = fresh
+        func acclaimed(_ item: StoreItem) -> Bool {
+            (item.searchPositivePercent ?? 0) >= 80 && (item.reviewCount ?? 0) >= 1000
+        }
+        let strong = ranked.filter(acclaimed)
+        let other = ranked.filter { !acclaimed($0) && $0.searchPositivePercent != nil }
+        let unscored = ranked.filter { $0.searchPositivePercent == nil }
+        let pool = strong.isEmpty ? other : strong
+        let width = min(6, pool.count)
+        let head = pool.prefix(width).sorted {
             !genres.isDisjoint(with: $0.genres + $0.searchTags) && genres.isDisjoint(with: $1.genres + $1.searchTags)
         }
-        let window = min(prioritized.count, 24)
-        guard window > 0 else { return [] }
-        let start = period % window
-        var result = Array(prioritized[start..<window])
-        result.append(contentsOf: prioritized.prefix(start))
-        result.append(contentsOf: prioritized.dropFirst(window))
+        let start = width == 0 ? 0 : period % width
+        var result = Array(head.dropFirst(start)) + Array(head.prefix(start))
+        result.append(contentsOf: pool.dropFirst(width))
+        if !strong.isEmpty { result.append(contentsOf: other) }
+        if result.count < 6 {
+            let backup = (groups["特惠"] ?? []) + (groups["新品"] ?? [])
+            result.append(contentsOf: backup.filter { !owned.contains($0.id) && acclaimed($0) && eligible($0) })
+        }
+        // A single unowned title is preferable to padding with purchases.
+        if result.isEmpty {
+            let prefix=unscored.prefix(6)
+            let offset=prefix.isEmpty ? 0 : period % prefix.count
+            result=Array(prefix.dropFirst(offset))+Array(prefix.prefix(offset))+Array(unscored.dropFirst(6))
+        } else {result.append(contentsOf:unscored)}
         return result
     }
 }

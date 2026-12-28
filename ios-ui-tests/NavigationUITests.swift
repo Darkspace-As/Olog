@@ -4,7 +4,7 @@ import CoreGraphics
 #if targetEnvironment(simulator)
 /// Runs only in the iPhone simulator. No web login or signed device is required.
 final class NavigationUITests: XCTestCase {
-    private let rootTabs = ["首页","发现","游戏库","我的"]
+    private let rootTabs = ["首页","发现","踪迹","我的"]
 
     @MainActor private func launch() -> XCUIApplication {
         continueAfterFailure = false
@@ -571,13 +571,30 @@ final class NavigationUITests: XCTestCase {
 
     @MainActor func testLibraryToolbarAndReturn() {
         let app = launch()
-        selectRoot(app,"游戏库")
-        for (id,title) in [("library.versions","版本管理"),("library.shelves","收藏夹"),("library.versions","版本管理")] {
-            tap(app,id)
-            expectPage(app,title)
-            back(app)
-            expectRoot(app,"游戏库")
-        }
+        selectRoot(app,"我的")
+        let bar=app.navigationBars["我的"]
+        XCTAssertFalse(bar.buttons["library.shelves"].exists)
+        let ids=["library.versions","library.filters","library.sort","library.presentation"]
+        for id in ids {XCTAssertTrue(bar.buttons[id].waitForExistence(timeout:5))}
+        let positions=ids.map {bar.buttons[$0].frame.midX}
+        XCTAssertEqual(positions,positions.sorted())
+        XCTAssertLessThan(positions[1],bar.frame.midX)
+        XCTAssertGreaterThan(positions[2],bar.frame.midX)
+        tap(app,"library.versions")
+        expectPage(app,"版本管理")
+        tap(app,"versions.refresh")
+        evidence(app,"library-version-matches")
+        back(app)
+        expectRoot(app,"我的")
+        tap(app,"library.filters")
+        tap(app,"library.shelves")
+        expectPage(app,"收藏夹")
+        back(app)
+        expectRoot(app,"我的")
+        tap(app,"library.versions")
+        expectPage(app,"版本管理")
+        back(app)
+        expectRoot(app,"我的")
     }
 
     @MainActor func testTodaySettingsAndRecordingAcrossLaunch() {
@@ -673,15 +690,18 @@ final class NavigationUITests: XCTestCase {
         let app=XCUIApplication()
         app.launchArguments=["-PlayLogBoardScrollTest"]
         app.launch()
-        selectRoot(app,"游戏库")
+        selectRoot(app,"踪迹")
         XCTAssertFalse(app.tabBars.buttons["足迹"].exists)
-        XCTAssertTrue(app.buttons["数据"].isSelected)
-        evidence(app,"library-data")
-        tap(app,"踪迹")
+        XCTAssertFalse(app.tabBars.buttons["游戏库"].exists)
+        XCTAssertFalse(app.buttons["数据"].exists)
+        XCTAssertFalse(app.buttons["library.filters"].exists)
         XCTAssertTrue(app.buttons["footprint.day"].waitForExistence(timeout:8))
         evidence(app,"library-history")
-        tap(app,"数据")
+        selectRoot(app,"我的")
+        XCTAssertFalse(app.buttons["footprint.day"].exists)
         XCTAssertTrue(app.buttons["library.filters"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["profile.settings"].exists)
+        evidence(app,"library-data")
         selectRoot(app,"发现")
         tap(app,"榜单")
         let pc=app.buttons["discover.platform.Steam"]
@@ -723,12 +743,12 @@ final class NavigationUITests: XCTestCase {
         expectPage(app,"设置")
         back(app)
         expectRoot(app,"我的")
-        selectRoot(app,"游戏库")
+        selectRoot(app,"我的")
         tap(app,"library.filters")
         XCTAssertFalse(app.navigationBars["筛选游戏"].exists)
         // Selecting an action leaves the root navigation intact.
         tap(app,"清除筛选")
-        expectRoot(app,"游戏库")
+        expectRoot(app,"我的")
         let layout = app.buttons["library.presentation"]
         XCTAssertTrue(layout.waitForExistence(timeout:15))
         layout.tap()
@@ -738,15 +758,14 @@ final class NavigationUITests: XCTestCase {
             "library.presentation.tree","平台树")).firstMatch
         XCTAssertTrue(tree.waitForExistence(timeout:15),"Missing platform tree action")
         tree.tap()
-        expectRoot(app,"游戏库")
+        expectRoot(app,"我的")
         XCTAssertTrue(layout.waitForExistence(timeout:15))
         XCTAssertEqual(layout.value as? String,"平台树","Platform tree selection must be applied")
     }
 
     @MainActor func testDayStatisticsAndWishlistHierarchy() {
         let app=launch()
-        selectRoot(app,"游戏库")
-        tap(app,"踪迹")
+        selectRoot(app,"踪迹")
         XCTAssertTrue(app.buttons["footprint.day"].waitForExistence(timeout:8))
         evidence(app,"footprint-calendar-day")
         tap(app,"footprint.previousMonth")
@@ -756,12 +775,12 @@ final class NavigationUITests: XCTestCase {
         tap(app,"footprint.chooseDate")
         XCTAssertTrue(app.navigationBars["选择日期"].waitForExistence(timeout:20))
         app.navigationBars["选择日期"].buttons["取消"].tap()
-        expectRoot(app,"游戏库")
+        expectRoot(app,"踪迹")
         tap(app,"footprint.day")
         expectPage(app,"当天活动")
         back(app)
-        expectRoot(app,"游戏库")
-        XCTAssertTrue(app.buttons["踪迹"].isSelected)
+        expectRoot(app,"踪迹")
+        XCTAssertTrue(app.tabBars.buttons["踪迹"].isSelected)
         XCTAssertTrue(app.buttons["footprint.day"].isHittable)
         selectRoot(app,"我的")
         tap(app,"profile.devices")
@@ -769,7 +788,7 @@ final class NavigationUITests: XCTestCase {
         back(app)
         expectRoot(app,"我的")
         tap(app,"profile.wishlist")
-        expectPage(app,"收藏与发行提醒")
+        expectPage(app,"降价与发行提醒")
         XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"wishlist.region").firstMatch.waitForExistence(timeout:5))
         back(app)
         expectRoot(app,"我的")
@@ -831,12 +850,12 @@ final class NavigationUITests: XCTestCase {
         back(app)
         expectRoot(app,"我的")
         tap(app,"profile.wishlist")
-        expectPage(app,"收藏与发行提醒")
+        expectPage(app,"降价与发行提醒")
         back(app)
         expectRoot(app,"我的")
         selectRoot(app,"发现")
         tap(app,"discover.wishlist")
-        expectPage(app,"收藏与发行提醒")
+        expectPage(app,"降价与发行提醒")
         back(app)
         expectRoot(app,"发现")
     }
@@ -984,8 +1003,9 @@ final class NavigationUITests: XCTestCase {
         back(app)
         expectRoot(app,"我的")
         evidence(app,"direct-return")
-        selectRoot(app,"游戏库")
         XCTAssertTrue(app.textFields["library.search"].waitForExistence(timeout:12))
+        XCTAssertEqual(app.buttons.matching(identifier:"拥有游戏").count,1)
+        XCTAssertFalse(app.textFields["profile.search"].exists)
         tap(app,"拥有游戏")
         evidence(app,"library-owned")
         tap(app,"完美通关")
@@ -994,7 +1014,7 @@ final class NavigationUITests: XCTestCase {
         tap(app,"心愿单")
         evidence(app,"library-wishes")
         tap(app,"拥有游戏")
-        selectRoot(app,"我的")
+        for _ in 0..<3 where !app.buttons["profile.achievements"].isHittable {app.swipeDown()}
         for id in ["profile.achievements","profile.wishlist","profile.devices","profile.tools"] {
             let card=app.buttons[id]
             XCTAssertTrue(card.isHittable)
