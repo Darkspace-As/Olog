@@ -101,7 +101,13 @@ struct ActivityCalendar: View {
                                     .frame(maxWidth:.infinity,minHeight:type.isAccessibilitySize ? 44 : 30)
                                     .background(accent.opacity(day.seconds == 0 ? 0.05 : min(0.55,0.15+Double(day.seconds)/36000)),in:.rect(cornerRadius:8))
                                     .overlay(RoundedRectangle(cornerRadius:8).stroke(cal.isDate(day.id,inSameDayAs:selected) ? accent : .clear,lineWidth:2))
+                                    .overlay(alignment:.bottom) {
+                                        if month.events.contains(day.id) {
+                                            Circle().fill(accent).frame(width:4,height:4).padding(.bottom,2)
+                                        }
+                                    }
                             }.buttonStyle(.plain).disabled(day.id > today)
+                                .accessibilityValue(month.events.contains(day.id) ? "有入库或成就记录":"")
                                 .accessibilityLabel(day.id.formatted(date:.complete,time:.omitted))
                         } else {
                             Color.clear.frame(maxWidth:.infinity,minHeight:type.isAccessibilitySize ? 44 : 30).accessibilityHidden(true)

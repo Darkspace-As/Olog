@@ -52,6 +52,22 @@ enum DiscoveryFeed {
         }
     }
 
+    static func mapped(_ rows:[Session],scope:String,links:Data,groups:[GameGroup],index:CatalogueVersionIndex)->Set<Int> {
+        let preferences=GOGMatch.links(links)
+        var ids=Set<Int>(), members=Set<GroupMember>()
+        for row in rows where row.kind=="library" && row.deleted != true {
+            if let product=row.appId {members.insert(GroupMember(platform:row.platform.lowercased(),appId:product))}
+            if let key=GOGMatch(row,scope:scope),let id=preferences[key] {ids.insert(id)}
+            if let id=index.steamID(row) {ids.insert(id)}
+        }
+        for group in groups where !members.isDisjoint(with:group.members) {
+            for member in group.members where member.platform=="steam" {
+                if let id=Candidate.steamProduct(member.appId) {ids.insert(id)}
+            }
+        }
+        return ids
+    }
+
     static func recommended(_ groups: [String:[StoreItem]], owned: Set<Int>, genres: Set<String>, period: Int) -> [StoreItem] {
         var seen = Set<Int>()
         func eligible(_ item: StoreItem) -> Bool {
@@ -64,12 +80,13 @@ enum DiscoveryFeed {
         // restricted to the leading titles, never the whole mixed feed.
         let sellers = (groups["热销"] ?? []).filter(eligible)
         let fresh = sellers.filter { !owned.contains($0.id) }
-        let ranked = fresh.isEmpty ? sellers : fresh
+        let ranked = fresh
         func acclaimed(_ item: StoreItem) -> Bool {
             (item.searchPositivePercent ?? 0) >= 80 && (item.reviewCount ?? 0) >= 1000
         }
         let strong = ranked.filter(acclaimed)
-        let other = ranked.filter { !acclaimed($0) }
+        let other = ranked.filter { !acclaimed($0) && $0.searchPositivePercent != nil }
+        let unscored = ranked.filter { $0.searchPositivePercent == nil }
         let pool = strong.isEmpty ? other : strong
         let width = min(6, pool.count)
         let head = pool.prefix(width).sorted {
@@ -83,10 +100,12 @@ enum DiscoveryFeed {
             let backup = (groups["特惠"] ?? []) + (groups["新品"] ?? [])
             result.append(contentsOf: backup.filter { !owned.contains($0.id) && acclaimed($0) && eligible($0) })
         }
-        // A nearly complete library should still have a second slide.
-        if result.count == 1, let next = sellers.first(where: { $0.id != result[0].id }) {
-            result.append(next)
-        }
+        // A single unowned title is preferable to padding with purchases.
+        if result.isEmpty {
+            let prefix=unscored.prefix(6)
+            let offset=prefix.isEmpty ? 0 : period % prefix.count
+            result=Array(prefix.dropFirst(offset))+Array(prefix.prefix(offset))+Array(unscored.dropFirst(6))
+        } else {result.append(contentsOf:unscored)}
         return result
     }
 }

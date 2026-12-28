@@ -1079,7 +1079,7 @@ struct PlayerShortcut:View {
         VStack(spacing:7) {
             Image(systemName:symbol).font(.title3.weight(.semibold)).foregroundStyle(tint)
                 .frame(height:25).accessibilityHidden(true)
-            Text(["成就与里程碑":"成就","收藏与降价提醒":"收藏","设备与平台统计":"统计"][title] ?? title)
+            Text(["成就与里程碑":"成就","降价与发行提醒":"提醒","设备与平台统计":"统计"][title] ?? title)
                 .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
         }
         .padding(.vertical,10)

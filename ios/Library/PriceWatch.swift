@@ -57,6 +57,7 @@ private enum LocalPriceBook {
         var games = [WatchedGame]()
         var alerts = [PriceAlert]()
         var releases: [ReleaseAlert]?
+        var retryAfter:Int?
         var next = 1
     }
     static let url = URL.applicationSupportDirectory.appending(path:"price-watch-local.json")
@@ -182,7 +183,9 @@ struct PriceWatchClient {
         if base != nil { return try await request("watch/list") }
         if refresh {
             let now = Int(Date.now.timeIntervalSince1970)
-            let due = try LocalPriceBook.read().games.filter { $0.checked < now-4*3600 }.sorted { $0.checked < $1.checked }
+            let snapshot = try LocalPriceBook.read()
+            if (snapshot.retryAfter ?? 0)>now {return snapshot.games}
+            let due = snapshot.games.filter { $0.checked < now-4*3600 }.sorted { $0.checked < $1.checked }
             for row in due.prefix(8) {
                 if Task.isCancelled { break }
                 do {
@@ -192,7 +195,23 @@ struct PriceWatchClient {
                     var book = try LocalPriceBook.read()
                     LocalPriceBook.observe(item,region:row.region,in:&book)
                     try LocalPriceBook.write(book)
-                } catch { break }
+                } catch is CancellationError {throw CancellationError()}
+                catch {
+                    try Task.checkCancellation()
+                    var book=try LocalPriceBook.read()
+                    if let network=error as? URLError,network.code == .cancelled {throw CancellationError()}
+                    if error is URLError || (error as? SteamStore.Failure) == .throttled {
+                        book.retryAfter=now+(error is URLError ? 60:900)
+                        try LocalPriceBook.write(book)
+                        break
+                    }
+                    // Skip only this missing/delisted product, keeping its last good quote.
+                    if let i=book.games.firstIndex(where:{$0.id==row.id && $0.added==row.added && $0.checked==row.checked}) {
+                        book.games[i].failed=1
+                        book.games[i].checked=now
+                        try LocalPriceBook.write(book)
+                    }
+                }
             }
         }
         return try LocalPriceBook.read().games
@@ -322,7 +341,7 @@ struct PriceWatchShelf: View {
     let base: URL?
     let key: String
     let entries: [Session]
-    @State private var mode = "收藏"
+    @State private var mode = "提醒"
     @State private var regionFilter = ""
     @AppStorage("discovery.regions") private var savedRegions = DiscoveryPreferences.defaults
     @AppStorage("steamRegion") private var currentRegion = "cn"
@@ -357,7 +376,7 @@ struct PriceWatchShelf: View {
             let nextAlerts=try await source.alerts()
             guard !Task.isCancelled,scope==target,loadTicket==ticket else{return}
             games=nextGames;alerts=nextAlerts
-        } catch {if !Task.isCancelled,scope==target,loadTicket==ticket {failure="暂时无法更新收藏与提醒"}}
+        } catch {if !Task.isCancelled,scope==target,loadTicket==ticket {failure="暂时无法更新订阅与提醒"}}
     }
     @MainActor private func markSeen() async {
         guard loadedScope==scope,!loading,!marking else{return}
@@ -376,7 +395,7 @@ struct PriceWatchShelf: View {
         ScrollViewReader { proxy in
             VStack(spacing: 6) {
                 HStack(spacing: 10) {
-                    DiscoveryTabs(titles: ["收藏","提醒"], selection: $mode, unread: visibleAlerts.totalUnread) {
+                    DiscoveryTabs(titles: ["订阅","提醒"], selection: $mode, unread: visibleAlerts.totalUnread) {
                         withAnimation { proxy.scrollTo("watch.top", anchor: .top) }
                     }
                     Menu {
@@ -400,24 +419,23 @@ struct PriceWatchShelf: View {
                         Color.clear.frame(height: 1).id("watch.top")
                         if loading { ProgressView().frame(maxWidth:.infinity) }
                         if !failure.isEmpty { Button(failure+" · 重试") { Task { await load() } } }
-                        if mode == "收藏" {
-                            if visibleGames.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView(visibleGames.isEmpty ? "还没有收藏":"此地区暂无收藏",systemImage:"bookmark",description:Text(visibleGames.isEmpty ? "打开 Steam 游戏详情，收藏感兴趣的游戏。":"切换地区查看其他收藏。")).frame(maxWidth: .infinity, minHeight: 300) }
-                            ForEach(visibleGames.filter { regionFilter.isEmpty || $0.region == regionFilter }) { row in
+                        if mode == "订阅" {
+                            let subscriptions=visibleGames.filter {regionFilter.isEmpty || $0.region==regionFilter}
+                            if subscriptions.isEmpty && !loading {
+                                ContentUnavailableView("暂无订阅",systemImage:"bell")
+                            }
+                            ForEach(subscriptions) { row in
                                 NavigationLink {
                                     SteamDetail(seed:StoreItem(id:row.appid,name:row.name,image:row.image),entries:entries,base:base,key:key,shopRegion:row.region)
-                                } label: {
-                                    HStack(spacing:12) {
-                                        GameCover(title:row.name,source:row.image,steam:row.appid,resolution:.thumbnail)
-                                            .frame(width:116,height:55).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+                                } label:{
+                                    HStack {
                                         VStack(alignment:.leading,spacing:4) {
                                             Text(row.name).font(.subheadline.bold()).lineLimit(2)
-                                            Text((SteamStore.regions[row.region] ?? row.region)+(row.failed != 0 ? " · 报价未更新" : "")).font(.caption).foregroundStyle(.secondary)
-                                            if row.comingSoon == true { Text("即将发行 · "+releaseCountdown(row.release)).font(.caption).foregroundStyle(.secondary) }
-                                            Text(row.price?.label ?? "价格未提供").font(.subheadline.bold()).foregroundStyle(.teal)
+                                            Text((SteamStore.regions[row.region] ?? row.region)+(row.failed != 0 ? " · 报价未更新":"")).font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
-                                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
-                                    }
+                                        Label(row.comingSoon == true ? "发行":"降价",systemImage:"bell.badge").font(.caption).fixedSize()
+                                    }.contentShape(Rectangle())
                                 }.buttonStyle(.plain)
                                 Divider()
                             }
@@ -457,7 +475,7 @@ struct PriceWatchShelf: View {
                 }.refreshable { await load(refresh:true) }
                     .onChange(of: regionFilter) { _, _ in proxy.scrollTo("watch.top", anchor: .top) }
             }
-        }.modifier(PlayLogPageChrome(title:"收藏与发行提醒"))
+        }.modifier(PlayLogPageChrome(title:"降价与发行提醒"))
          .task(id:scope) { await load(refresh:true) }
     }
 }

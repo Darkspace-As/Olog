@@ -177,9 +177,26 @@ private struct LifetimeSummary: View {
     let data:HomeSnapshot
     @AppStorage("playlog.hero.total.chart") private var mode:HomeHero.Mode = .ring
     @Environment(\.accessibilityReduceMotion) private var reduced
-    private var values:[PlayBreakdown] {data.libraryPlaytime?.parts ?? data.lifetimeHours}
-    private var seconds:Int {data.libraryPlaytime?.seconds ?? data.total}
-    private var platform:Bool {data.libraryPlaytime != nil}
+    @AppStorage("playlog.hero.total.sessions") private var prefersSessions=false
+    private var platform:Bool {data.libraryPlaytime != nil && !(prefersSessions && data.total>0)}
+    private var values:[PlayBreakdown] {platform ? (data.libraryPlaytime?.parts ?? []) : data.lifetimeHours}
+    private var seconds:Int {platform ? (data.libraryPlaytime?.seconds ?? 0) : data.total}
+    @ViewBuilder private var sourceMenu:some View {
+        if data.libraryPlaytime != nil && data.total>0 {
+            Menu {
+                Picker("统计范围",selection:$prefersSessions) {
+                    Text("平台累计").tag(false)
+                    Text("已记录场次").tag(true)
+                }
+            } label:{
+                HStack(spacing:4) {
+                    Text(platform ? "平台累计":"已记录场次")
+                    Image(systemName:"chevron.up.chevron.down").font(.caption2)
+                }.font(.caption.bold()).padding(.horizontal,12).frame(minHeight:44)
+                    .glassEffect(.regular.interactive(),in:.capsule)
+            }.buttonStyle(.plain).accessibilityIdentifier("home.total.source")
+        }
+    }
     private var unit:Double {platform ? 3600:60}
     private func label(_ part:PlayBreakdown,_ index:Int)->String {
         guard platform else {return part.title}
@@ -244,8 +261,12 @@ private struct LifetimeSummary: View {
                 Spacer()
                 HomeChartMenu(mode:$mode,identifier:"home.total.chart")
             }
-            Text(shortTime(seconds)).font(.system(.title,design:.rounded,weight:.bold))
-                .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+            HStack {
+                Text(shortTime(seconds)).font(.system(.title,design:.rounded,weight:.bold))
+                    .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+                Spacer(minLength:0)
+                sourceMenu
+            }
             if mode != .number {
                 if seconds == 0 {
                     emptyChart.accessibilityElement(children:.ignore).accessibilityLabel(mode.rawValue+"，暂无时长")
@@ -270,8 +291,8 @@ private struct LifetimeSummary: View {
                     Text(platform ? "游玩时长 · 小时":"各时段累计时长 · 分钟").font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            if let library=data.libraryPlaytime {
-                Text("平台累计  ·  玩过 \(library.played) 款").font(.caption).foregroundStyle(.secondary)
+            if platform,let library=data.libraryPlaytime {
+                Text((data.total>0 ? "":"平台累计  ·  ")+"玩过 \(library.played) 款").font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("玩过 \(data.played) 款  ·  今年 \(data.year.games.count) 款  ·  最长连续 \(data.best) 天")
                     .font(.caption).foregroundStyle(.secondary)

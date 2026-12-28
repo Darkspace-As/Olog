@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+**Build 16 游戏模块**　[15 项改进、验证和待复测内容](product/PLAYLOG-BUILD16.md)
+
 **我的与踪迹**　[入口变更和本地验证](product/PLAYLOG-PROFILE-HISTORY.md) · 暂未在 iOS 设备上验收
 
 **Build 15 使用反馈**　[Steam 读取、图表、发现与版本管理](product/PLAYLOG-BUILD15-FEEDBACK.md) · 源码和本地检查

@@ -166,6 +166,10 @@ enum RecentPlayPreview {
 // becomes a fabricated session. Day boundaries are half-open and calendar-aware.
 struct DayActivitySnapshot {
     let plays, imports, achievementNotes: [Session]
+    static func seconds(_ row:Session,on day:Date,calendar:Calendar = .current)->Int {
+        guard row.countsAsPlay, let interval=calendar.dateInterval(of:.day,for:day) else {return 0}
+        return max(0,min(row.end,Int(interval.end.timeIntervalSince1970))-max(row.start,Int(interval.start.timeIntervalSince1970)))
+    }
     init(rows:[Session],day:Date,calendar:Calendar = .current) {
         let start=calendar.startOfDay(for:day)
         let end=calendar.date(byAdding:.day,value:1,to:start) ?? start
@@ -184,6 +188,7 @@ struct DayActivityRows: View {
     let rows:[Session]
     enum Kind:Equatable { case play, imported, note }
     let kind:Kind
+    var onDay:Date?=nil
     var body: some View {
         ForEach(rows) { row in
             HStack(alignment:.center,spacing:PlayLogUI.small) {
@@ -196,7 +201,12 @@ struct DayActivityRows: View {
                     switch kind {
                     case .play:
                         Text(row.date.formatted(date:.abbreviated,time:.shortened)+" – "+Date(timeIntervalSince1970:Double(row.end)).formatted(date:.abbreviated,time:.shortened))
-                        Text(duration([row])).fontWeight(.medium)
+                        if let onDay {
+                            let seconds=DayActivitySnapshot.seconds(row,on:onDay)
+                            if seconds<row.end-row.start {
+                                Text("当天 "+shortTime(seconds)+" · 全程 "+shortTime(row.end-row.start)).fontWeight(.medium)
+                            } else {Text(duration([row])).fontWeight(.medium)}
+                        } else {Text(duration([row])).fontWeight(.medium)}
                     case .imported: Text("入库 · "+row.date.formatted(date:.omitted,time:.shortened))
                     case .note: Text("记录场次结束 · "+Date(timeIntervalSince1970:Double(row.end)).formatted(date:.abbreviated,time:.shortened))
                     }
@@ -222,7 +232,7 @@ struct DayActivityPage: View {
             Section { Text(day.formatted(date:.complete,time:.omitted)).font(.headline) }
             Section("游玩 · \(snapshot.plays.count)") {
                 if snapshot.plays.isEmpty {Text("暂无已记录场次").foregroundStyle(.secondary)}
-                DayActivityRows(rows:snapshot.plays,kind:.play)
+                DayActivityRows(rows:snapshot.plays,kind:.play,onDay:day)
             }
             Section("入库 · \(snapshot.imports.count)") {
                 if snapshot.imports.isEmpty {Text("暂无已知入库日期").foregroundStyle(.secondary)}

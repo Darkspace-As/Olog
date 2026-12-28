@@ -46,7 +46,7 @@ struct PlayBreakdown: Identifiable {
     }
 }
 
-/// Platform totals have no date. Only use them as a separate fallback on the
+/// Platform totals have no date. Keep them as a separate source on the
 /// lifetime card, never in the calendar, day counts or session totals.
 struct LibraryPlaytime {
     let seconds, played: Int
@@ -190,8 +190,8 @@ struct HomeSnapshot {
         year = period(.year)
         total = playedSeconds(plays)
         lifetimeHours = PlayBreakdown.times(plays,calendar:cal)
-        let imported = plays.isEmpty ? LibraryPlaytime(live,identity:id) : nil
-        libraryPlaytime = (imported?.seconds ?? 0)>0 ? imported : nil
+        let imported = LibraryPlaytime(live,identity:id)
+        libraryPlaytime = imported.seconds>0 ? imported : nil
         played = Set(plays.map { id.key($0) }).count
         let first = plays.map(\.start).min().map { cal.startOfDay(for: Date(timeIntervalSince1970: Double($0))) } ?? day
         let count = max(91, (cal.dateComponents([.day], from: first, to: day).day ?? 0) + 1)

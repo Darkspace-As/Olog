@@ -26,13 +26,18 @@ def main():
         declaration("App/PlayLog.swift", "func playedSeconds("),
         declaration("Journal/PlayerJournal.swift", "struct GameMetadata:"),
         declaration("Journal/Insights.swift", "struct ReportRanking:"),
+        declaration("Journal/TodayModules.swift", "enum RecentPlayPreview "),
         declaration("Journal/TodayModules.swift", "struct DayActivitySnapshot "),
         (ROOT / "PlayDays.swift").read_text(encoding="utf-8"),
-        declaration("Journal/HomeSnapshot.swift", "struct PlayBreakdown:"),
-        declaration("Journal/HomeSnapshot.swift", "struct LibraryPlaytime "),
+        declaration("Journal/Insights.swift","func shortTime("),
+        declaration("Library/LibraryIndex.swift","struct RecordingChoice:"),
+        declaration("Journal/Recaps.swift","struct NextPlay:"),
+        (ROOT / "Journal/HomeSnapshot.swift").read_text(encoding="utf-8"),
         "enum PublicArtworkSession { static func allows(_ url: URL) -> Bool { fatalError() } }",
         "enum StoreArticle {}",
         declaration("Library/SteamStore.swift", "struct StoreItem:"),
+        declaration("Journal/HomeGames.swift", "struct GOGMatch:"),
+        declaration("Library/Discover.swift", "struct DetailAccountScope "),
         declaration("Library/DiscoveryFeed.swift", "enum DiscoveryFeed "),
         r"""
 func copy(_ platform:String, _ id:String, _ title:String, _ minutes:Int?=nil) -> Session {
@@ -76,6 +81,24 @@ var steamAccount=BrowserProfile(site:.steam,alias:"A",id:UUID())
 try steamAccount.receive([Candidate(title:steam.title,appId:"71",cover:"",minutes:120,earned:8,total:8)])
 let same=BrowserProfile(site:.steam,alias:"waiting",id:UUID())
 let accounts=[account,steamAccount,same]
+var otherAccount=steam
+otherAccount.id="second";otherAccount.account="B";otherAccount.minutes=6000
+let sourceRows=[steam,otherAccount,gog]
+let aScope=DetailAccountScope(platform:"Steam",versions:[steam],account:nil)
+let bScope=DetailAccountScope(platform:"Steam",versions:[otherAccount],account:nil)
+precondition(aScope.scoped(sourceRows).compactMap(\.minutes).max()==120)
+precondition(bScope.scoped(sourceRows).compactMap(\.minutes).max()==6000)
+precondition(DetailAccountScope(platform:"Steam",versions:[steam,otherAccount],account:nil).copies(sourceRows,products:["71"]).count==2)
+precondition(DetailAccountScope(platform:"Steam",versions:[],account:same).copies(sourceRows,products:["71"]).isEmpty)
+let owner="id/fixture"
+let complete=try AccountReading(steamAccount,rows:steamAccount.library,owner:owner,name:nil,expected:1)
+let confirmed=try complete.checkedSteamOwner()
+precondition(confirmed==owner)
+let partial=try AccountReading(steamAccount,rows:steamAccount.library,owner:owner,name:nil,expected:602)
+precondition((try? partial.checkedSteamOwner())==nil)
+let unknown=try AccountReading(steamAccount,rows:steamAccount.library,owner:nil,name:nil)
+precondition((try? unknown.checkedSteamOwner())==nil)
+print("PASS: detail scopes, preview vs owned, missing owner and partial Steam refused")
 let selected=ShelfSelection(steamAccount)
 precondition(selected.player(in:accounts)?.id==steamAccount.id)
 precondition(ShelfSelection.all.player(in:accounts)==nil)
@@ -122,7 +145,25 @@ let previous=DayActivitySnapshot(rows:history,day:day.addingTimeInterval(-86400)
 precondition(previous.plays==[night] && previous.imports.isEmpty && previous.achievementNotes.isEmpty)
 precondition(daily(history,count:2,ending:day,calendar:cal).map(\.seconds)==[1800,1200])
 print("PASS: history dates, midnight clipping, saved imports, achievement notes and unknown dates")
+var local=Calendar(identifier:.gregorian)
+local.timeZone=TimeZone(identifier:"America/Los_Angeles")!
+for (month,date,hours) in [(3,8,23),(11,1,25),(1,31,24)] {
+    let a=local.date(from:DateComponents(year:2026,month:month,day:date))!
+    let b=local.date(byAdding:.day,value:1,to:a)!
+    let prior=local.date(byAdding:.day,value:-1,to:a)!
+    var spanning=night
+    spanning.start=Int(a.timeIntervalSince1970)-1800
+    spanning.end=Int(b.timeIntervalSince1970)+1200
+    let parts=[prior,a,b].map{DayActivitySnapshot.seconds(spanning,on:$0,calendar:local)}
+    precondition(parts==[1800,hours*3600,1200] && parts.reduce(0,+)==spanning.end-spanning.start)
+}
+print("PASS: month end and 23/25-hour days retain exactly the original session duration")
 
+var timed=night
+timed.start=midnight
+let mix=HomeSnapshot(HomeInput(rows:[steam,timed],groups:[],profiles:[],day:day,calendar:cal))
+precondition(mix.libraryPlaytime?.seconds==7200 && mix.total==1200 && mix.today.seconds==1200)
+print("PASS: home retains two explicit sources, 2 hours platform and 20 minutes logged")
 let summary=LibraryPlaytime(rows,identity:GameIdentity(rows,links:merged))
 precondition(summary.seconds==7200 && summary.played==1 && summary.parts.count==1)
 let expanded=(1...8).map{copy("GOG",String($0),"Entry \($0)",$0)}+[deleted,session]
@@ -146,7 +187,20 @@ precondition(first.map(\.id)==[4,5,6,7] && next.first?.id==5)
 let empty=DiscoveryFeed.recommended(["新品":[sellers[3],sellers[5]]],owned:[],genres:[],period:0)
 precondition(empty.map(\.id)==[4])
 let last=DiscoveryFeed.recommended(section,owned:[4,5,6,7],genres:[],period:0)
-precondition(last.map(\.id)==[8,4])
+precondition(last.map(\.id)==[8])
+precondition(DiscoveryFeed.recommended(section,owned:[4,5,6,7,8],genres:[],period:0).isEmpty)
+let key=GOGMatch(gog,scope:"local")!
+let pref=key.setting(107,in:Data())
+precondition(GOGMatch.links(pref)[key]==107)
+precondition(GOGMatch.links(key.setting(nil,in:pref)).isEmpty)
+precondition(DiscoveryFeed.mapped([gog],scope:"elsewhere",links:pref,groups:[],index:catalogue).isEmpty)
+precondition(DiscoveryFeed.mapped([gog,epic],scope:"local",links:pref,groups:[],index:catalogue)==[107,71])
+precondition(DiscoveryFeed.mapped([gog],scope:"local",links:Data(),groups:merged,index:catalogue)==[71])
+precondition(DayActivitySnapshot.seconds(night,on:day,calendar:cal)==1200)
+precondition(DayActivitySnapshot.seconds(night,on:day.addingTimeInterval(-86400),calendar:cal)==1800)
+let dates=ActivityMonth(rows:saved,selected:day,calendar:cal)
+precondition(dates.events==[day] && dates.days.allSatisfy{$0.seconds==0})
+print("PASS: reversible GOG links, grouped exclusions, midnight details and import-only markers")
 let combined=DiscoveryFeed.merge([StoreItem(id:2,name:"Item")],with:[sellers[1]],board:"热销")
 precondition(DiscoveryFeed.recommended(["热销":combined],owned:[],genres:[],period:0).isEmpty)
 print("PASS: top sellers, rated fallback, rotation and exclusions")

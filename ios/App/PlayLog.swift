@@ -74,7 +74,14 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         message = history ? "同步暂停 · 服务器历史已回退或不同，原记录已保留" : "同步暂停 · 服务器档案已变化，原记录已保留"
     }
 
+    @State private var localTicket=UUID()
+    @State private var localReadFailed=false
+    @State private var displayingLocal=false
+    @State private var remoteGeneration=UUID()
     private func mergeRows() {
+        localTicket=UUID()
+        displayingLocal=false
+        localReadFailed=false
         var index = Dictionary(uniqueKeysWithValues:confirmedRows.map { ($0.id,$0) })
         for row in pendingRows { index[row.id] = row }
         rows = index.values.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start > $1.start }
@@ -93,6 +100,9 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         guard draft.scope == (connected ? scope:nil) else {throw SyncProblem.archiveChanged}
         if !connected {
             rows = try LocalJournal.save([value])
+            localTicket=UUID()
+            displayingLocal=true
+            localReadFailed=false
             return
         }
         guard value.kind == nil,
@@ -222,8 +232,22 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     func loadLocal() {
         versionGroups.configure(nil,key:"")
         personal.configure(nil,key:"")
-        do { rows = try LocalJournal.read(); localArchiveCount = rows.count; message = "本机档案" }
-        catch { GameDiagnostics.shared.record(.localReadFailed); rows = []; message = "本机档案暂时无法读取，请稍后重试" }
+        guard !connected else {return}
+        let ticket=UUID()
+        localTicket=ticket
+        if !displayingLocal { rows=[];localArchiveCount=0 }
+        Task { @MainActor in
+            do {
+                let next = try await Task.detached(priority:.userInitiated) {try LocalJournal.read()}.value
+                guard !connected,localTicket==ticket else {return}
+                rows=next;localArchiveCount=next.count;message="本机档案"
+                displayingLocal=true;localReadFailed=false
+            } catch {
+                guard !connected,localTicket==ticket else {return}
+                GameDiagnostics.shared.record(.localReadFailed)
+                localReadFailed=true;message="本机档案暂时无法读取"
+            }
+        }
     }
     @State private var connected = false
     @State private var recorderSnapshot: RecorderSnapshot?
@@ -363,6 +387,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             try Task.checkCancellation()
             await versionGroups.refresh()
             try Task.checkCancellation()
+            if versionGroups.error.isEmpty && !versionGroups.needsReload {remoteGeneration=UUID()}
             await personal.refresh()
             // Independent records can still sync when another one conflicts.
             reconcileQueue(try PendingJournal.read(queueScope))
@@ -576,7 +601,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             let day=DayActivitySnapshot(rows:rows,day:selected)
             List {
                 Section {
-                    ActivityCalendar(rows:visible,selected:$selected)
+                    ActivityCalendar(rows:rows,selected:$selected)
                 }.listSectionSpacing(14)
                 Section {
                     PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{
@@ -585,7 +610,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 }
                 if !day.plays.isEmpty {
                     Section("当天游玩 · \(day.plays.count)") {
-                        DayActivityRows(rows:Array(day.plays.prefix(3)),kind:.play)
+                        DayActivityRows(rows:Array(day.plays.prefix(3)),kind:.play,onDay:selected)
                         if day.plays.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部游玩")}}
                     }
                 }
@@ -691,7 +716,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             PlayLogRootLink {
                 PriceWatchShelf(base:connected ? URL(string:host):nil,key:key,entries:source)
             } label: {
-                PlayerShortcut(title:"收藏与降价提醒",symbol:"bookmark.fill",tint:.pink)
+                PlayerShortcut(title:"降价与发行提醒",symbol:"bell.fill",tint:.pink)
             }.accessibilityIdentifier("profile.wishlist")
             PlayLogRootLink {DevicePlatformStatistics(context:GameContext(rows:source,base:connected ? URL(string:host):nil,key:key,archive:archiveId))} label:{
                 PlayerShortcut(title:"设备与平台统计",symbol:"chart.pie.fill",tint:palette.accent)
@@ -721,22 +746,25 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                               playerHeader
                               profileActions
                           }.padding(.horizontal,PlayLogUI.pageMargin)
+                      },settings:{
+                          PlayLogRootLink {PlayLogSettingsHelp {syncSettings}} label:{Label("设置",systemImage:"gearshape")}
+                              .accessibilityIdentifier("profile.settings")
                       },openAccount:{ id in
                           guard path.wrappedValue.isEmpty else {return}
                           openedPlayerCard=true
                           path.wrappedValue.append(PlayLogRootRoute {accountPage(id)})
+                      },reloadRemote:{ expected in
+                          guard connected,!busy,let expected,toolScope==expected else {return nil}
+                          let before=remoteGeneration
+                          await refresh()
+                          guard connected,toolScope==expected,remoteGeneration != before else {return nil}
+                          return rows
                       },reloadAccounts:{
                           if connected {await refresh()} else if !busy {loadLocal()}
                           await loadPlayers(toolScope)
                       })
              .id(toolScope)
              .modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
-             .toolbar {
-                 ToolbarItem(placement:.topBarTrailing) {
-                     PlayLogRootLink {PlayLogSettingsHelp {syncSettings}} label:{Label("设置",systemImage:"gearshape")}
-                         .accessibilityIdentifier("profile.settings")
-                 }
-             }
              .task(id:[toolScope ?? "",String(playerReload)]) {await loadPlayers(toolScope)}
              .onChange(of:path.wrappedValue.count) { old,new in
                  if old > 0 && new == 0 {
@@ -864,6 +892,14 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 Tab(tab.title, systemImage: tab.symbol, value: tab) { page(tab).environment(\.compactTabGlyph,tab) }
             }
         }.modifier(PlayLogNativeTabs()).environmentObject(versionGroups).environmentObject(personal).environment(\.playlogArchive,archiveId).environment(\.playlogProof,archiveChanged ? nil : historyProof).tint(palette.accent).environment(\.playlogAccent,palette.accent).environment(\.playlogLayout,layout).environment(\.playlogPalette,palette).environment(\.playlogGlass,appearanceGlass).preferredColorScheme(themeMode.scheme)
+        .safeAreaInset(edge:.top) {
+            if !connected && localReadFailed {
+                Button {loadLocal()} label:{
+                    Label(displayingLocal ? "读取失败，显示上次记录 · 重试":"本机档案读取失败 · 重试",systemImage:"arrow.clockwise")
+                        .font(.subheadline)
+                }.buttonStyle(.glass).accessibilityIdentifier("local.retry")
+            }
+        }
         .alert("合并本机游戏档案？",isPresented:$showLocalMerge) {
             Button("合并档案") { Task { await mergeLocalArchive() } }
             Button("暂不合并",role:.cancel) {}

@@ -449,6 +449,14 @@ struct AccountReading {
         self.changedName = [.epic,.gog,.nintendo].contains(previous.site) &&
             !previous.library.isEmpty && !old.isEmpty && !new.isEmpty && old != new
     }
+    // Use only the owner and products observed on this page, never the previous library.
+    func checkedSteamOwner() throws -> String {
+        guard profile.site == .steam,let owner=observedOwner,!owner.isEmpty,owner==profile.externalID else {throw LedgerError.identity}
+        guard !rows.isEmpty,expected==nil || expected==rows.count else {
+            throw SteamReadFailure(received:rows.count,expected:expected)
+        }
+        return owner
+    }
     /// User-opened login can import observed entries, while background checks
     /// remain updates-only. Earlier previews are not silently included.
     func automaticPlan(existing:[Session])->AccountImport {

@@ -67,6 +67,17 @@ struct Discover: View {
     @AppStorage("steamRegion") private var region = "cn"
     private var gateway: SteamStore.Gateway? {base.map {SteamStore.Gateway(base:$0,key:key,archive:archive,proof:proof)}}
     private let owned: Set<Int>
+    @EnvironmentObject private var versionGroups:GameGroupsModel
+    @AppStorage("playlog.catalogue.gog.links.v1") private var matches=Data()
+    @State private var mappedOwned=Set<Int>()
+    private struct OwnershipRequest:Equatable {
+        let rows:[Session],groups:[GameGroup],links:Data,scope:String?
+        func resolve()->Set<Int> {
+            guard let scope else {return []}
+            let index=CatalogueVersionIndex((try? AccountLedger(scope:scope).read().accounts) ?? [])
+            return DiscoveryFeed.mapped(rows,scope:scope,links:links,groups:groups,index:index)
+        }
+    }
     init(entries: [Session], base: URL? = nil, key: String = "") {
         self.entries = entries
         self.base = base
@@ -98,7 +109,7 @@ struct Discover: View {
     private var picks: [StoreItem] {
         let genres = journal.catalogueGenres.values.flatMap { $0 } + journal.metadata.values.flatMap(\.genres)
         let period = DiscoveryPreferences.period(date, weekly: weekly)
-        return DiscoveryFeed.recommended(visibleGroups, owned: owned, genres: Set(genres), period: period)
+        return DiscoveryFeed.recommended(visibleGroups, owned: owned.union(mappedOwned), genres: Set(genres), period: period)
     }
 
     @MainActor private func load(force: Bool = false) async {
@@ -297,6 +308,9 @@ struct Discover: View {
         }
     }
 
+    private var ownershipRequest:OwnershipRequest {
+        OwnershipRequest(rows:entries,groups:versionGroups.snapshot.groups,links:matches,scope:base==nil ? "local":archive)
+    }
     private var ownedPreview: [StoreItem] {
         var seen = Set<Int>()
         var items: [StoreItem] = []
@@ -336,7 +350,7 @@ struct Discover: View {
                 ToolbarItemGroup(placement:.topBarLeading) {
                     PlayLogRootLink {
                         PriceWatchShelf(base:base,key:key,entries:entries)
-                    } label: { Image(systemName:"bookmark").accessibilityLabel("收藏与降价提醒") }.accessibilityIdentifier("discover.wishlist")
+                    } label: { Image(systemName:"bell").accessibilityLabel("降价与发行提醒") }.accessibilityIdentifier("discover.wishlist")
                     Menu {
                         Picker("商店地区",selection:$region) {
                             ForEach(DiscoveryPreferences.regions(areaList, current: region),id:\.self) { code in
@@ -351,6 +365,12 @@ struct Discover: View {
                 }
              }
              .task(id:requestKey) { await load() }
+             .task(id:ownershipRequest) {
+                 let source=ownershipRequest
+                 let ids=await Task.detached(priority:.utility) {source.resolve()}.value
+                 guard !Task.isCancelled,source==ownershipRequest else {return}
+                 mappedOwned=ids
+             }
              .onChange(of: retry) { _, _ in artRetry=Date();Task { await load(force: true) } }
              .onChange(of: scene) { _, phase in if phase == .active { date = .now } }
              .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in date = .now }
@@ -435,6 +455,27 @@ struct FollowedDiscovery: View {
     }
 }
 
+// Carry the account selection across the boundary between the personal and store pages.
+struct DetailAccountScope {
+    let platform:String
+    let aliases:Set<String>
+    init(platform:String,versions:[Session],account:BrowserProfile?) {
+        self.platform=platform
+        if let account {aliases=[account.alias]}
+        else {aliases=Set(versions.filter{$0.platform==platform && $0.deleted != true}.map{$0.account ?? ""})}
+    }
+    func scoped(_ rows:[Session])->[Session] {
+        guard !aliases.isEmpty else {return rows}
+        return rows.filter{$0.platform==platform && $0.deleted != true && aliases.contains($0.account ?? "")}
+    }
+    func copies(_ rows:[Session],products:Set<String>)->[Session] {
+        scoped(rows).filter { row in
+            row.platform==platform && row.kind=="library" && row.deleted != true &&
+            row.appId.map{products.contains($0)}==true
+        }
+    }
+}
+
 private final class DetailInput {
     let seed: StoreItem
     let entries: [Session]
@@ -451,7 +492,7 @@ private final class DetailInput {
          _ platform: String, _ offer: ConsoleCatalog.Offer?, _ versions: [Session],
          _ account: BrowserProfile?, _ product: Candidate?, _ callback: (([String]) -> Void)?) {
         self.seed = seed
-        self.entries = entries
+        self.entries = DetailAccountScope(platform:platform,versions:versions,account:account).scoped(entries)
         self.base = base
         self.key = key
         shopRegion = region
@@ -645,7 +686,8 @@ struct SteamDetail: View {
         do {
             let value = try await SteamActivityService.read(base:base,key:key,archive:archive,proof:proof,appId:seed.id)
             guard !Task.isCancelled,personalTicket == ticket,personalScope == target,personalViewScope == target else { return }
-            personalActivity = value
+            let aliases=Set(owned.compactMap(\.account))
+            personalActivity = value.filter {aliases.contains($0.uid)}
             personalError = false
         } catch {
             if !Task.isCancelled,personalTicket == ticket,personalScope == target,personalViewScope == target { personalError = true }
@@ -904,7 +946,10 @@ struct SteamDetail: View {
     private var context:GameContext {GameContext(rows:entries,base:base,key:key,archive:archive)}
     private var platformRows:[Session] {
         if catalogPlatform=="Steam" {return owned}
-        return catalogVersions.filter{$0.deleted != true && $0.platform==catalogPlatform && $0.kind=="library"}
+        let scope=DetailAccountScope(platform:catalogPlatform,versions:catalogVersions,account:sourceAccount)
+        var products=Set(catalogVersions.filter{$0.platform==catalogPlatform}.compactMap(\.appId))
+        if let sourceProduct {products.insert(sourceProduct.id)}
+        return scope.copies(entries,products:products)
     }
     private var recordings:[Session] {
         if let sourceProduct,let sourceAccount {
@@ -959,7 +1004,10 @@ struct SteamDetail: View {
         VStack(alignment:.leading,spacing:4) {
             HStack {
                 Text("Steam · "+(SteamStore.regions[region] ?? region))
-                if !platformRows.isEmpty || sourceProduct != nil {Label("已入库",systemImage:"checkmark.circle.fill")}
+                if !platformRows.isEmpty {Label("已入库",systemImage:"checkmark.circle.fill")}
+                else if sourceProduct != nil || catalogVersions.contains(where:{$0.id.hasPrefix("account-view-")}) {
+                    Label("平台持有",systemImage:"person.crop.circle")
+                }
                 Spacer()
                 if detailLoading {ProgressView().controlSize(.mini)}
                 if failed && confirmedDetail != nil {Text("上次成功报价")}
@@ -1313,8 +1361,11 @@ struct StoreSearchScreen:View {
     let region:String
     let versions:[Session]
     let initialTerm:String?
+    let matchKey:GOGMatch?
+    @AppStorage("playlog.catalogue.gog.links.v1") private var gogMatches=Data()
     @State private var query:String
-    init(entries:[Session],base:URL?,key:String,region:String,initialQuery:String="",versions:[Session]=[]) {
+    init(entries:[Session],base:URL?,key:String,region:String,initialQuery:String="",versions:[Session]=[],matchKey:GOGMatch?=nil) {
+        self.matchKey=matchKey
         self.entries=entries
         self.base=base
         self.key=key
@@ -1479,10 +1530,15 @@ struct StoreSearchScreen:View {
                     }else {
                         ForEach(matching,id:\.id) { hit in
                             let item=SteamStore.searchItem(hit)
-                            let origin = !localOnly && term == initialTerm ? versions : []
+                            let origin = !localOnly && (term == initialTerm || matchKey != nil) ? versions : []
                             NavigationLink {
                                 SteamDetail(seed:item,entries:entries,base:base,key:key,shopRegion:region,
                                             catalogPlatform:origin.first?.platform ?? "Steam",catalogVersions:origin)
+                                        .onAppear {
+                                            if !origin.isEmpty,let matchKey,GOGMatch.links(gogMatches)[matchKey] != item.id {
+                                                gogMatches=matchKey.setting(item.id,in:gogMatches)
+                                            }
+                                        }
                             } label: {
                                 if localOnly {
                                     // A local query doesn't download covers or contact

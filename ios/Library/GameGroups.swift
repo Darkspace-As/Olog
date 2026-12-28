@@ -184,6 +184,7 @@ struct GroupSnapshotCache {
     let catalogue: CatalogueVersionIndex
     let local: Bool
     let ledgerScope: String?
+    let reloadRemote:(String?) async -> [Session]?
     @EnvironmentObject private var model: GameGroupsModel
     @State private var refreshedRows: [Session]?
     @State private var refreshedCatalogue: CatalogueVersionIndex?
@@ -211,15 +212,16 @@ struct GroupSnapshotCache {
         refreshing=true
         defer {refreshing=false}
         model.reload()
-        await model.refresh()
+        // The host verifies the archive and refreshes both events and groups.
+        let remoteRows = local ? nil : await reloadRemote(ledgerScope)
         let onDevice=local, scope=ledgerScope
         let (rows,info)=await Task.detached(priority:.userInitiated) {
-            let rows: [Session]? = onDevice ? (try? LocalJournal.read()) : nil
+            let rows: [Session]? = onDevice ? (try? LocalJournal.read()) : remoteRows
             let info=scope.flatMap {try? AccountLedger(scope:$0).read()}.map{CatalogueVersionIndex($0.accounts)}
             return (rows,info)
         }.value
         guard !Task.isCancelled else {return}
-        refreshFailed=onDevice && rows==nil
+        refreshFailed=rows==nil || !model.error.isEmpty
         if let rows {refreshedRows=rows}
         if let info {refreshedCatalogue=info}
         query=""

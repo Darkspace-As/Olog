@@ -2,6 +2,32 @@ import XCTest
 @testable import PlayLog
 
 final class TodayTests:XCTestCase {
+    func testBuild16MidnightAndDaylightSaving() throws {
+        var cal=Calendar(identifier:.gregorian)
+        cal.timeZone=try XCTUnwrap(TimeZone(identifier:"America/Los_Angeles"))
+        let day=try XCTUnwrap(cal.date(from:DateComponents(year:2026,month:3,day:8)))
+        let next=try XCTUnwrap(cal.date(byAdding:.day,value:1,to:day))
+        let a=Int(day.timeIntervalSince1970),b=Int(next.timeIntervalSince1970)
+        let row=Session(id:"night",title:"Test",platform:"Steam",device:"fixture",start:a-1800,end:b+1200,rev:1)
+        XCTAssertEqual(DayActivitySnapshot.seconds(row,on:day,calendar:cal),23*3600)
+        XCTAssertEqual(DayActivitySnapshot.seconds(row,on:next,calendar:cal),1200)
+        var item=row
+        item.kind="library";item.start=a;item.end=a
+        let month=ActivityMonth(rows:[item],selected:day,calendar:cal)
+        XCTAssertTrue(month.events.contains(day))
+        XCTAssertTrue(month.days.allSatisfy{$0.seconds==0})
+    }
+
+    func testBuild16DetailUsesOnlyTheSelectedOwner() {
+        let first=Session(id:"one",title:"Test",platform:"Steam",device:"fixture",start:0,end:0,rev:1,account:"A",kind:"library",appId:"71",minutes:120)
+        var second=first
+        second.id="two";second.account="B";second.minutes=6000
+        let scope=DetailAccountScope(platform:"Steam",versions:[first],account:nil)
+        XCTAssertEqual(scope.copies([first,second],products:["71"]),[first])
+        let missing=BrowserProfile(site:.steam,alias:"C",id:UUID())
+        XCTAssertTrue(DetailAccountScope(platform:"Steam",versions:[],account:missing).copies([first,second],products:["71"]).isEmpty)
+    }
+
     func testDiscoveryWindowRegionsAndPartialSections() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -353,7 +379,9 @@ final class TodayTests:XCTestCase {
         let data = HomeSnapshot(HomeInput(rows: [library, play], groups: [], profiles: [profile], day: start, calendar: cal))
         XCTAssertEqual(data.year.seconds, 100)
         XCTAssertEqual(data.total, 200)
-        XCTAssertNil(data.libraryPlaytime)
+        // The two totals coexist. A dated session cannot hide or inflate the platform total.
+        XCTAssertEqual(data.libraryPlaytime?.seconds, 45000 * 60)
+        XCTAssertEqual(data.libraryPlaytime?.played, 1)
         let imported = HomeSnapshot(HomeInput(rows:[library],groups:[],profiles:[],day:start,calendar:cal))
         XCTAssertEqual(imported.libraryPlaytime?.seconds, 45000 * 60)
         XCTAssertEqual(imported.libraryPlaytime?.parts.first?.title, "Example")

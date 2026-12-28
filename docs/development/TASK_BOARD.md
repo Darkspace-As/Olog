@@ -1,5 +1,11 @@
 # PlayLog 长期任务看板
 
+## 2026-12-29 · Build 16
+
+- [x] [15 项游戏源码与本地回归](../product/PLAYLOG-BUILD16.md)
+- [x] [OneLog 0.4 Build 16 未签名设备包](https://github.com/Darkspace-As/Olog/actions/runs/52339577521/job/161879149956) 已编译并解包核对。
+- [ ] 实际 Steam 大库、弱网、锁屏恢复，iPad 分屏及辅助功能设备复测。
+
 ## 2026-12-29 · 游戏入口调整
 
 - [x] [「我的」统一游戏数据，第三栏直达「踪迹」](../product/PLAYLOG-PROFILE-HISTORY.md)。本地验证导航顺序、账号隔离、合并、日期边界和筛选。

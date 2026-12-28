@@ -1,5 +1,9 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-29 · Build 16
+
+用户点名要求 IPA。本轮为游戏模块修复和 OneLog 未签名预览包，不授权合并 main 或发布。见[变更与验证](../product/PLAYLOG-BUILD16.md)。
+
 ## 2026-12-29 · 游戏入口调整
 
 [我的与踪迹](../product/PLAYLOG-PROFILE-HISTORY.md)已取代先前数据页分工。保留持久化键 `library`，显示为「踪迹」。账号和已入库列表共用筛选，账号详情仍可核对未入库资料。此次授权更新 Games 源码，不构建、不发行。

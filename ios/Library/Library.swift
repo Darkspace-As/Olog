@@ -230,6 +230,7 @@ struct ShelfWishes:View {
     let key:String
     let entries:[Session]
     let query:String
+    let steam:BrowserProfile?
     @Environment(\.playlogArchive) private var archive
     @Environment(\.playlogProof) private var proof
     @State private var items:[WatchedGame]?
@@ -239,6 +240,14 @@ struct ShelfWishes:View {
     private var scope:ActivityScope {ActivityScope(base:base,key:key,archive:archive)}
     var body:some View {
         LazyVStack(spacing:10) {
+            if let steam,let count=steam.steamWishlistCount {
+                HStack {
+                    Text("Steam · "+steam.alias).lineLimit(1)
+                    Spacer()
+                    Text("\(count) 款 · 仅同步数量")
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+            Text("OneLog 心愿单").font(.subheadline.bold()).frame(maxWidth:.infinity,alignment:.leading)
             if failed && loaded==scope {Button("读取心愿单失败，重试"){retry+=1}}
             else if let items,loaded==scope {
                 let matches=items.filter{query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || String($0.appid)==query}
@@ -508,7 +517,7 @@ struct ShelfSelection: Hashable {
     }
 }
 
-struct GameShelf<Header: View>: View {
+struct GameShelf<Header: View, Settings: View>: View {
     @AppStorage("playlog.epic.showUncovered") private var includeMissing=true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
@@ -527,7 +536,11 @@ struct GameShelf<Header: View>: View {
     let hasPlayers:Bool
     let catalogue:CatalogueVersionIndex
     @ViewBuilder let header: () -> Header
+    @ViewBuilder let settings: () -> Settings
+    @State private var narrow=false
+    private var settingsInContent:Bool {narrow || type >= .xxLarge}
     let openAccount:(UUID?)->Void
+    let reloadRemote:(String?) async -> [Session]?
     let reloadAccounts:() async -> Void
     @EnvironmentObject private var versionGroups: GameGroupsModel
     @EnvironmentObject private var personal: PlayerJournalModel
@@ -539,6 +552,7 @@ struct GameShelf<Header: View>: View {
     @State private var chosen:ShelfSelection?
     @State private var order = "总时长"
     @State private var segment="拥有游戏"
+    @State private var wishSearch=""
     private var selection:ShelfSelection {chosen ?? players.first.map{ShelfSelection($0)} ?? .all}
     private var platform:String {selection.platform}
     private var account:String {selection.account}
@@ -680,10 +694,17 @@ struct GameShelf<Header: View>: View {
     }
     @ViewBuilder private var platformStrip:some View {
         let sites=platforms
-        if sites.count>1 || hasPlayers {
-            AccountDeck(sites:sites,platform:platform,hasPlayers:hasPlayers,
-                        select:selectPrimary,more:{openAccount(nil)})
-                .padding(.horizontal,PlayLogUI.pageMargin)
+        if sites.count>1 || hasPlayers || settingsInContent {
+            HStack(spacing:PlayLogUI.tight) {
+                if sites.count>1 || hasPlayers {
+                    AccountDeck(sites:sites,platform:platform,hasPlayers:hasPlayers,
+                                select:selectPrimary,more:{openAccount(nil)})
+                } else {Spacer()}
+                if settingsInContent {
+                    settings().labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
+                        .controlSize(.large).fixedSize()
+                }
+            }.padding(.horizontal,PlayLogUI.pageMargin)
         }
     }
     private func playerBanner(_ player:BrowserProfile)->some View {
@@ -778,8 +799,8 @@ struct GameShelf<Header: View>: View {
     }
     private var controls:some View {
         VStack(alignment:.leading,spacing:5) {
+            accountMenu
             if segment != "心愿单" {
-                accountMenu
                 if !progressFilter.isEmpty || !collectionFilter.isEmpty {
                     Button {progressFilter="";collectionFilter=""} label:{
                         HStack {
@@ -792,7 +813,7 @@ struct GameShelf<Header: View>: View {
             }
             ShelfCategories(selection:$segment,site:LibrarySite(rawValue:platform))
             if segment=="心愿单" {
-                TextField("搜索心愿单",text:$search).textFieldStyle(.roundedBorder).submitLabel(.search)
+                TextField("搜索心愿单",text:$wishSearch).textFieldStyle(.roundedBorder).submitLabel(.search)
             } else {
                 ShelfMetricControls(search:$search,order:$order,site:LibrarySite(rawValue:platform),identifier:"library.search")
             }
@@ -827,11 +848,17 @@ struct GameShelf<Header: View>: View {
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
             }
             if segment=="心愿单" {
-                ShelfWishes(base:base,key:key,entries:entries,query:search)
+                ShelfWishes(base:base,key:key,entries:entries,query:wishSearch,steam:activeAccount?.site == .steam ? activeAccount:nil)
             } else if ready == nil {
                 ProgressView("正在整理游戏库").padding()
             } else if games.isEmpty {
-                if segment != "拥有游戏" {
+                if !search.isEmpty || !progressFilter.isEmpty || !collectionFilter.isEmpty {
+                    ContentUnavailableView {
+                        Label("没有匹配的游戏",systemImage:"magnifyingglass")
+                    } description:{EmptyView()} actions:{
+                        Button("清除搜索与筛选") {search="";progressFilter="";collectionFilter=""}
+                    }
+                } else if segment != "拥有游戏" {
                     ContentUnavailableView(segment=="我的评分" ? "暂无评分":"暂无全成就游戏",systemImage:segment=="我的评分" ? "star":"trophy")
                 } else if let player=activeAccount, !player.library.isEmpty,
                           !entries.contains(where:{$0.platform==platform && $0.account==account}) {
@@ -904,17 +931,19 @@ struct GameShelf<Header: View>: View {
              if let chosen,old.contains(chosen),!new.contains(chosen) {self.chosen=nil}
          }
          .scrollDismissesKeyboard(.interactively)
+         .onGeometryChange(for:Bool.self) { $0.size.width<390 } action: { narrow=$0 }
          .toolbar {
              ToolbarItemGroup(placement:.topBarLeading) {
                  PlayLogRootLink {
                      VersionGroupsView(entries:allEntries,catalogue:catalogue,
-                                       local:base==nil,ledgerScope:base==nil ? "local":archive)
+                                       local:base==nil,ledgerScope:base==nil ? "local":archive,reloadRemote:reloadRemote)
                  } label: { Label("版本管理",systemImage:"square.stack") }
                      .accessibilityIdentifier("library.versions")
                  libraryFilter
              }
              ToolbarItemGroup(placement:.topBarTrailing) {
                  actions
+                 if !settingsInContent {settings()}
              }
          }
     }
