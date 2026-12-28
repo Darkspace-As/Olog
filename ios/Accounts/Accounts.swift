@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 import CryptoKit
 
 private struct GameAutomaticRefreshKey:EnvironmentKey {
@@ -804,9 +805,12 @@ struct ImportedLibrary: Decodable, Identifiable {
     var profile:String?
     var id: [String] { [platform,account,source] }
 
-    // Only a fingerprint of this snapshot is saved. A fresh import reappears.
+    // Only a fingerprint of this snapshot is saved. No account names in preferences.
     func visibilityKey(scope:String) -> String {
-        let parts=[scope]+id+[String(synced),String(games)]
+        // Local timestamps belong to the login being removed. The journal
+        // retains its rows after that login (and its lastImport date) is gone.
+        let stamp=source=="local" ? 0 : synced
+        let parts=[scope]+id+[String(stamp),String(games)]
         let input=parts.map{String($0.utf8.count)+":"+$0}.joined()
         return Data(SHA256.hash(data:Data(input.utf8))).base64EncodedString()
     }
@@ -1188,24 +1192,25 @@ struct Accounts: View {
                 VStack(alignment:.leading,spacing:3) {
                     Text(link.name ?? "Steam 账号").bold()
                     Text("Steam · "+String(link.uid.suffix(6))).font(.caption).foregroundStyle(.secondary)
+                    Text((link.synced > 0 ? "\(link.games) 款" : "未读到游戏")+" · "+(link.automatic == 1 ? "自动同步":"已暂停"))
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if syncing.contains(link.uid) { ProgressView() }
                 Menu {
-                    Button("立即同步") { Task { await manage(link,"refresh") } }
+                    Section("Steam · "+link.uid) {
+                        if link.synced > 0 {
+                            Text("最近同步 "+Date(timeIntervalSince1970:Double(link.synced)).formatted())
+                        }
+                        Button("立即同步") { Task { await manage(link,"refresh") } }
+                        Button("复制 Steam ID") {UIPasteboard.general.string=link.uid}
+                    }
                     Button(link.automatic == 1 ? "暂停自动同步" : "恢复自动同步") {
                         Task { await manage(link,link.automatic == 1 ? "pause" : "resume") }
                     }
-                    Button("解绑",role:.destructive) { removal = link }
+                    if horizontal {Button("解绑",role:.destructive) { removal = link }}
                 } label: { Image(systemName:"ellipsis.circle").font(.title2) }
-                .disabled(syncing.contains(link.uid))
-            }
-            Text(link.uid).font(.caption.monospacedDigit()).textSelection(.enabled)
-            Text((link.synced > 0 ? "\(link.games) 款游戏" : "游戏库暂不可读取")+" · "+(link.automatic == 1 ? "每 6 小时同步" : "已暂停自动同步"))
-                .font(.subheadline)
-            if link.synced > 0 {
-                Text("上次成功 "+Date(timeIntervalSince1970:Double(link.synced)).formatted())
-                    .font(.caption).foregroundStyle(.secondary)
+                .disabled(syncing.contains(link.uid)).accessibilityLabel("Steam 账号操作")
             }
             if link.failed == 1 {
                 Text(link.synced > 0 ? "最近同步失败，已保留此前数据。" : "账号已连接。请检查游戏详情可见性，无需重新登录。")
@@ -1340,7 +1345,7 @@ struct Accounts: View {
                 VStack(alignment:.leading,spacing:3) {
                     Text(item.bannerTitle).font(.subheadline.bold())
                     Text(item.site.rawValue+" · "+item.alias).font(.caption).foregroundStyle(.secondary)
-                    if base==nil { GamePublicStatusLabel(account:item).font(.caption).foregroundStyle(.secondary) }
+                    if base==nil && item.hasPublicOptIn { GamePublicStatusLabel(account:item).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength:2)
                 if let source=imports(for:item).first {
@@ -1378,7 +1383,9 @@ struct Accounts: View {
     }
 
     private var sourcesList:some View {
-        let unmatched=imported.filter{sourceProfile($0)==nil}
+        let unmatched=imported.filter { item in
+            sourceProfile(item)==nil && !(item.platform=="Steam" && links.contains{$0.uid==item.account})
+        }
         let omitted=removed
         let visible=unmatched.filter{!omitted.contains($0.visibilityKey(scope:scope))}
         let canRestore=visible.count != unmatched.count
@@ -1405,30 +1412,30 @@ struct Accounts: View {
             if importError {Button("读取来源失败 · 重试") {Task {await fetchImports()}}}
             if base==nil && (!browsers.isEmpty || pendingRevocation) {
                 Section {
-                        if !automaticAllowed {
-                            Label("自动检查已暂停，仍可手动更新",systemImage:"pause.circle")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                    if !automaticAllowed {
+                        Label("自动检查已暂停，仍可手动更新",systemImage:"pause.circle")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if refreshingID != nil {
+                        HStack {ProgressView();Text(progress);Spacer();Button("停止"){stopRefresh()}}
+                    } else {
+                        if !progress.isEmpty {Text(progress).font(.caption).foregroundStyle(.secondary)}
+                        publicRefreshActions
+                    }
+                    revocationActions
+                    if pendingRevocation || browsers.contains(where:\.hasPublicOptIn) {
+                        Button(role:.destructive) {confirmingPublicRevocation=true} label:{
+                            Label("关闭所有公开游戏自动更新",systemImage:"pause.circle")
                         }
-                        if refreshingID != nil {
-                            HStack {ProgressView();Text(progress);Spacer();Button("停止"){stopRefresh()}}
-                        } else {
-                            if !progress.isEmpty {Text(progress).font(.caption).foregroundStyle(.secondary)}
-                            publicRefreshActions
+                        .disabled(revision==nil)
+                        .accessibilityIdentifier("accounts.public.revokeAll")
+                        .confirmationDialog("关闭所有 Steam 和 GOG 公开游戏自动更新？",isPresented:$confirmingPublicRevocation,titleVisibility:.visible) {
+                            Button("关闭自动更新",role:.destructive) {revokePublicRefresh()}
+                            Button("取消",role:.cancel) {}
+                        } message: {
+                            Text("保留账号、游戏和记录。今后可在各账号中重新开启。")
                         }
-                        revocationActions
-                        if pendingRevocation || browsers.contains(where:\.hasPublicOptIn) {
-                            Button(role:.destructive) {confirmingPublicRevocation=true} label:{
-                                Label("关闭所有公开游戏自动更新",systemImage:"pause.circle")
-                            }
-                            .disabled(revision==nil)
-                            .accessibilityIdentifier("accounts.public.revokeAll")
-                            .confirmationDialog("关闭所有 Steam 和 GOG 公开游戏自动更新？",isPresented:$confirmingPublicRevocation,titleVisibility:.visible) {
-                                Button("关闭自动更新",role:.destructive) {revokePublicRefresh()}
-                                Button("取消",role:.cancel) {}
-                            } message: {
-                                Text("保留账号、游戏和记录。今后可在各账号中重新开启。")
-                            }
-                        }
+                    }
                 }
             }
             if revision == nil {

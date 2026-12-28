@@ -98,23 +98,23 @@ enum BundledTools {
     private func icon(_ app:ToolManifest)->some View {
         let background:Color=app.permissions.count==3 ? .purple : app.permissions.contains("library.backlog") ? .teal:.indigo
         let symbol=app.permissions.count==3 ? "square.grid.2x2.fill":app.permissions.contains("library.backlog") ? "bookmark.fill":"chart.bar.fill"
-        return Image(systemName:symbol).font(.title3.bold()).foregroundStyle(.white)
-            .frame(width:40,height:40).background(background.gradient,in:.rect(cornerRadius:12))
+        return Image(systemName:symbol).font(.subheadline.bold()).foregroundStyle(.white)
+            .frame(width:30,height:30).background(background.gradient,in:.rect(cornerRadius:9))
     }
     private func tiles(_ apps:[ToolInstall])->some View {
-        let cols=Array(repeating:GridItem(.flexible(),spacing:9),count:fontSize.isAccessibilitySize ? 1:3)
-        return LazyVGrid(columns:cols,spacing:9) {
+        let cols=Array(repeating:GridItem(.flexible(),spacing:6),count:fontSize.isAccessibilitySize ? 1:3)
+        return LazyVGrid(columns:cols,spacing:6) {
             ForEach(apps) {row in
                 Button {openTool(row.id)} label:{
-                    VStack(alignment:.leading,spacing:8) {
+                    VStack(alignment:.leading,spacing:4) {
                         HStack {
                             icon(row.app)
                             Spacer()
                             if ids(favorites).contains(row.id) {Image(systemName:"star.fill").font(.caption).foregroundStyle(.orange)}
                         }
-                        Text(row.app.name).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                        Text(row.app.name).font(.caption.bold()).lineLimit(fontSize.isAccessibilitySize ? nil:2).minimumScaleFactor(0.8)
                         Text(row.ready ? (row.pinned ? "已固定":"已开启"):(row.enabled ? "待授权":"已停用")).font(.caption2).foregroundStyle(.secondary)
-                    }.padding(10).frame(maxWidth:.infinity,alignment:.leading).background(.background,in:.rect(cornerRadius:14))
+                    }.padding(8).frame(maxWidth:.infinity,alignment:.leading).glassEffect(.regular.interactive(),in:.rect(cornerRadius:14))
                 }.buttonStyle(.plain).accessibilityIdentifier("tool.installed."+row.id).contextMenu {Button(ids(favorites).contains(row.id) ? "取消收藏":"收藏"){favorite(row.id)}}
             }
         }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
@@ -127,17 +127,17 @@ enum BundledTools {
                 showingDetail = true
             }
         } label: {
-            HStack(spacing:12) {
+            HStack(spacing:9) {
                 icon(app)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(app.name).font(.headline)
+                    Text(app.name).font(.subheadline.bold())
                     Text(app.permissionText).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text(installed == nil ? "预览" : (installed?.ready == true ? "打开" : "管理"))
                     .font(.subheadline.bold()).foregroundStyle(Color.accentColor)
                 Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-            }.padding(.vertical,4).contentShape(Rectangle())
+            }.frame(minHeight:PlayLogUI.touchTarget).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("tool."+app.id)
     }
 

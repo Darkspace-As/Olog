@@ -5,11 +5,15 @@ import SwiftUI
 
 final class NavigationTests: XCTestCase {
     func testRemovingAnImportPreviewOnlyAppliesToThatArchiveAndSnapshot() {
-        let item=ImportedLibrary(platform:"Steam",account:"Sample",source:"local",synced:123,games:2)
-        let newer=ImportedLibrary(platform:"Steam",account:"Sample",source:"local",synced:124,games:2)
+        let item=ImportedLibrary(platform:"Steam",account:"Sample",source:"web-login",synced:123,games:2)
+        let newer=ImportedLibrary(platform:"Steam",account:"Sample",source:"web-login",synced:124,games:2)
         XCTAssertNotEqual(item.visibilityKey(scope:"local"),item.visibilityKey(scope:"other"))
         XCTAssertNotEqual(item.visibilityKey(scope:"local"),newer.visibilityKey(scope:"local"))
-        XCTAssertEqual(item.visibilityKey(scope:"local"),item.visibilityKey(scope:"local"))
+        let linked=ImportedLibrary(platform:"Steam",account:"A",source:"local",synced:123,games:2)
+        let detached=ImportedLibrary(platform:"Steam",account:"A",source:"local",synced:0,games:2)
+        XCTAssertEqual(linked.visibilityKey(scope:"local"),detached.visibilityKey(scope:"local"))
+        let changed=ImportedLibrary(platform:"Steam",account:"A",source:"local",synced:0,games:3)
+        XCTAssertNotEqual(linked.visibilityKey(scope:"local"),changed.visibilityKey(scope:"local"))
     }
 
     func testPlatformStripTracksDirectionWithoutJitter() {

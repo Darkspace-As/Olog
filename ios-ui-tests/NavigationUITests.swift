@@ -635,6 +635,7 @@ final class NavigationUITests: XCTestCase {
         selectRoot(app,"我的")
         tap(app,"profile.tools")
         expectPage(app,"小程序")
+        evidence(app,"profile-tools")
         tap(app,"tool.demo.week")
         expectPage(app,"我的七天")
         back(app)
@@ -643,6 +644,7 @@ final class NavigationUITests: XCTestCase {
         expectRoot(app,"我的")
         tap(app,"profile.settings")
         expectPage(app,"设置")
+        evidence(app,"settings-menu")
         tap(app,"profile.sync")
         expectPage(app,"同步与备份")
         tap(app,"sync.server")
@@ -652,6 +654,7 @@ final class NavigationUITests: XCTestCase {
         back(app)
         expectPage(app,"设置")
         tap(app,"profile.appearance")
+        evidence(app,"settings-expanded")
         tap(app,"appearance.layouts")
         expectPage(app,"界面风格")
         back(app)
@@ -936,11 +939,15 @@ final class NavigationUITests: XCTestCase {
         tap(app,"profile.achievements")
         expectPage(app,"成就与里程碑")
         evidence(app,"milestones")
-        let account=app.buttons.matching(NSPredicate(format:"label CONTAINS 'Switch1'")).firstMatch
+        let account=app.buttons["achievements.account.Switch"]
         XCTAssertTrue(account.waitForExistence(timeout:6))
         account.tap()
         expectPage(app,"游戏成就进度")
-        XCTAssertTrue(app.staticTexts["我的成就"].waitForExistence(timeout:6))
+        let heading=app.staticTexts["account.progress.heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout:6))
+        XCTAssertEqual(heading.label,"我的成就")
+        XCTAssertGreaterThanOrEqual(heading.frame.minX,12)
+        XCTAssertLessThanOrEqual(heading.frame.maxX,app.frame.maxX-12)
         evidence(app,"achievement-title")
         back(app)
         back(app)
@@ -955,6 +962,15 @@ final class NavigationUITests: XCTestCase {
         source.swipeRight()
         XCTAssertTrue(app.buttons["移除"].waitForExistence(timeout:6))
         evidence(app,"swipe-remove")
+        app.buttons["移除"].tap()
+        XCTAssertTrue(app.alerts.buttons["取消"].waitForExistence(timeout:5))
+        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(source.waitForExistence(timeout:5))
+        back(app)
+        expectRoot(app,"我的")
+        tap(app,"profile.devices")
+        expectPage(app,"设备与平台统计")
+        evidence(app,"stats-platform")
     }
 }
 #endif

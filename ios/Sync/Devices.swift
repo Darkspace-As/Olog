@@ -209,7 +209,7 @@ struct DevicePlatformStatistics: View {
                             ForEach(stats.highlights) { game in
                                 NavigationLink {HomeGameDetail(row:game.row,context:context)} label:{
                                     VStack(alignment:.leading,spacing:4) {
-                                        HomeCover(row:game.row).frame(width:128,height:64).clipShape(.rect(cornerRadius:9))
+                                        HomeCover(row:game.row).frame(width:128,height:72).clipShape(.rect(cornerRadius:9))
                                         Text(game.row.title).font(.caption.bold()).lineLimit(1)
                                         Text(game.subtitle).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                                     }.frame(width:128,alignment:.leading)
@@ -217,7 +217,7 @@ struct DevicePlatformStatistics: View {
                             }
                         }
                     }
-                } header: {Text(stats.playCount>0 ? "游玩最多" : "最近入库")}
+                } header: {Text(stats.playCount>0 ? "游玩最多" : "入库游戏")}
             }
             Section("按平台") {
                 if stats.platforms.isEmpty {Text("暂无入库或游玩记录").foregroundStyle(.secondary)}

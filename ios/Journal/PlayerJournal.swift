@@ -684,7 +684,6 @@ struct PersonalAchievementCenter: View {
         }
         return items.sorted{$0.stamp == $1.stamp ? $0.id<$1.id : $0.stamp>$1.stamp}
     }
-    private var totals:AchievementTotals {AchievementTotals(games.map{($0.unlocked,$0.total)})}
     private var cachedAccounts:[BrowserProfile] {profiles.filter{!$0.library.isEmpty}}
     @ViewBuilder private func milestoneRow(_ value:Milestone)->some View {
         VStack(alignment:.leading,spacing:4) {
@@ -706,18 +705,32 @@ struct PersonalAchievementCenter: View {
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:game.title))
     }
-    private func accountDetail(_ profile:BrowserProfile)->some View {
-        AccountAchievementList(profile: profile)
+    private var steamAccounts:[String:[CachedAchievement]] {
+        Dictionary(grouping:games,by:\.uid)
     }
-    private var orderedSteamGames:[CachedAchievement] {
-        games.sorted {
+    private var unmatchedSteamIDs:[String] {
+        let paired=Set(cachedAccounts.filter{$0.site == .steam}.compactMap(\.externalID))
+        return steamAccounts.keys.filter{!paired.contains($0)}.sorted()
+    }
+    private func accountDetail(_ profile:BrowserProfile)->some View {
+        AccountAchievementList(profile:profile)
+            .toolbar {
+                if profile.site == .steam,let uid=profile.externalID,steamAccounts[uid] != nil {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        NavigationLink {steamList(uid)} label:{Label("Steam 解锁记录",systemImage:"trophy")}
+                    }
+                }
+            }
+    }
+    private func steamList(_ uid:String)->some View {
+        let records=steamAccounts[uid] ?? []
+        let totals=AchievementTotals(records.map{($0.unlocked,$0.total)})
+        let orderedSteamGames=records.sorted {
             if $0.unlocked != $1.unlocked { return $0.unlocked > $1.unlocked }
             let title = $0.title.localizedStandardCompare($1.title)
             return title == .orderedSame ? $0.id < $1.id : title == .orderedAscending
         }
-    }
-    private func steamList()->some View {
-        List {
+        return List {
             Section {
                 PlayLogDetailMetrics(values:[
                     ("\(totals.unlocked)/\(totals.total)","已获取成就"),
@@ -765,14 +778,16 @@ struct PersonalAchievementCenter: View {
                             Spacer()
                             Text("\(overview.pairedCoverage)/\(overview.games.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
-                    }
+                    }.accessibilityIdentifier("achievements.account."+profile.site.rawValue)
                 }
-                if !games.isEmpty {
-                    NavigationLink {steamList()} label:{
+                ForEach(unmatchedSteamIDs,id:\.self) { uid in
+                    let records=steamAccounts[uid] ?? []
+                    let totals=AchievementTotals(records.map{($0.unlocked,$0.total)})
+                    NavigationLink {steamList(uid)} label:{
                         LabeledContent {
                             Text("\(totals.unlocked)/\(totals.total)").font(.caption.monospacedDigit())
                         } label: {
-                            Label {Text("Steam")} icon:{PlatformMark(site:.steam,size:24)}
+                            Label {Text("Steam · "+String(uid.suffix(6)))} icon:{PlatformMark(site:.steam,size:24)}
                         }
                     }
                 }

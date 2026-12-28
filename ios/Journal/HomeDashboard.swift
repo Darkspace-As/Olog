@@ -155,7 +155,7 @@ struct HomeDashboard: View {
     private func shortcut<Destination: View>(_ module: TodayModule, _ subtitle: String, _ tint: Color, _ identifier: String,
                                              @ViewBuilder destination: @escaping @MainActor () -> Destination) -> some View {
         Button { open(PlayLogRootRoute(destination: destination)) } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Image(systemName: module.icon).font(.title3.weight(.semibold))
                     .foregroundStyle(tint).frame(width: 44, height: 44)
                     .background(tint.opacity(0.13), in: .rect(cornerRadius: 15))
@@ -165,7 +165,7 @@ struct HomeDashboard: View {
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-            }.padding(14).contentShape(Rectangle())
+            }.padding(11).contentShape(Rectangle())
         }.buttonStyle(.plain)
          .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 23))
          .accessibilityIdentifier(identifier)
@@ -202,7 +202,7 @@ private struct LifetimeSummary: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             if size.isAccessibilitySize { Text("今年玩过 \(data.year.games.count) 款") }
             else { ring }
-        }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+        }.padding(PlayLogUI.standard).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
     }
 }
 

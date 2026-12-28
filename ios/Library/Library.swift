@@ -245,7 +245,7 @@ private struct ShelfFeature:View {
         return ZStack {
             ForEach(Array(games.enumerated()),id:\.element.id) { index,game in
                 let offset=Double(index)-Double(games.count-1)/2
-                Artwork(game:game,portrait:true).frame(width:54,height:75)
+                Artwork(game:game,portrait:true).frame(width:49,height:68)
                     .clipShape(.rect(cornerRadius:8))
                     .overlay(RoundedRectangle(cornerRadius:8).stroke(.white.opacity(0.38),lineWidth:1))
                     .shadow(color:.black.opacity(0.24),radius:5,y:4)
@@ -253,12 +253,12 @@ private struct ShelfFeature:View {
                     .offset(x:CGFloat(offset*29),y:CGFloat(abs(offset)*5))
                     .zIndex(2-abs(offset))
             }
-        }.frame(width:128,height:92).accessibilityHidden(true)
+        }.frame(width:120,height:80).accessibilityHidden(true)
     }
     private var summary:some View {
         let games=result?.games ?? []
         let played=games.filter { $0.total>0 || ($0.platformMinutes ?? 0)>0 }.count
-        return VStack(alignment:.leading,spacing:10) {
+        return VStack(alignment:.leading,spacing:7) {
             HStack(alignment:.center) {
                 VStack(alignment:.leading,spacing:0) {
                     accountPicker
@@ -283,7 +283,7 @@ private struct ShelfFeature:View {
         }
     }
     var body:some View {
-        summary.foregroundStyle(layout.heroInk).padding(.horizontal,16).padding(.top,6).padding(.bottom,15)
+        summary.foregroundStyle(layout.heroInk).padding(.horizontal,13).padding(.top,4).padding(.bottom,11)
             .background(alignment:.topTrailing) {
                 Circle().fill(layout.heroInk.opacity(0.055)).frame(width:184,height:184).offset(x:27,y:-60)
             }
@@ -426,7 +426,7 @@ struct GameShelf<History: View>: View {
                                 Text((game.activity.values.compactMap{ $0.game.recentMinutes }.count > 1 ? "Steam 近两周最长 " : "Steam 近两周 ")+hours(recent*60)).font(.caption2).foregroundStyle(.secondary)
                             }
                         }
-                    }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                    }.padding(.horizontal,8).padding(.vertical,6).frame(maxWidth:.infinity,alignment:.leading)
                      .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:layout.radius))
                 }
             }.buttonStyle(.plain)
