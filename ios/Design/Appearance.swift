@@ -120,10 +120,10 @@ enum PlayLogLayout: String, CaseIterable, Identifiable {
 enum PlayLogUI {
     static let tiny: CGFloat = 4
     static let tight: CGFloat = 8
-    static let small: CGFloat = 12
-    static let standard: CGFloat = 16
-    static let section: CGFloat = 24
-    static let pageMargin: CGFloat = 16
+    static let small: CGFloat = 10
+    static let standard: CGFloat = 13
+    static let section: CGFloat = 18
+    static let pageMargin: CGFloat = 14
     static let compactRadius: CGFloat = 16
     static let cardRadius: CGFloat = 18
     static let featureRadius: CGFloat = 20
@@ -198,7 +198,9 @@ struct PlayLogEqualMetricRow: Layout {
 struct PlayLogSectionHeading: View {
     let title:String
     var body:some View {
-        Text(title).font(.title3.weight(.semibold))
+        Text(title).font(.headline)
+            .fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth:.infinity,alignment:.leading)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -425,7 +427,7 @@ struct PlayLogListChrome:ViewModifier {
         if squareRows || layout == .focus || layout == .stream {
             content.listStyle(.plain).scrollContentBackground(.hidden).background(layout.surface(palette))
         } else {
-            content.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(layout.surface(palette))
+            content.listStyle(.insetGrouped).listSectionSpacing(.compact).scrollContentBackground(.hidden).background(layout.surface(palette))
         }
     }
 }
@@ -441,27 +443,21 @@ struct AppearanceSettings: View {
     private var layout:PlayLogLayout { PlayLogLayout(rawValue:layoutKey) ?? .arena }
     private var current: PlayLogPalette { PlayLogPalette(rawValue:palette) ?? .sea }
     var body: some View {
-        List {
-            Section {
-                NavigationLink { layoutSettings } label: {
-                    LabeledContent { Text(layout.title) } label: { Label("界面风格",systemImage:"rectangle.3.group") }
-                }.accessibilityIdentifier("appearance.layouts")
-                NavigationLink { colorSettings } label: {
-                    LabeledContent { Text(current.title) } label: { Label("配色与显示",systemImage:"circle.lefthalf.filled") }
-                }.accessibilityIdentifier("appearance.colors")
-            }
-            Section {
-                NavigationLink { shelfSettings } label: { Label("游戏库布局",systemImage:"square.grid.2x2") }.accessibilityIdentifier("appearance.shelf")
-                NavigationLink { BottomBarSettings() } label: { Label("底部导航顺序",systemImage:"arrow.up.arrow.down") }.accessibilityIdentifier("appearance.tabs")
-                if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone {
-                    // A single native list row keeps its label, control, hit
-                    // target and VoiceOver semantics together.
-                    Toggle("滚动时收缩悬浮栏",isOn:$minimizeTabs)
-                        .toggleStyle(.switch)
-                        .accessibilityIdentifier("appearance.tabMinimize")
-                }
-            }
-        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"外观与主题"))
+        NavigationLink { layoutSettings } label: {
+            LabeledContent { Text(layout.title) } label: { Label("界面风格",systemImage:"rectangle.3.group") }
+        }.accessibilityIdentifier("appearance.layouts")
+        NavigationLink { colorSettings } label: {
+            LabeledContent { Text(current.title) } label: { Label("配色与显示",systemImage:"circle.lefthalf.filled") }
+        }.accessibilityIdentifier("appearance.colors")
+        NavigationLink { shelfSettings } label: { Label("游戏库布局",systemImage:"square.grid.2x2") }.accessibilityIdentifier("appearance.shelf")
+        NavigationLink { BottomBarSettings() } label: { Label("底部导航顺序",systemImage:"arrow.up.arrow.down") }.accessibilityIdentifier("appearance.tabs")
+        if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone {
+            // A single native list row keeps its label, control, hit
+            // target and VoiceOver semantics together.
+            Toggle("滚动时收缩悬浮栏",isOn:$minimizeTabs)
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("appearance.tabMinimize")
+        }
     }
 
     private var layoutSettings: some View {

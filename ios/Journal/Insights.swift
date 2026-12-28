@@ -36,6 +36,7 @@ struct WeeklySummary: View {
 }
 
 struct ActivityCalendar: View {
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.playlogAccent) private var accent
     let rows: [Session]
     @Binding var selected: Date
@@ -57,7 +58,7 @@ struct ActivityCalendar: View {
         let month = ActivityMonth(rows:rows,selected:selected,calendar:cal)
         let currentMonth = cal.isDate(selected,equalTo:today,toGranularity:.month)
         let sum=month.days.reduce(0){$0+$1.seconds}
-        VStack(alignment:.leading,spacing:PlayLogUI.small) {
+        VStack(alignment:.leading,spacing:4) {
             HStack {
                 Button { move(months:-1,calendar:cal,today:today) } label: {
                     Image(systemName:"chevron.left").frame(minWidth:44,minHeight:44)
@@ -77,7 +78,7 @@ struct ActivityCalendar: View {
                     .accessibilityIdentifier("footprint.nextMonth")
             }
             HStack(alignment:.firstTextBaseline) {
-                Text(shortTime(sum)).font(.system(.title2,design:.rounded,weight:.bold)).monospacedDigit()
+                Text(shortTime(sum)).font(.system(.headline,design:.rounded,weight:.bold)).monospacedDigit()
                 Spacer(minLength:4)
                 Label("\(month.days.filter{$0.seconds>0}.count) 天活跃",systemImage:"flame.fill")
                     .font(.caption.bold()).foregroundStyle(accent).padding(.horizontal,10).padding(.vertical,6)
@@ -97,18 +98,18 @@ struct ActivityCalendar: View {
                         if let day = month.day(at:week*7+column) {
                             Button { selected = day.id } label: {
                                 Text(String(cal.component(.day,from:day.id))).font(.caption.bold())
-                                    .frame(maxWidth:.infinity,minHeight:36)
+                                    .frame(maxWidth:.infinity,minHeight:type.isAccessibilitySize ? 44 : 30)
                                     .background(accent.opacity(day.seconds == 0 ? 0.05 : min(0.55,0.15+Double(day.seconds)/36000)),in:.rect(cornerRadius:8))
                                     .overlay(RoundedRectangle(cornerRadius:8).stroke(cal.isDate(day.id,inSameDayAs:selected) ? accent : .clear,lineWidth:2))
                             }.buttonStyle(.plain).disabled(day.id > today)
                                 .accessibilityLabel(day.id.formatted(date:.complete,time:.omitted))
                         } else {
-                            Color.clear.frame(maxWidth:.infinity,minHeight:36).accessibilityHidden(true)
+                            Color.clear.frame(maxWidth:.infinity,minHeight:type.isAccessibilitySize ? 44 : 30).accessibilityHidden(true)
                         }
                     }
                 }
             }
-        }.padding(.vertical,PlayLogUI.small)
+        }.padding(.vertical,2)
             .sheet(isPresented:$showDatePicker) {
                 NavigationStack {
                     Form {

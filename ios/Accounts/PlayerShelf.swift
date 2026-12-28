@@ -224,10 +224,10 @@ struct AccountAchievementSummary: View {
                 (overview.completion.map { $0.formatted(.percent.precision(.fractionLength(1))) } ?? "—", "已知完成度"),
                 (overview.pairedCoverage > 0 ? overview.perfect.formatted() : "—", "已知全成就")
             ])
-            Text("解锁数覆盖 \(overview.earnedCoverage)/\(overview.games.count) 款 · 完成度覆盖 \(overview.pairedCoverage)/\(overview.games.count) 款")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("完成度仅计算同时取得个人解锁数与总数的游戏。")
-                .font(.caption2).foregroundStyle(.secondary)
+            if overview.earnedCoverage > 0 && overview.earnedCoverage < overview.games.count {
+                Text("已获取 \(overview.earnedCoverage)/\(overview.games.count) 款的解锁数")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -271,7 +271,10 @@ struct AccountAchievementList: View {
         return List {
             Section {
                 AccountAchievementSummary(overview: overview, site: profile.site)
-                    .modifier(PlayLogModuleRow())
+                    .padding(.vertical, PlayLogUI.tight)
+                    .accessibilityIdentifier("account.progress.summary")
+            }
+            Section {
                 Picker("进度筛选", selection: $filter) {
                     ForEach(AccountLibraryOverview.AchievementFilter.allCases) { value in
                         Text(value.rawValue).tag(value)
@@ -292,9 +295,7 @@ struct AccountAchievementList: View {
                     }
                 }
             } header: {
-                Text("游戏进度 · \(items.count) 款")
-            } footer: {
-                Text("本页仅显示账号实际提供的进度；逐项解锁、时间及图标需独立的个人成就来源。")
+                Text(items.isEmpty ? "游戏进度" : "游戏进度 · \(items.count) 款")
             }
         }.searchable(text: $search, prompt: "搜索游戏")
             .modifier(PlayLogListChrome())
@@ -341,12 +342,12 @@ struct PlayerBanner:View {
     }
     private func stat(_ value:String,_ caption:String)->some View {
         VStack(alignment:.leading,spacing:4){
-            Text(value).font(.system(.title2,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
+            Text(value).font(.system(.title3,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(caption).font(.caption2).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:16) {
+        VStack(alignment:.leading,spacing:9) {
             HStack(spacing:12) {
                 AccountBadge(profile:profile).background(.white,in:.circle)
                 VStack(alignment:.leading,spacing:4) {
@@ -385,7 +386,7 @@ struct PlayerBanner:View {
                 }
             } else if stats.top.isEmpty {
                 Label("打开账号，读取游戏库",systemImage:"arrow.down.circle").font(.subheadline.weight(.semibold))
-                    .frame(height:36)
+                    .fixedSize(horizontal:false,vertical:true)
             }
             HStack(spacing:6) {
                 Circle().fill(profile.issue == nil ? (profile.lastRead==nil ? Color.gray:.mint):.orange).frame(width:7,height:7)
@@ -393,7 +394,7 @@ struct PlayerBanner:View {
                 Spacer()
                 if stats.pairedCoverage > 0 {Text("\(stats.perfect) 款全成就")}
             }.font(.caption2)
-        }.padding(PlayLogUI.standard).foregroundStyle(.white)
+        }.padding(13).foregroundStyle(.white)
          .background {
             ZStack {
                 profile.site.ink
@@ -411,36 +412,44 @@ struct PlayerBanner:View {
 
 struct AccountDeck:View {
     let profiles:[BrowserProfile]
+    let more:()->Void
     let open:(BrowserProfile)->Void
     @State private var selected:UUID?
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
         let current=profiles.first(where:{$0.id==selected}) ?? profiles.first
         VStack(alignment:.leading,spacing:PlayLogUI.small) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:PlayLogUI.tight) {
-                        ForEach(profiles) { p in
-                            let active=p.id==current?.id
-                            Button {withAnimation(reduced ? nil:.easeInOut(duration:0.22)){selected=p.id}} label:{
-                                Label { Text(p.alias) } icon: { PlatformMark(site:p.site,size:15) }.font(.caption.bold()).fixedSize(horizontal:true,vertical:false).padding(.horizontal,PlayLogUI.small).frame(minHeight:PlayLogUI.touchTarget)
-                                    .foregroundStyle(active ? Color.white:Color.primary)
-                                    .background(active ? p.site.ink:Color.secondary.opacity(0.1),in:Capsule())
-                            }.id(p.id).accessibilityAddTraits(active ? .isSelected:[])
-                        }
-                    }.scrollTargetLayout()
-                }.contentMargins(.horizontal,PlayLogUI.tight,for:.scrollContent).scrollTargetBehavior(.viewAligned)
-                 .onChange(of:selected) {_,value in if let value {proxy.scrollTo(value,anchor:.center)}}
+            HStack(spacing:PlayLogUI.tight) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:PlayLogUI.tight) {
+                            ForEach(profiles) { p in
+                                let active=p.id==current?.id
+                                Button {withAnimation(reduced ? nil:.easeInOut(duration:0.22)){selected=p.id}} label:{
+                                    Label { Text(p.alias) } icon: { PlatformMark(site:p.site,size:15) }.font(.caption.bold()).fixedSize(horizontal:true,vertical:false).padding(.horizontal,PlayLogUI.small).frame(minHeight:PlayLogUI.touchTarget)
+                                        .foregroundStyle(active ? Color.white:Color.primary)
+                                        .background(active ? p.site.ink:Color.secondary.opacity(0.1),in:Capsule())
+                                }.id(p.id).accessibilityAddTraits(active ? .isSelected:[])
+                            }
+                        }.scrollTargetLayout()
+                    }.contentMargins(.horizontal,PlayLogUI.tight,for:.scrollContent).scrollTargetBehavior(.viewAligned)
+                     .onChange(of:selected) {_,value in if let value {proxy.scrollTo(value,anchor:.center)}}
+                }
+                Button(action:more) {
+                    Image(systemName:"ellipsis").frame(minWidth:24,minHeight:30)
+                }.buttonStyle(.glass).buttonBorderShape(.circle)
+                    .accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
             }
             if let current {
                 Button { open(current) } label: {
                     PlayerBanner(current,compact:true).frame(maxWidth:.infinity).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("player."+current.site.rawValue)
+                 .id(current.id).transition(reduced ? .identity : .opacity)
                 .simultaneousGesture(DragGesture(minimumDistance:36).onEnded { value in
                     guard abs(value.translation.width)>abs(value.translation.height),
                           let index=profiles.firstIndex(where:{$0.id==current.id}) else {return}
                     let next=index+(value.translation.width<0 ? 1 : -1)
-                    if profiles.indices.contains(next) { selected=profiles[next].id }
+                    if profiles.indices.contains(next) { withAnimation(reduced ? nil : .snappy) { selected=profiles[next].id } }
                 })
             }
         }.buttonStyle(.plain)
@@ -812,18 +821,16 @@ private struct CoverMatch:View {
 }
 
 struct NewPlayerHero:View {
-    var link=false
     var body:some View {
         HStack(spacing:6) {
             VStack(alignment:.leading,spacing:10) {
-                Text("PLAYLOG    /    PLAYER").font(.caption2.bold()).tracking(1.4).foregroundStyle(.mint)
-                Text(link ? "开启游戏档案":"添加首个账号").font(.title2.bold())
-                Label(link ? "连接游戏平台":"多账号独立保存",systemImage:link ? "arrow.up.right.circle.fill":"iphone")
+                Text("导入来源").font(.headline)
+                Label("添加账号",systemImage:"plus.circle.fill")
                     .font(.caption.bold()).padding(.vertical,6).padding(.horizontal,10)
                     .background(.white.opacity(0.13),in:Capsule())
             }.layoutPriority(1)
             Spacer(minLength:0)
-            Color.clear.frame(maxWidth:122).frame(height:100).overlay {
+            Color.clear.frame(maxWidth:100).frame(height:72).overlay {
                 ZStack {
                     ForEach([120,164,208],id:\.self){width in
                         Circle().stroke(.white.opacity(0.17),lineWidth:1).frame(width:CGFloat(width))
@@ -854,19 +861,14 @@ struct PlatformTile:View {
         }
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:6) {
-            HStack {
-                PlatformMark(site:site,size:22).frame(width:34,height:34)
-                    .foregroundStyle(.white).background(site.ink.gradient,in:.rect(cornerRadius:10))
-                Spacer()
-                Image(systemName:"plus.circle.fill").font(.title3).foregroundStyle(site.ink.opacity(0.84))
-            }
-            Text(site == .nintendo ? "Nintendo Switch" : site.rawValue).font(.headline).minimumScaleFactor(0.8)
-            Text(subtitle).font(.caption).foregroundStyle(.secondary)
-        }.padding(13).frame(maxWidth:.infinity,alignment:.leading)
-        .background(LinearGradient(colors:[site.ink.opacity(0.16),site.ink.opacity(0.035)],startPoint:.topLeading,endPoint:.bottomTrailing))
-        .background(Color(uiColor:.secondarySystemGroupedBackground)).clipShape(.rect(cornerRadius:16))
-        .contentShape(Rectangle())
+        VStack(spacing:5) {
+            PlatformMark(site:site,size:18).frame(width:28,height:28)
+                .foregroundStyle(.white).background(site.ink,in:.rect(cornerRadius:8))
+            Text(site == .nintendo ? "Switch" : site.rawValue)
+                .font(.caption.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
+        }.padding(.vertical,8).frame(maxWidth:.infinity)
+            .glassEffect(.regular.interactive(),in:.rect(cornerRadius:14))
+            .contentShape(Rectangle()).accessibilityHint(subtitle)
     }
 }
 
@@ -989,36 +991,18 @@ struct CoverBatch:View {
 }
 
 struct PlayerShortcut:View {
-    let title,detail,symbol:String
+    let title,symbol:String
     let tint:Color
     @Environment(\.playlogLayout) private var layout
     var body:some View {
-        VStack(alignment:.leading,spacing:4) {
-            HStack {
-                Image(systemName:symbol).font(.body.weight(.semibold)).foregroundStyle(tint)
-                    .frame(width:34,height:34).background(tint.opacity(0.13),in:.rect(cornerRadius:11))
-                Spacer()
-                Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-            }.padding(.bottom,4).accessibilityHidden(true)
+        HStack(spacing:7) {
+            Image(systemName:symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                .frame(width:29,height:29).background(tint.opacity(0.12),in:.rect(cornerRadius:9))
+                .accessibilityHidden(true)
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-            Text(detail).font(.caption).foregroundStyle(.secondary)
-        }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
-         .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:layout.radius))
-         .contentShape(Rectangle()).accessibilityElement(children:.combine)
-    }
-}
-
-struct PlayerSetting:View {
-    let title,symbol,detail:String
-    @Environment(\.playlogAccent) private var accent
-    var body:some View {
-        HStack(spacing:12) {
-            Image(systemName:symbol).foregroundStyle(accent).frame(width:34,height:34)
-                .background(accent.opacity(0.1),in:.rect(cornerRadius:10)).accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.medium))
-            Spacer(minLength:2)
-            Text(detail).font(.caption).foregroundStyle(.secondary)
-            Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-        }.padding(.vertical,10).contentShape(Rectangle()).accessibilityElement(children:.combine)
+                .fixedSize(horizontal:false,vertical:true)
+        }.padding(.horizontal,9).frame(maxWidth:.infinity,minHeight:56,alignment:.leading)
+            .glassEffect(.regular.interactive(),in:.rect(cornerRadius:layout.radius))
+            .contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
 }

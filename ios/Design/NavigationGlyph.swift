@@ -2,14 +2,13 @@ import SwiftUI
 
 // The tab bar provides selection, tint and scaling for native symbols.
 enum NavigationGlyph: String, CaseIterable {
-    case today, discover, library, footprint, profile
+    case today, discover, library, profile
 
     var title: String {
         switch self {
         case .today: return "首页"
         case .discover: return "发现"
         case .library: return "游戏库"
-        case .footprint: return "足迹"
         case .profile: return "我的"
         }
     }
@@ -19,16 +18,20 @@ enum NavigationGlyph: String, CaseIterable {
         case .today: return "house"
         case .discover: return "safari"
         case .library: return "books.vertical"
-        case .footprint: return "clock.arrow.circlepath"
         case .profile: return "person.crop.circle"
         }
     }
 }
 
 extension NavigationGlyph {
-    static let standard: [Self] = [.today,.discover,.library,.footprint,.profile]
+    static let standard: [Self] = [.today,.discover,.library,.profile]
     static func ordered(_ value:String) -> [Self] {
-        let tabs = value.split(separator:",").compactMap { Self(rawValue:String($0)) }
+        // Build 11 stored a separate footprint item. Keep the user's library position.
+        let raw = value.split(separator:",", omittingEmptySubsequences:false)
+        guard raw.filter({ $0 == "footprint" }).count <= 1 else {return standard}
+        let active = raw.filter { $0 != "footprint" }
+        let tabs = active.compactMap { Self(rawValue:String($0)) }
+        guard tabs.count == active.count else {return standard}
         return tabs.count == allCases.count && Set(tabs) == Set(allCases) ? tabs : standard
     }
 
@@ -151,7 +154,7 @@ struct BottomBarSettings: View {
                     order.move(fromOffsets:offsets,toOffset:destination)
                     raw = order.map(\.rawValue).joined(separator:",")
                 }
-            } footer: { Text("拖动右侧把手调整位置。五个入口都将保留。") }
+            }
             Button("恢复默认顺序") { raw = "" }
         }.environment(\.editMode,.constant(.active))
          .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"底部导航"))

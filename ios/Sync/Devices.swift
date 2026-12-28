@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import UIKit
 
 private struct DeviceRow: Decodable, Identifiable {
@@ -140,12 +141,24 @@ struct RecordedPlatformStatistics {
         let libraryCount,playCount,seconds:Int
     }
     let platforms,devices:[Bucket]
+    let highlights:[HomeGame]
     let libraryCount,playCount,seconds:Int
     init(_ rows:[Session]) {
         let live=rows.filter{$0.deleted != true}
         let library=live.filter{$0.kind=="library"}
         let plays=live.filter(\.countsAsPlay)
         let identity=GameIdentity(live)
+        let ranked=ReportRanking.make(identity.groups(plays),identity:identity)
+        if ranked.isEmpty {
+            highlights=identity.groups(library).values.compactMap { group in
+                group.max {$0.end<$1.end}
+            }.sorted { $0.end == $1.end ? $0.id<$1.id : $0.end>$1.end }
+             .prefix(8).map { HomeGame(row:$0,subtitle:$0.platform) }
+        } else {
+            highlights=ranked.prefix(8).compactMap { item in
+                item.rows.first.map { HomeGame(row:$0,subtitle:shortTime(item.seconds)) }
+            }
+        }
         func count(_ library:[Session])->Int {
             Set(library.map{[identity.key($0),$0.account ?? ""]}).count
         }
@@ -163,14 +176,48 @@ struct RecordedPlatformStatistics {
     }
 }
 struct DevicePlatformStatistics: View {
-    let rows:[Session]
+    let context:GameContext
+    @Environment(\.playlogAccent) private var accent
     private func time(_ seconds:Int)->String {"\(seconds/3600) 小时 \(seconds%3600/60) 分"}
     var body:some View {
-        let stats=RecordedPlatformStatistics(rows)
+        let stats=RecordedPlatformStatistics(context.rows)
         List {
             Section {
                 PlayLogDetailMetrics(values:[(String(stats.libraryCount),"入库账号版本"),(time(stats.seconds),"记录时长"),(String(stats.playCount),"游玩场次")])
                     .modifier(PlayLogModuleRow())
+            }
+            if stats.libraryCount>0 {
+                Section("各平台入库版本") {
+                    let items=stats.platforms.filter{$0.libraryCount>0}
+                    Chart(items) { item in
+                        BarMark(x:.value("平台",item.id),y:.value("入库版本",item.libraryCount))
+                            .foregroundStyle(accent).cornerRadius(4)
+                            .annotation(position:.top) {
+                                Text(item.libraryCount.formatted()).font(.caption2.monospacedDigit())
+                            }
+                    }
+                    .chartScrollableAxes(.horizontal)
+                    .chartXVisibleDomain(length:min(5,items.count))
+                    .chartYAxis(.hidden)
+                    .frame(height:132).padding(.top,12)
+                }
+            }
+            if !stats.highlights.isEmpty {
+                Section {
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:10) {
+                            ForEach(stats.highlights) { game in
+                                NavigationLink {HomeGameDetail(row:game.row,context:context)} label:{
+                                    VStack(alignment:.leading,spacing:4) {
+                                        HomeCover(row:game.row).frame(width:128,height:64).clipShape(.rect(cornerRadius:9))
+                                        Text(game.row.title).font(.caption.bold()).lineLimit(1)
+                                        Text(game.subtitle).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                    }.frame(width:128,alignment:.leading)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                } header: {Text(stats.playCount>0 ? "游玩最多" : "最近入库")}
             }
             Section("按平台") {
                 if stats.platforms.isEmpty {Text("暂无入库或游玩记录").foregroundStyle(.secondary)}

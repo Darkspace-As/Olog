@@ -724,8 +724,6 @@ struct PersonalAchievementCenter: View {
                     (totals.total>0 ? (Double(totals.unlocked)/Double(totals.total)).formatted(.percent.precision(.fractionLength(1))):"—","已知完成率"),
                     (String(totals.perfect),"全成就账号版本")
                 ]).modifier(PlayLogModuleRow())
-            } footer: {
-                Text("仅统计已同步的 Steam 账号版本；不与账号导入的汇总重复相加。")
             }
             ForEach(orderedSteamGames) {game in
                 NavigationLink {gameDetail(game)} label:{
@@ -753,28 +751,11 @@ struct PersonalAchievementCenter: View {
     }
     var body:some View {
         List {
-            Section("已同步的 Steam 成就") {
-                if loading || snapshotScope != scope {ProgressView()}
-                if games.isEmpty && !loading && snapshotScope==scope {Text(visibleError.isEmpty ? "暂无已读取的 Steam 成就快照":visibleError).foregroundStyle(.secondary)}
-                if !games.isEmpty {
-                    PlayLogDetailMetrics(values:[
-                        (totals.covered>0 ? "\(totals.unlocked)/\(totals.total)":"—","已获取成就"),
-                        (totals.total>0 ? (Double(totals.unlocked)/Double(totals.total)).formatted(.percent.precision(.fractionLength(1))):"—","已知完成率"),
-                        (totals.covered>0 ? String(totals.perfect):"—","全成就账号版本")
-                    ]).modifier(PlayLogModuleRow())
-                    ForEach(Array(orderedSteamGames.prefix(3))) {game in
-                        if let item=game.recent.sorted(by: { $0.time == $1.time ? $0.id < $1.id : $0.time > $1.time }).first {
-                            NavigationLink {gameDetail(game)} label:{CachedAchievementRow(item:item,subtitle:game.title+" · Steam "+String(game.uid.suffix(6)))}
-                        } else {
-                            NavigationLink {gameDetail(game)} label:{LabeledContent(game.title,value:"\(game.unlocked)/\(game.total)")}
-                        }
-                    }
-                    NavigationLink {steamList()} label:{Label("全部 Steam 成就 · \(games.count) 个版本",systemImage:"trophy")}
-                }
-                if !visibleError.isEmpty && !games.isEmpty {Text(visibleError).font(.caption).foregroundStyle(.secondary)}
-            }
             Section("游戏账号进度") {
-                if cachedAccounts.isEmpty {Text("暂无账号进度").foregroundStyle(.secondary)}
+                if loading {ProgressView()}
+                if cachedAccounts.isEmpty && games.isEmpty && !loading && visibleError.isEmpty {
+                    Text("暂无账号进度").foregroundStyle(.secondary)
+                }
                 ForEach(cachedAccounts) {profile in
                     let overview=AccountLibraryOverview(profile.library)
                     NavigationLink {accountDetail(profile)} label:{
@@ -786,8 +767,18 @@ struct PersonalAchievementCenter: View {
                         }
                     }
                 }
+                if !games.isEmpty {
+                    NavigationLink {steamList()} label:{
+                        LabeledContent {
+                            Text("\(totals.unlocked)/\(totals.total)").font(.caption.monospacedDigit())
+                        } label: {
+                            Label {Text("Steam")} icon:{PlatformMark(site:.steam,size:24)}
+                        }
+                    }
+                }
+                if !visibleError.isEmpty {Text(visibleError).font(.caption).foregroundStyle(.secondary)}
             }
-            Section("个人里程碑 · \(timeline.count)") {
+            Section("个人里程碑") {
                 if timeline.isEmpty {Text("暂无里程碑").foregroundStyle(.secondary)}
                 ForEach(Array(timeline.prefix(3))){milestoneRow($0)}
                 if timeline.count>3 {

@@ -20,6 +20,7 @@ SUITES = {
         "testLibraryToolbarAndReturn",
         "testDayStatisticsAndWishlistHierarchy",
         "testDiscoverHasSeparateSearchAndFilters",
+        "testBoardPlatformVisibilityAndMergedLibrary",
         "testAccountAndWishlistNeverShowRootTabs",
     ),
     "navigation-recording": (

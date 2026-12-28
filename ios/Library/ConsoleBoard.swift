@@ -162,7 +162,7 @@ struct ConsoleBoard: View {
         let games = rows
         ScrollViewReader { reader in
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 7) {
                 Color.clear.frame(height: 1).id("discover.top")
                 if busy && games.isEmpty {
                     ProgressView().frame(maxWidth: .infinity).accessibilityLabel("读取 \(site.rawValue)")

@@ -293,7 +293,9 @@ private struct ShelfFeature:View {
 }
 
 
-struct GameShelf: View {
+struct GameShelf<History: View>: View {
+    @State private var section = "数据"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
     @State private var nextActivity:ContinuousClock.Instant?
     @Environment(\.playlogLayout) private var layout
@@ -305,6 +307,7 @@ struct GameShelf: View {
     let key: String
     let record: (Session) -> Void
     let open: (Session) -> Void
+    let history: () -> History
     @EnvironmentObject private var versionGroups: GameGroupsModel
     @EnvironmentObject private var personal: PlayerJournalModel
     @Environment(\.playlogAccent) private var accent
@@ -508,6 +511,23 @@ struct GameShelf: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            VStack(spacing: 4) {
+                DiscoveryTabs(titles: ["数据", "踪迹"], selection: $section) {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        proxy.scrollTo(section == "数据" ? "library.data.top" : "library.history.top", anchor: .top)
+                    }
+                }.padding(.horizontal, PlayLogUI.pageMargin)
+                if section == "数据" {
+                    dataPage
+                } else {
+                    history()
+                }
+            }
+        }.background(layout.surface(palette)).modifier(PlayLogPageChrome(title:"游戏库",root:true))
+    }
+
+    @ViewBuilder private var dataPage: some View {
         let input=ShelfQuery(entries:entries,groups:versionGroups.snapshot.groups,profiles:personal.profiles,
                              observations:observationScope==scope ? observations : [],platform:platform,
                              account:account,order:order,search:search,progressFilter:progressFilter,
@@ -518,11 +538,11 @@ struct GameShelf: View {
         let games=ready?.games ?? []
         let columns = GameShelfDensity.columns(grid:grid,portrait:layout != .cinema,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
         ScrollView {
-            VStack(spacing:10) {
+            VStack(spacing:6) {
                 ShelfFeature(result:ready,accounts:availableAccounts,platform:$platform,account:$account)
                 platformStrip
                 controls
-            }
+            }.id("library.data.top")
             if observationScope == scope && observationError {
                 Text("平台活动暂时无法刷新，保留最近已读取的数据。")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
@@ -531,7 +551,7 @@ struct GameShelf: View {
                 ProgressView("正在整理游戏库").padding()
             } else if games.isEmpty {
                 if entries.isEmpty {
-                    ContentUnavailableView("游戏库为空",systemImage:"books.vertical",description:Text("在「我的」登录游戏账号，或在「首页」记录一场游戏。"))
+                    ContentUnavailableView("游戏库为空",systemImage:"books.vertical")
                 } else {
                     VStack(spacing:8) {
                         ContentUnavailableView("暂无匹配游戏",systemImage:"magnifyingglass",description:Text("试试切换平台、进度或收藏夹。"))
@@ -553,11 +573,11 @@ struct GameShelf: View {
                     }
                 }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom)
             } else {
-                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:PlayLogUI.tight),count:columns),spacing:grid ? 12:8) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:PlayLogUI.tight),count:columns),spacing:grid ? 9:6) {
                     ForEach(games) {game in gameLink(game)}
                 }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom)
             }
-        }.background(layout.surface(palette)).modifier(PlayLogPageChrome(title:"游戏库",root:true))
+        }
          .environment(\.artworkRetry,retryArt)
          .task(id:input) {
              if !input.search.isEmpty {
