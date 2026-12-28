@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 19 device and iPhone checks (macOS 26)
+name: OneLog 0.4 build 19 device and iPhone checks (GameLog fixes)
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 1d2103ff1bea4a59aee911be52d05d3bbe2f15c1
+          ref: 3d4f2affda43d2050d78b554a6bb4814a778bb9f
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -145,9 +145,9 @@ jobs:
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "53417eda318239adceb4c4c13f3ae59b448c1f0c"
+          test "$(git rev-parse HEAD:ios)" = "84ddd21c2a25e53e6e62fb2522cf96de4bf9c42b"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "1d2103ff1bea4a59aee911be52d05d3bbe2f15c1"
+          test "$(git rev-parse HEAD)" = "3d4f2affda43d2050d78b554a6bb4814a778bb9f"
           xcodegen generate
           xcrun simctl list runtimes
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
@@ -265,7 +265,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 1d2103ff1bea4a59aee911be52d05d3bbe2f15c1
+          ref: 3d4f2affda43d2050d78b554a6bb4814a778bb9f
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -300,7 +300,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "1d2103ff1bea4a59aee911be52d05d3bbe2f15c1"
+          test "$(git rev-parse HEAD)" = "3d4f2affda43d2050d78b554a6bb4814a778bb9f"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -316,10 +316,17 @@ jobs:
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
           test "$expected" = 19
-          test "$(git rev-parse HEAD:ios)" = "53417eda318239adceb4c4c13f3ae59b448c1f0c"
+          test "$(git rev-parse HEAD:ios)" = "84ddd21c2a25e53e6e62fb2522cf96de4bf9c42b"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build19-unsigned.ipa" Payload)
           unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build19-unsigned.ipa"
           (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build19-unsigned.ipa > SHA256SUMS)
+          test ! -f "$app/embedded.mobileprovision"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.4"
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "26.0"
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "OneLog"
+          plutil -extract UIDeviceFamily json -o - "$app/Info.plist"
+          cmp AgentExchangeCore.js "$app/AgentExchangeCore.js"
+          cat "$RUNNER_TEMP/SHA256SUMS"
           printf 'commit=%s\nworkflow=%s\nbuild=%s\nplatform=iphoneos arm64 unsigned\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$expected" > "$RUNNER_TEMP/BUILD_INFO.txt"
       - name: Upload verified review IPA
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
@@ -330,4 +337,11 @@ jobs:
             ${{ runner.temp }}/OneLog-0.4-Build19-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
+          if-no-files-found: error
+      - name: Offer the same device package as a single IPA
+        if: startsWith(github.ref, 'refs/heads/fix/ios-')
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/OneLog-0.4-Build19-unsigned.ipa
+          archive: false
           if-no-files-found: error
