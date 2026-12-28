@@ -548,7 +548,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     if let toolScope {
-                        PlayLogRootLink { TodaySettings(scope: toolScope).id(toolScope) } label: {
+                        PlayLogRootLink { TodaySettings(scope:toolScope,rows:rows).id(toolScope) } label: {
                             Label("首页组件", systemImage: "slider.horizontal.3")
                         }
                         .accessibilityIdentifier("today.edit")
@@ -599,6 +599,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var historyTab: some View {
         PlayLogRootStack { _ in
             let day=DayActivitySnapshot(rows:rows,day:selected)
+            let events=day.timeline(on:selected)
             List {
                 Section {
                     ActivityCalendar(rows:rows,selected:$selected)
@@ -608,22 +609,14 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                         DayCoverSummary(day:day,date:selected)
                     }.accessibilityIdentifier("footprint.day")
                 }
-                if !day.plays.isEmpty {
-                    Section("当天游玩 · \(day.plays.count)") {
-                        DayActivityRows(rows:Array(day.plays.prefix(3)),kind:.play,onDay:selected)
-                        if day.plays.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部游玩")}}
-                    }
-                }
-                if !day.imports.isEmpty {
-                    Section("当天入库 · \(day.imports.count)") {
-                        DayActivityRows(rows:Array(day.imports.prefix(3)),kind:.imported)
-                        if day.imports.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部入库")}}
-                    }
-                }
-                if !day.achievementNotes.isEmpty {
-                    Section("手动记录的成就 · \(day.achievementNotes.count)") {
-                        DayActivityRows(rows:Array(day.achievementNotes.prefix(3)),kind:.note)
-                        if day.achievementNotes.count>3 {PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部成就记录")}}
+                if !events.isEmpty {
+                    Section {
+                        ForEach(Array(events.prefix(6).enumerated()),id:\.element.id) { index,event in
+                            DayTimelineRow(event:event,first:index==0,last:index==min(6,events.count)-1)
+                        }
+                        if events.count>6 || events.contains(where:{$0.count>1}) {
+                            PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部活动")}
+                        }
                     }
                 }
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:NavigationGlyph.library.title,root:true))
@@ -706,8 +699,8 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var profileActions:some View {
         let linked=playerScope==toolScope && toolScope != nil && !playerReadError
         let source=rows.filter{$0.deleted != true}
-        let columns=Array(repeating:GridItem(.flexible(),spacing:12),count:textSize.isAccessibilitySize ? 1:(textSize >= .xxxLarge ? 2:4))
-        return LazyVGrid(columns:columns,spacing:12) {
+        let columns=Array(repeating:GridItem(.flexible(),spacing:3),count:textSize.isAccessibilitySize ? 1:(textSize >= .xxLarge ? 2:4))
+        return LazyVGrid(columns:columns,spacing:3) {
             PlayLogRootLink {
                 PersonalAchievementCenter(rows:source,profiles:linked ? players:[],base:connected ? URL(string:host):nil,key:key)
             } label: {
@@ -729,6 +722,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 PlayerShortcut(title:"小程序已暂停",symbol:"lock.fill",tint:.secondary).disabled(true)
             }
         }.buttonStyle(.plain)
+         .glassEffect(.regular,in:.rect(cornerRadius:PlayLogUI.controlRadius))
     }
 
     private var profileTab: some View {
@@ -742,7 +736,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                       hasPlayers:current && !players.isEmpty && !playerReadError,
                       catalogue:current ? playerCatalogue:CatalogueVersionIndex([]),
                       header:{
-                          VStack(alignment:.leading,spacing:14) {
+                          VStack(alignment:.leading,spacing:8) {
                               playerHeader
                               profileActions
                           }.padding(.horizontal,PlayLogUI.pageMargin)

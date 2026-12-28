@@ -11,6 +11,16 @@ struct PlayBreakdown: Identifiable {
     let value: Int
     var id: String { title }
 
+    static func selectedIndex(_ angle:Int?, in parts:[Self]) -> Int? {
+        guard let angle,angle>=0 else { return nil }
+        var end=0
+        for (index,item) in parts.enumerated() where item.value>0 {
+            end += item.value
+            if angle < end { return index }
+        }
+        return nil
+    }
+
     static func sorted(_ values: [String: Int]) -> [Self] {
         values.map { Self(title: $0.key, value: $0.value) }.sorted {
             $0.value == $1.value ? $0.title < $1.title : $0.value > $1.value
@@ -51,6 +61,12 @@ struct PlayBreakdown: Identifiable {
 struct LibraryPlaytime {
     let seconds, played: Int
     let parts: [PlayBreakdown]
+
+    static func hasPlatformTime(_ rows:[Session]) -> Bool {
+        rows.contains { row in
+            row.kind=="library" && row.deleted != true && row.libraryProductKey != nil && (1...100_000_000).contains(row.minutes ?? 0)
+        }
+    }
 
     init(_ rows: [Session], identity: GameIdentity) {
         var best = [String:Session]()

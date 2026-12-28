@@ -24,6 +24,7 @@ SUITES = {
         "testAccountAndWishlistNeverShowRootTabs",
     ),
     "navigation-recording": (
+        "testGroupedHomeRoutesReturnInOneStep",
         "testTimeEditorIsPresentedSeparately",
         "testTodaySettingsAndRecordingAcrossLaunch",
         "testWeeklyInstallAndPermissionControls",

@@ -187,6 +187,7 @@ struct GameRail: View {
     var large = false
     var poster = false
     var open:(@MainActor (PlayLogRootRoute)->Void)?=nil
+    var picks:[HomeGame]?=nil
     @State private var order = [Int]()
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.playlogLayout) private var layout
@@ -234,9 +235,22 @@ struct GameRail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            let heading = size >= .xxLarge && picks != nil
+                ? AnyLayout(VStackLayout(alignment:.leading,spacing:4))
+                : AnyLayout(HStackLayout(spacing:7))
+            heading {
                 PlayLogSectionHeading(title: title)
-                Spacer()
+                if size < .xxLarge || picks == nil {Spacer(minLength:0)}
+                if let picks,let open {
+                    Button {
+                        open(PlayLogRootRoute {HomeGameList(title:"今天玩什么",games:picks,context:context)})
+                    } label: {
+                        Label("今天玩什么",systemImage:"dice").font(.caption.weight(.semibold))
+                            .padding(.horizontal,10).frame(minHeight:32)
+                            .glassEffect(.regular.interactive(),in:.capsule)
+                            .frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("today.picks")
+                }
                 if random && games.count > 1 {
                     Button { order = games.indices.shuffled() } label: {
                         Label("换一批", systemImage: "shuffle").labelStyle(.iconOnly).frame(width: 44, height: 44)

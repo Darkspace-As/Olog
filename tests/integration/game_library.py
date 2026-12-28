@@ -27,6 +27,11 @@ def main():
         declaration("Journal/PlayerJournal.swift", "struct GameMetadata:"),
         declaration("Journal/Insights.swift", "struct ReportRanking:"),
         declaration("Journal/TodayModules.swift", "enum RecentPlayPreview "),
+        *(declaration("Journal/TodayModules.swift", name) for name in (
+            "enum WidgetGroup:", "enum TodayModule:", "struct TodayLayout:", "struct HomeBlock:",
+        )),
+        declaration("Library/Library.swift", "struct ShelfPositionMemory "),
+        declaration("Library/DetailContent.swift", "enum DetailHighlights "),
         declaration("Journal/TodayModules.swift", "struct DayActivitySnapshot "),
         (ROOT / "PlayDays.swift").read_text(encoding="utf-8"),
         declaration("Journal/Insights.swift","func shortTime("),
@@ -204,6 +209,68 @@ print("PASS: reversible GOG links, grouped exclusions, midnight details and impo
 let combined=DiscoveryFeed.merge([StoreItem(id:2,name:"Item")],with:[sellers[1]],board:"热销")
 precondition(DiscoveryFeed.recommended(["热销":combined],owned:[],genres:[],period:0).isEmpty)
 print("PASS: top sellers, rated fallback, rotation and exclusions")
+
+do {
+    let imported=TodayLayout.home(Data(),dashboard:false,platformTime:true,hasPlays:false)
+    let both=TodayLayout.home(Data(),dashboard:false,platformTime:true,hasPlays:true)
+    precondition(imported.visible.first == .metrics && both.visible.first == .week && both.visible.contains(.metrics))
+    precondition(LibraryPlaytime.hasPlatformTime([steam]) && !LibraryPlaytime.hasPlatformTime([deleted,night]))
+    var custom=both
+    custom.show(.picks,false)
+    custom.show(.statistics,false)
+    custom.order.reverse()
+    let restored=TodayLayout.home(try JSONEncoder().encode(custom),dashboard:true,platformTime:true,hasPlays:false)
+    precondition(restored==custom)
+    for layout in [imported,both,restored] {
+        let blocks=HomeBlock.arrange(layout.visible)
+        precondition(blocks.flatMap(\.members)==layout.visible && Set(blocks.map(\.id)).count==blocks.count)
+        precondition(blocks.filter(\.review).count==1)
+    }
+    precondition(HomeBlock.arrange(both.visible)[1].members==[.recent,.picks])
+    precondition(HomeBlock.arrange([.reports,.week,.memories]).count==3)
+    print("PASS: home defaults, first session, custom order and shortcut visibility")
+}
+do {
+    let parts=[PlayBreakdown(title:"A",value:12),PlayBreakdown(title:"B",value:0),PlayBreakdown(title:"C",value:8)]
+    precondition(PlayBreakdown.selectedIndex(nil,in:parts)==nil)
+    precondition(PlayBreakdown.selectedIndex(0,in:parts)==0 && PlayBreakdown.selectedIndex(11,in:parts)==0)
+    precondition(PlayBreakdown.selectedIndex(12,in:parts)==2 && PlayBreakdown.selectedIndex(20,in:parts)==nil)
+    let batch=(1...602).map { i -> Session in
+        var row=saved[0];row.id="i-"+String(i);row.start=midnight+81;row.end=row.start;return row
+    }
+    var second=batch[0]
+    second.account="B"; second.id="other"
+    let activity=DayActivitySnapshot(rows:batch+[second,night,deleted],day:day,calendar:cal)
+    let events=activity.timeline(on:day,calendar:cal)
+    precondition(events.count==4 && Set(events.map(\.id)).count==4)
+    precondition(events.first?.kind == .note && events.last?.stamp==midnight && events.last?.seconds==1200)
+    precondition(events.filter{$0.kind == .imported}.map(\.count).sorted()==[1,602] && activity.imports.count==603)
+    print("PASS: ring boundaries, 602 imports collapse by account, clipped midnight and chronological notes")
+}
+do {
+    var memory=ShelfPositionMemory()
+    let a=ShelfSelection(platform:"Steam",account:"A"),b=ShelfSelection(platform:"Steam",account:"B")
+    memory.remember("最近活动",for:a);memory.remember(242.5,for:a)
+    precondition(memory.order(for:b)=="总时长" && memory.offset(for:b)==0 && memory.offset(for:a)==242.5)
+    memory.clearOffsets()
+    precondition(memory.offset(for:a)==0 && memory.order(for:a)=="最近活动")
+    memory.remove(a)
+    precondition(memory.order(for:a)=="总时长")
+    precondition(DiscoveryFeed.fitsBanner(width:1200,height:388))
+    precondition(!DiscoveryFeed.fitsBanner(width:184,height:69) && !DiscoveryFeed.fitsBanner(width:600,height:900))
+    let absent=("—","暂缺")
+    let store=DetailHighlights.choose(time:nil,achievement:nil,rating:("93%","好评率"),online:("0","在线"),discount:50)
+    precondition(store.map{$0.0}==["93%","0","−50%"])
+    var sample=Candidate(title:"Sample",appId:"5",cover:"")
+    sample.earned=0;sample.total=8
+    let mine=DetailHighlights.choose(time:("0h","游玩时长"),achievement:DetailHighlights.progress(sample),
+                                       rating:("90%","好评率"),online:("7","在线"),discount:20)
+    precondition(mine.map{$0.0}==["0h","0 / 8","90%"])
+    sample.earned=9
+    precondition(DetailHighlights.progress(sample)==nil)
+    precondition(DetailHighlights.choose(time:absent,achievement:nil,rating:absent,online:absent,discount:nil).isEmpty)
+    print("PASS: profile scroll and order isolation, hero quality limits, personal highlights and real zero")
+}
 """,
     ]
     subprocess.run(["swift", "-"], input="\n".join(parts), text=True,

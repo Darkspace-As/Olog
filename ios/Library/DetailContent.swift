@@ -67,11 +67,24 @@ struct GameArticle:View {
     }
 }
 
+enum DetailHighlights {
+    typealias Metric=(String,String)
+    static func choose(time:Metric?,achievement:Metric?,rating:Metric,online:Metric,discount:Int?) -> [Metric] {
+        let sale:Metric? = discount.flatMap { (1...100).contains($0) ? ("−\($0)%","当前折扣"):nil }
+        let ordered:[Metric?]=[time,achievement,rating,online,sale]
+        return Array(ordered.compactMap{$0}.filter{!$0.0.isEmpty && $0.0 != "—"}.prefix(3))
+    }
+    static func progress(_ game:Candidate?)->Metric? {
+        guard let earned=game?.earned,let total=game?.total,total>0,earned>=0,earned<=total else {return nil}
+        return ("\(earned) / \(total)","成就进度")
+    }
+}
+
 struct DetailMetricGrid:View {
     let values:[(String,String)]
     @Environment(\.dynamicTypeSize) private var size
     var body:some View {
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:size.isAccessibilitySize ? 2:4),spacing:5) {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:size.isAccessibilitySize ? 1:max(1,min(values.count,4))),spacing:5) {
             ForEach(Array(values.enumerated()),id:\.offset) { _, metric in
                 VStack(spacing:4) {
                     Text(metric.0).font(.subheadline.bold().monospacedDigit())

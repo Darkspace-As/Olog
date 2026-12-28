@@ -52,18 +52,24 @@ struct TodayLayout: Codable, Equatable {
     var visible: [TodayModule] { order.filter { !hidden.contains($0) } }
     static let original: Set<TodayModule> = [.week, .resume, .metrics, .tools, .reports, .recent]
     static func key(_ scope: String) -> String { "playlog.today.v1." + scope }
-    static func standard(dashboard: Bool) -> Self {
-        let first: [TodayModule] = [.week, .goal, .resume, .metrics, .today, .heatmap, .statistics, .reports, .picks, .memories, .monthlyReview, .recent, .tools]
+    static func home(_ data:Data,dashboard:Bool,platformTime:Bool,hasPlays:Bool)->Self {
+        read(data,dashboard:dashboard || platformTime,importedOnly:platformTime && !hasPlays)
+    }
+    static func standard(dashboard: Bool, importedOnly: Bool = false) -> Self {
+        let primary: [TodayModule] = importedOnly
+            ? [.metrics, .statistics, .resume, .picks, .week, .recent]
+            : [.week, .statistics, .recent, .picks, .metrics, .resume]
+        let first: [TodayModule] = primary + [.reports, .monthlyReview, .memories, .goal, .today, .heatmap, .tools]
         var value = Self(order: first + TodayModule.allCases.filter { !first.contains($0) },
                          hidden: Set(TodayModule.allCases).subtracting(first))
-        if !dashboard { value.hidden.insert(.metrics) }
+        if !dashboard && !importedOnly { value.hidden.insert(.metrics) }
         return value
     }
-    static func read(_ data: Data, dashboard: Bool) -> Self {
+    static func read(_ data: Data, dashboard: Bool, importedOnly: Bool = false) -> Self {
         guard var saved = try? JSONDecoder().decode(Self.self, from: data),
               saved.order.count == Set(saved.order).count,
               original.isSubset(of: saved.order), saved.hidden.isSubset(of: saved.order),
-              !saved.visible.isEmpty else { return standard(dashboard: dashboard) }
+              !saved.visible.isEmpty else { return standard(dashboard: dashboard, importedOnly: importedOnly) }
         // Migrate the bundled shortcuts once. Never restore a deliberately hidden card.
         if !saved.order.contains(.picks), let i = saved.order.firstIndex(of: .reports) {
             let split: [TodayModule] = [.statistics, .picks, .memories, .monthlyReview]
@@ -81,6 +87,10 @@ struct TodayLayout: Codable, Equatable {
         if enabled { hidden.remove(module) }
         else if visible.count > 1 { hidden.insert(module) }
     }
+}
+
+// SwiftUI supplies the move operation; decoding and grouping stay independent.
+extension TodayLayout {
     mutating func move(_ offsets: IndexSet, to destination: Int, within subset: [TodayModule]) {
         let slots = order.indices.filter { subset.contains(order[$0]) }
         guard slots.map({ order[$0] }) == subset, (0...slots.count).contains(destination),
@@ -92,13 +102,41 @@ struct TodayLayout: Codable, Equatable {
 }
 
 
+/// Combine only adjacent modules. A user move or hide always takes precedence.
+struct HomeBlock: Identifiable, Equatable {
+    let first: TodayModule
+    var members: [TodayModule]
+    var id: TodayModule { first }
+    var review: Bool { Self.recaps.contains(first) }
+    static let recaps: Set<TodayModule> = [.reports, .memories, .monthlyReview]
+    static func arrange(_ modules:[TodayModule]) -> [HomeBlock] {
+        var blocks=[HomeBlock]()
+        for item in modules {
+            if let previous=blocks.last,
+               (previous.review && recaps.contains(item)) ||
+               (item == .picks && [.recent,.resume].contains(previous.first)) ||
+               (item == .statistics && [.week,.metrics].contains(previous.first)) {
+                blocks[blocks.count-1].members.append(item)
+            } else {
+                blocks.append(HomeBlock(first:item,members:[item]))
+            }
+        }
+        return blocks
+    }
+}
+
 struct TodaySettings: View {
     @AppStorage private var saved: Data
     @Environment(\.playlogLayout) private var layout
     @State private var group = WidgetGroup.all
     @State private var onlyEnabled = false
-    init(scope: String) { _saved = AppStorage(wrappedValue: Data(), TodayLayout.key(scope)) }
-    private var config: TodayLayout { TodayLayout.read(saved, dashboard: layout.dashboard) }
+    let platformTime,hasPlays:Bool
+    init(scope:String,rows:[Session]) {
+        platformTime=LibraryPlaytime.hasPlatformTime(rows)
+        hasPlays=rows.contains(where:\.countsAsPlay)
+        _saved = AppStorage(wrappedValue: Data(), TodayLayout.key(scope))
+    }
+    private var config: TodayLayout { TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:platformTime,hasPlays:hasPlays) }
     private func edit(_ change: (inout TodayLayout) -> Void) {
         var value = config
         change(&value)
@@ -166,6 +204,40 @@ enum RecentPlayPreview {
 // becomes a fabricated session. Day boundaries are half-open and calendar-aware.
 struct DayActivitySnapshot {
     let plays, imports, achievementNotes: [Session]
+    struct Event:Identifiable {
+        enum Kind:String {case play,imported,note}
+        let kind:Kind
+        let row:Session
+        let stamp:Int
+        let seconds:Int
+        var count=1
+        var id:String {kind.rawValue+"."+row.id}
+    }
+    private struct ImportKey:Hashable {
+        let stamp:Int
+        let platform:String
+        let alias:String?
+    }
+    /// Imports from one transaction share a timestamp. Collapse the batch on
+    /// the calendar only, leaving the individual products on the full day page.
+    func timeline(on day:Date,calendar:Calendar = .current)->[Event] {
+        let lower=Int(calendar.startOfDay(for:day).timeIntervalSince1970)
+        var events=plays.map { row in
+            Event(kind:.play,row:row,stamp:max(row.start,lower),seconds:Self.seconds(row,on:day,calendar:calendar))
+        }
+        var batches=[ImportKey:Int]()
+        for row in imports {
+            let key=ImportKey(stamp:row.start,platform:row.platform,alias:row.account)
+            if let i=batches[key] {events[i].count+=1}
+            else {
+                batches[key]=events.count
+                events.append(Event(kind:.imported,row:row,stamp:row.start,seconds:0))
+            }
+        }
+        for row in achievementNotes {events.append(Event(kind:.note,row:row,stamp:row.end,seconds:0))}
+        return events.sorted { $0.stamp == $1.stamp ? $0.id < $1.id : $0.stamp > $1.stamp }
+    }
+
     static func seconds(_ row:Session,on day:Date,calendar:Calendar = .current)->Int {
         guard row.countsAsPlay, let interval=calendar.dateInterval(of:.day,for:day) else {return 0}
         return max(0,min(row.end,Int(interval.end.timeIntervalSince1970))-max(row.start,Int(interval.start.timeIntervalSince1970)))
@@ -181,6 +253,64 @@ struct DayActivitySnapshot {
             .sorted{$0.start == $1.start ? $0.id<$1.id : $0.start>$1.start}
         achievementNotes=live.filter{$0.kind != "library" && $0.end>0 && Double($0.end)>=lower && Double($0.end)<upper && !($0.achievement ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
             .sorted{$0.end == $1.end ? $0.id<$1.id : $0.end>$1.end}
+    }
+}
+
+struct DayTimelineRow:View {
+    let event:DayActivitySnapshot.Event
+    let first,last:Bool
+    @Environment(\.playlogAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var type
+    private var title:String {
+        switch event.kind {
+        case .play:return event.row.title
+        case .imported:return event.count==1 ? event.row.title:"入库 \(event.count) 款游戏"
+        case .note:return event.row.achievement ?? event.row.title
+        }
+    }
+    private var symbol:String {
+        switch event.kind {
+        case .play:return "gamecontroller.fill"
+        case .imported:return "tray.and.arrow.down.fill"
+        case .note:return "trophy.fill"
+        }
+    }
+    private var subtitle:String {
+        let row=event.row
+        let name=[row.platform,row.account ?? ""].filter{!$0.isEmpty}.joined(separator:" · ")
+        switch event.kind {
+        case .play:return (row.start < event.stamp ? "跨日续玩 · ":"")+name
+        case .imported:return (event.count==1 ? "入库 · ":"")+name
+        case .note:return "成就记录 · "+row.title
+        }
+    }
+    var body:some View {
+        let clock=Date(timeIntervalSince1970:Double(event.stamp)).formatted(.dateTime.hour(.twoDigits(amPM:.omitted)).minute())
+        HStack(spacing:10) {
+            if !type.isAccessibilitySize {
+                Text(clock).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            ZStack {
+                VStack(spacing:0) {
+                    Rectangle().fill(first ? Color.clear:accent.opacity(0.24))
+                    Rectangle().fill(last ? Color.clear:accent.opacity(0.24))
+                }.frame(width:1.5)
+                Image(systemName:symbol).font(.caption2.bold()).foregroundStyle(accent)
+                    .frame(width:26,height:26).background(accent.opacity(0.09),in:.circle)
+                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:.circle)
+            }.accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:4) {
+                if type.isAccessibilitySize {Text(clock).font(.caption.monospacedDigit())}
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil:2)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                if type.isAccessibilitySize && event.kind == .play {Text(shortTime(event.seconds)).font(.caption.bold())}
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,10)
+            if !type.isAccessibilitySize && event.kind == .play {
+                Text(shortTime(event.seconds)).font(.caption.bold().monospacedDigit()).foregroundStyle(accent)
+            }
+        }.accessibilityElement(children:.combine)
+         .listRowInsets(EdgeInsets(top:0,leading:14,bottom:0,trailing:14))
+         .listRowSeparator(.hidden)
     }
 }
 

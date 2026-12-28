@@ -1,5 +1,9 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-29 · 游戏界面精修
+
+[本轮记录](../product/PLAYLOG-UI-REFINEMENT.md)。用户选择只改源码、做本地检查并同步 Games。未改构建号。既有 Build 16 IPA 不含新界面。下一次获得授权后再运行原生检查。
+
 ## 2026-12-29 · Build 16
 
 用户点名要求 IPA。本轮为游戏模块修复和 OneLog 未签名预览包，不授权合并 main 或发布。见[变更与验证](../product/PLAYLOG-BUILD16.md)。

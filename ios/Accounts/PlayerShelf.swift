@@ -519,7 +519,7 @@ struct PlayerBanner:View {
                 if xbox {stat(points.isEmpty ? "—":points.reduce(0,+).formatted(),"成就点数")}
                 else {stat(stats.earned?.formatted() ?? "—","成就数")}
             }
-        }.padding(.vertical,7)
+        }.padding(.vertical,compact ? 1:7)
     }
     @ViewBuilder private var social:some View {
         if profile.site == .psn {
@@ -575,7 +575,7 @@ struct PlayerBanner:View {
                     if let count=profile.steamCartCount {Label("购物车 "+count.formatted(),systemImage:"cart")}
                 }.font(.caption)
             }
-            if profile.site != .nintendo || profile.playerCard != nil {
+            if !compact && (profile.site != .nintendo || profile.playerCard != nil) {
                 Divider().overlay(.white.opacity(0.12))
                 social
             }
@@ -604,6 +604,7 @@ struct AccountDeck:View {
     let hasPlayers:Bool
     let select:(String)->Void
     let more:()->Void
+    @Environment(\.playlogPalette) private var palette
     @Namespace private var rail
     @Environment(\.accessibilityReduceMotion) private var reduced
     private func item(_ name:String)->some View {
@@ -644,7 +645,7 @@ struct AccountDeck:View {
                 }.accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
             }
         }.buttonStyle(.plain).padding(.horizontal,4).padding(.vertical,2)
-            .background(Color(red:0.065,green:0.10,blue:0.17),in:.rect(cornerRadius:PlayLogUI.controlRadius))
+            .background(palette.hero[0],in:.rect(cornerRadius:PlayLogUI.controlRadius))
     }
 }
 
@@ -824,7 +825,7 @@ struct AccountGameTile:View {
     }
     @ViewBuilder private var bar:some View {
         if let minutes=game.minutes,minutes>=0,maxMinutes>0,minutes<=maxMinutes {
-            ProgressView(value:Double(minutes),total:Double(maxMinutes)).tint(shelfColor(minutes))
+            ProgressView(value:Double(minutes),total:Double(maxMinutes)).tint(accent)
                 .accessibilityLabel("相对本账号最长游戏时长")
         }
     }
@@ -1073,20 +1074,16 @@ enum CoverSuggestion {
 struct PlayerShortcut:View {
     let title,symbol:String
     let tint:Color
-    @Environment(\.playlogLayout) private var layout
-    @Environment(\.isEnabled) private var enabled
+    @Environment(\.dynamicTypeSize) private var size
     var body:some View {
-        VStack(spacing:7) {
-            Image(systemName:symbol).font(.title3.weight(.semibold)).foregroundStyle(tint)
-                .frame(height:25).accessibilityHidden(true)
-            Text(["成就与里程碑":"成就","降价与发行提醒":"提醒","设备与平台统计":"统计"][title] ?? title)
-                .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
-        }
-        .padding(.vertical,10)
-        .frame(minWidth:44,maxWidth:.infinity,minHeight:65)
-        .glassEffect(.regular.tint(tint.opacity(0.08)).interactive(),in:.rect(cornerRadius:PlayLogUI.cardRadius))
-        .contentShape(Rectangle())
-        .accessibilityElement(children:.combine).accessibilityLabel(title)
+        let short=["成就与里程碑":"成就","降价与发行提醒":"提醒","设备与平台统计":"统计"][title] ?? title
+        HStack(spacing:5) {
+            Image(systemName:symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true)
+            Text(size.isAccessibilitySize ? title:short)
+                .font(.footnote.weight(.medium)).lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.8)
+        }.frame(minWidth:44,maxWidth:.infinity,minHeight:44)
+         .contentShape(Rectangle())
+         .accessibilityElement(children:.combine).accessibilityLabel(title)
     }
 }
 

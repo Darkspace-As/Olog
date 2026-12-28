@@ -1,6 +1,12 @@
 import SwiftUI
 
 enum DiscoveryFeed {
+    // Reject tiny capsules and tall posters before scaling into a wide page.
+    static func fitsBanner(width:Int,height:Int)->Bool {
+        guard width>=760,height>=300 else {return false}
+        return (1.45...3.4).contains(Double(width)/Double(height))
+    }
+
     static let sections = ["热销", "特惠", "新品", "即将推出"]
     static let charts = ["销量榜", "最受欢迎榜", "最受期待榜"]
     static let chartBoards = ["销量榜": "热销", "最受欢迎榜": "近期热门", "最受期待榜": "最受期待"]

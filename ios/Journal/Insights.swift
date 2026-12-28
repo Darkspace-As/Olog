@@ -40,6 +40,7 @@ struct ActivityCalendar: View {
     @Environment(\.playlogAccent) private var accent
     let rows: [Session]
     @Binding var selected: Date
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     @State private var showDatePicker = false
     @State private var draftDate = Date.now
 
@@ -58,6 +59,7 @@ struct ActivityCalendar: View {
         let month = ActivityMonth(rows:rows,selected:selected,calendar:cal)
         let currentMonth = cal.isDate(selected,equalTo:today,toGranularity:.month)
         let sum=month.days.reduce(0){$0+$1.seconds}
+        let peak=max(1,month.days.map(\.seconds).max() ?? 0)
         VStack(alignment:.leading,spacing:4) {
             HStack {
                 Button { move(months:-1,calendar:cal,today:today) } label: {
@@ -99,15 +101,21 @@ struct ActivityCalendar: View {
                             Button { selected = day.id } label: {
                                 Text(String(cal.component(.day,from:day.id))).font(.caption.bold())
                                     .frame(maxWidth:.infinity,minHeight:type.isAccessibilitySize ? 44 : 30)
-                                    .background(accent.opacity(day.seconds == 0 ? 0.05 : min(0.55,0.15+Double(day.seconds)/36000)),in:.rect(cornerRadius:8))
+                                    .background(accent.opacity(day.seconds == 0 ? 0.05 : 0.12+0.43*sqrt(Double(day.seconds)/Double(peak))),in:.rect(cornerRadius:8))
                                     .overlay(RoundedRectangle(cornerRadius:8).stroke(cal.isDate(day.id,inSameDayAs:selected) ? accent : .clear,lineWidth:2))
+                                    .overlay(alignment:.top) {
+                                        if differentiate && day.seconds>0 {
+                                            Capsule().fill(accent).frame(width:6+14*CGFloat(day.seconds)/CGFloat(peak),height:2).padding(.top,2)
+                                        }
+                                    }
                                     .overlay(alignment:.bottom) {
                                         if month.events.contains(day.id) {
                                             Circle().fill(accent).frame(width:4,height:4).padding(.bottom,2)
                                         }
                                     }
                             }.buttonStyle(.plain).disabled(day.id > today)
-                                .accessibilityValue(month.events.contains(day.id) ? "有入库或成就记录":"")
+                                .accessibilityAddTraits(cal.isDate(day.id,inSameDayAs:selected) ? .isSelected:[])
+                                .accessibilityValue(shortTime(day.seconds)+(month.events.contains(day.id) ? "，有入库或成就记录":""))
                                 .accessibilityLabel(day.id.formatted(date:.complete,time:.omitted))
                         } else {
                             Color.clear.frame(maxWidth:.infinity,minHeight:type.isAccessibilitySize ? 44 : 30).accessibilityHidden(true)
@@ -576,9 +584,12 @@ struct DayCoverSummary:View {
             VStack(alignment:.leading,spacing:5) {
                 Text(Calendar.current.isDateInToday(date) ? "今天":date.formatted(.dateTime.month().day().weekday()))
                     .font(.caption.weight(.semibold)).foregroundStyle(accent)
-                Text(active ? shortTime(seconds):"当天暂无活动").font(.headline)
+                Text(!active ? "当天暂无活动":(day.plays.isEmpty ? "当天活动":shortTime(seconds))).font(.headline)
                 if active {
-                    Text("\(day.plays.count) 场 · 入库 \(day.imports.count) · 成就记录 \(day.achievementNotes.count)")
+                    let counts=[day.plays.isEmpty ? nil:"\(day.plays.count) 场",
+                                day.imports.isEmpty ? nil:"入库 \(day.imports.count) 款",
+                                day.achievementNotes.isEmpty ? nil:"成就记录 \(day.achievementNotes.count) 条"]
+                    Text(counts.compactMap{$0}.joined(separator:" · "))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
