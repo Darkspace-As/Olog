@@ -1,4 +1,4 @@
-name: PlayLog iPhone simulator review
+name: PlayLog iPhone simulator regression
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -7,12 +7,12 @@ permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 9cab3b20e2990db65f7944639a45de0ea3419216
+          ref: 2eb472a40462ebaf40647455f9e4e4899aaa4577
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -94,13 +94,13 @@ jobs:
                       if item.get('isAssociatedWithFailure') or name.startswith(('board-','direct-','library-','milestones','import-','achievement-','sources-','swipe-','appearance-','V47-','account-','stats-','theme-','footprint-','profile-','settings-','switch-','snapshot-')):
                           shutil.copy2(folder/filename,dest/pathlib.Path(name).name)
           PYEND
-            if ls "$output"/*.png "$output"/*.jpeg 2>/dev/null | grep -q .; then
-              rm -rf "$output/all" "$output/files"
+            if find "$output" -maxdepth 1 -name '*.png' | grep -q .; then
+              rm -rf "$output/all"
             fi
           }
           u=-only-testing:PlayLogUITests/NavigationUITests
           t=-only-testing:PlayLogTests/NavigationTests
-          run library "$t" "$u/testBoardPlatformVisibilityAndMergedLibrary" "$u/testDayStatisticsAndWishlistHierarchy"
+          run library "$t" "-only-testing:PlayLogTests/TodayTests/testPlatformStatisticsUsesRealSessionsAndAccountVersions" "$u/testBoardPlatformVisibilityAndMergedLibrary" "$u/testDayStatisticsAndWishlistHierarchy"
           run profile "$u/testWrittenSwitchAccountSurvivesRestart"
           run settings "$u/testAppearanceThirdLevelAndLibraryFilters" "$u/testWeeklyToolAndSettingsHaveNativeBackPaths" "$u/testLibraryToolbarAndReturn" "$u/testV47VisualRootEvidence"
           exit "$failed"
