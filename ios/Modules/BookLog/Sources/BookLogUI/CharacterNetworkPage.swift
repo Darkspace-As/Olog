@@ -107,8 +107,8 @@ private struct CharacterDiagram: View {
                 }.stroke(Color.secondary.opacity(0.48), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 Text(neighborhood.center.name).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
                     .padding(8).frame(width: 86, height: 70)
-                    .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 18))
-                    .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.accentColor.opacity(0.7)) }
+                    .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.7)) }
                     .position(center)
                 ForEach(Array(nodes.enumerated()), id: \.element.id) { index, node in
                     Button { onFocus(node.id) } label: {
@@ -116,8 +116,8 @@ private struct CharacterDiagram: View {
                             Text(node.person.name).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
                             Text("\(node.edges.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                         }.padding(5).frame(width: 86, height: 62)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-                            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.secondary.opacity(0.25)) }
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.25)) }
                     }.buttonStyle(.plain).position(point(index, in: size))
                 }
             }

@@ -202,7 +202,7 @@ public extension EnvironmentValues {
 private enum Design {
     static var accent:Color {Color.accentColor}
     static let spacing:CGFloat=16
-    static let radius:CGFloat=20
+    static let radius:CGFloat=9
 }
 private struct Surface<Content:View>:View {
     @ViewBuilder let content:Content
@@ -211,13 +211,13 @@ private struct Surface<Content:View>:View {
 private struct GlassAction:ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ViewBuilder func body(content:Content)->some View {
-        if reduceTransparency {content.background(Color(uiColor:.secondarySystemBackground),in:Capsule())}
+        if reduceTransparency {content.background(Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:6))}
         else {
             #if compiler(>=6.2)
-            if #available(iOS 26.0,*) {content.glassEffect(.regular.interactive(),in:Capsule())}
-            else {content.background(.regularMaterial,in:Capsule())}
+            if #available(iOS 26.0,*) {content.glassEffect(.regular.interactive(),in:RoundedRectangle(cornerRadius:6))}
+            else {content.background(.regularMaterial,in:RoundedRectangle(cornerRadius:6))}
             #else
-            content.background(.regularMaterial,in:Capsule())
+            content.background(.regularMaterial,in:RoundedRectangle(cornerRadius:6))
             #endif
         }
     }
