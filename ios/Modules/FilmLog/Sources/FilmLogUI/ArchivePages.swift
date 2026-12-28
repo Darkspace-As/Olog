@@ -37,11 +37,11 @@ import FilmLogCore
                     LabeledContent("已知观看时长", value: stats.observedSeconds.map { "\($0 / 3600) 小时 \(($0 / 60) % 60) 分 \($0 % 60) 秒" } ?? "未知")
                     LabeledContent("期内同片或同集重复记录", value: "\(stats.repeatedTargets) 次")
                     Text("已知时长 \(stats.knownDurationEvents)/\(stats.events.count) 条 · 全档案未知日期 \(stats.undatedEvents) 条").font(.caption).foregroundStyle(.secondary)
-                }.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(.background,in:RoundedRectangle(cornerRadius:22))
+                }.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(.background,in:RoundedRectangle(cornerRadius:10))
                 if period == .month { calendarGrid(stats: stats) }
                 else if !stats.segments.isEmpty { timeline(stats.segments) }
                 else { ContentUnavailableView("暂无有日期的记录", systemImage: "calendar") }
-                NavigationLink { HistoryPage(events:stats.events,entries:model.entries) } label:{ HStack { Label("全部记录",systemImage:"clock"); Spacer(); Image(systemName:"chevron.right").font(.caption) }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:16)) }.buttonStyle(.plain)
+                NavigationLink { HistoryPage(events:stats.events,entries:model.entries) } label:{ HStack { Label("全部记录",systemImage:"clock"); Spacer(); Image(systemName:"chevron.right").font(.caption) }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
             }.padding(18)
         }.background(FilmSurface()).navigationTitle("观影统计").toolbar(.hidden,for:.tabBar)
     }
@@ -64,7 +64,7 @@ import FilmLogCore
                     }.padding(.vertical, 5).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
-        }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
+        }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 10))
     }
     private var isCurrent: Bool { calendar.isDate(anchor,equalTo:Date(),toGranularity:period == .year ? .year : .month) }
     private func shift(_ value: Int) { if let next = calendar.date(byAdding:period == .year ? .year : .month,value:value,to:anchor) { anchor = next } }
@@ -85,7 +85,7 @@ import FilmLogCore
                     else { NavigationLink { HistoryPage(events:records,entries:model.entries) } label:{ dayCell(day,records:records) }.buttonStyle(.plain) }
                 }
             }
-        }.padding(12).background(.background,in:RoundedRectangle(cornerRadius:20))
+        }.padding(12).background(.background,in:RoundedRectangle(cornerRadius:10))
     }
     private func dayCell(_ day: Date,records: [WatchEvent]) -> some View {
         let item = records.first.flatMap { event in model.entries.first { $0.id == event.target.work }?.item }

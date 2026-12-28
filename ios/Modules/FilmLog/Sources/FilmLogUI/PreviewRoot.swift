@@ -65,7 +65,7 @@ public struct FilmLogPreviewRoot: View {
                                     HStack { Text(category.label).font(.title2.bold()); Spacer(); Text("\(entries.filter { $0.kind == category }.count) 部") }
                                     HStack(spacing: 8) { ForEach(Array(entries.filter { $0.kind == category }.prefix(3))) { entry in poster(entry).frame(width: 56) } }
                                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                             }.buttonStyle(.plain)
                         }
                     }.padding(16)
