@@ -8,7 +8,7 @@
 
 [项目首页](../README.md) · [Build 9 安装与校验](releases/ios-build9.md) · [已完成与待验证](DEVELOPMENT_STATUS.md) · [后续计划](ROADMAP.md)
 
-**当前源码**使用 OneLog 名称和[新图标](branding/README.md)，尚无对应 IPA。已提供的三应用整合版仍显示 PlayLog，以 [`10f6d8266d`](https://github.com/Darkspace-As/Olog/commit/10f6d8266dc03a55c851e128ad501b310aff68b2) 为 Build 9 候选基线。Windows Agent 独立维护。下方按使用场景和代码位置组织，旧版验收、交接和研究记录归在页末。
+**OneLog 0.4（11）** 使用[叠光图标](branding/README.md)和 iOS 26 原生玻璃导航。见[构建与验证记录](development/DEVELOPMENT_LOG.md)。历史版本以 [`10f6d8266d`](https://github.com/Darkspace-As/Olog/commit/10f6d8266dc03a55c851e128ad501b310aff68b2) 为 Build 9 候选基线。Windows Agent 独立维护。下方按使用场景和代码位置组织，旧版验收、交接和研究记录归在页末。
 
 ## 使用与排查
 

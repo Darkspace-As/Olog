@@ -36,6 +36,7 @@ SUITES = {
     "navigation-recording": (
         "testTimeEditorIsPresentedSeparately",
         "testTodaySettingsAndRecordingAcrossLaunch",
+        "testHomeShortcutsPopOnce",
         "testWeeklyInstallAndPermissionControls",
         "testWeeklyToolAndSettingsHaveNativeBackPaths",
         "testWrittenSwitchAccountSurvivesRestart",
