@@ -164,10 +164,11 @@ validateWithoutModel()
     let ok=await first.save(draft)
     precondition(ok)
     let item=SmartShelf(name:"Weekend",platform:"Steam",progress:"",collection:"",search:"")
-    let stale=await second.saveShelves([item],revision:0)
-    precondition(!stale && second.profiles==first.profiles)
-    let retry=await second.saveShelves([item],revision:0)
-    precondition(retry)
+    let legacy=PersonalBundle(profiles:first.profiles,shelves:[item])
+    do {try second.applyTransfer(legacy);fatalError("stale legacy transfer accepted")}
+    catch SyncProblem.conflict {}
+    precondition(second.rereadForEditing() && second.profiles==first.profiles)
+    try second.applyTransfer(legacy)
     do {
         try first.applyTransfer(PersonalBundle(profiles:[],shelves:[]))
         fatalError("stale transfer accepted")
@@ -187,35 +188,27 @@ validateWithoutModel()
     first.configure(base,key:"fixture",archive:"fixture",proof:Archive.Proof())
     let remoteKey="playlog.personal.v2."+Archive.scope(base.absoluteString,"fixture")
     let encoder=JSONEncoder()
-    let lists=SmartShelfSnapshot(revision:1,items:[item])
-    let response=try encoder.encode(lists)
     let initial=try encoder.encode([original])
     let changed=try encoder.encode([replaced])
     let profiles="/personal/profiles"
-    let shelves="/personal/shelves"
-    URLSession.shared.replies=[(profiles,200,initial),(shelves,200,response)]
+    URLSession.shared.replies=[(profiles,200,initial)]
     await first.refresh()
-    precondition(first.error.isEmpty && first.profiles==[original] && first.shelves==lists)
+    precondition(first.error.isEmpty && first.profiles==[original] && first.shelves.items.isEmpty)
     let before=defaults.data(forKey:remoteKey)!
-    for (status,body) in [(500,Data()),(200,Data("bad".utf8)),(200,try encoder.encode(SmartShelfSnapshot()))] {
-        URLSession.shared.replies=[(profiles,200,changed),(shelves,status,body)]
+    for (status,body) in [(500,Data()),(200,Data("bad".utf8))] {
+        URLSession.shared.replies=[(profiles,status,body)]
         await first.refresh()
-        precondition(!first.error.isEmpty && first.profiles==[original] && first.shelves==lists)
+        precondition(!first.error.isEmpty && first.profiles==[original] && first.shelves.items.isEmpty)
         precondition(defaults.data(forKey:remoteKey)==before)
     }
-    print("PASS: failed, damaged and rolled-back shelf responses preserve both collections")
-
-    URLSession.shared.replies=[(shelves,200,response)]
-    let falseReceipt=await first.saveShelves([],revision:1)
-    precondition(!falseReceipt && defaults.data(forKey:remoteKey)==before)
-    let next=SmartShelfSnapshot(revision:2,items:[])
-    URLSession.shared.replies=[(shelves,409,try encoder.encode(next))]
-    let conflict=await first.saveShelves([item],revision:1)
-    precondition(!conflict && first.shelves==next && !first.error.isEmpty)
+    URLSession.shared.replies=[(profiles,200,changed)]
+    await first.refresh()
+    precondition(first.error.isEmpty && first.profiles==[replaced] && URLSession.shared.replies.isEmpty)
+    print("PASS: invalid profiles preserve cache, no smart list API calls")
     first.configure(nil,key:"")
     precondition(first.profiles==[replaced] && first.shelves.items==[item])
     precondition(URLSession.shared.replies.isEmpty)
-    print("PASS: mismatched 200, current 409 and local/remote profile separation")
+    print("PASS: legacy backup preservation and local/remote profile separation")
 }
 try await verify()
 """,

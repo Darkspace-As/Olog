@@ -107,7 +107,7 @@ struct PersonalReceipt: Decodable {
         return profilesAdded >= 0 && profilesAdded <= p && profilesRetained == p - profilesAdded &&
                shelvesAdded >= 0 && shelvesAdded <= s && shelvesRetained == s - shelvesAdded
     }
-    var message: String { "新增 \(profilesAdded) 个游戏档案、\(shelvesAdded) 个智能列表，保留已有 \(profilesRetained+shelvesRetained) 项。" }
+    var message: String { "新增 \(profilesAdded) 个游戏档案，保留已有 \(profilesRetained+shelvesRetained) 项。" }
 }
 struct PersonalCache: Codable, Equatable {
     let profiles: [PersonalProfile]
@@ -317,9 +317,7 @@ struct CachedAchievement: Decodable, Identifiable {
             guard generation == token,!Task.isCancelled,(response as? HTTPURLResponse)?.statusCode == 200 else { throw SyncProblem.rejected }
             let profiles=try JSONDecoder().decode([PersonalProfile].self,from:data)
             guard validBundle(PersonalBundle(profiles:profiles,shelves:[])) else {throw SyncProblem.rejected}
-            let (shelfData,shelfResponse)=try await URLSession.shared.data(for:request("personal/shelves"))
-            guard generation==token,!Task.isCancelled,(shelfResponse as? HTTPURLResponse)?.statusCode==200 else {throw SyncProblem.rejected}
-            try persistState(profiles,JSONDecoder().decode(SmartShelfSnapshot.self,from:shelfData))
+            try persistState(profiles,shelves)
             error = ""
         } catch SyncProblem.conflict {
             if generation==token {reportConflict()}
@@ -379,29 +377,6 @@ struct CachedAchievement: Decodable, Identifiable {
             s.platform.count<=120 && s.collection.count<=40 && s.search.count<=120 &&
             (["","收藏"]+PersonalProfile.statuses).contains(s.progress)
         }
-    }
-    func saveShelves(_ items:[SmartShelf],revision:Int) async -> Bool {
-        guard cacheReadable,!busy,revision==shelves.revision,Self.validShelves(items) else {error="列表名称重复、内容过长或档案已更新。";return false}
-        let token=generation;busy=true
-        defer {if generation==token {busy=false}}
-        do {
-            try checkCurrent()
-            var value=SmartShelfSnapshot(revision:revision,items:items)
-            if base != nil {
-                let (data,response)=try await URLSession.shared.data(for:request("personal/shelves",body:try JSONEncoder().encode(value)))
-                guard generation==token,!Task.isCancelled,let status=(response as? HTTPURLResponse)?.statusCode,status==200 || status==409 else {throw SyncProblem.rejected}
-                value=try JSONDecoder().decode(SmartShelfSnapshot.self,from:data)
-                guard value.acknowledges(items,prior:shelves,status:status) else {throw SyncProblem.rejected}
-                try persistState(profiles,value)
-                if status==409 { error="其他设备已修改收藏夹，请重新选择。";return false }
-            } else {
-                guard value.revision<Int.max else {throw SyncProblem.rejected};value.revision += 1;try persistState(profiles,value)
-            }
-            error="";return true
-        } catch SyncProblem.conflict {
-            if generation==token {reportConflict()}
-            return false
-        } catch {if generation==token {self.error="未确认保存，原列表已保留。"};return false}
     }
     func validBundle(_ b:PersonalBundle) -> Bool { Self.validTransferBundle(b) }
 
@@ -959,7 +934,6 @@ struct PersonalBackupView: View {
         Form {
             Section {
                 LabeledContent("个人游戏档案",value:String(model.profiles.count))
-                LabeledContent("智能列表",value:String(model.shelves.items.count))
                 Button {
                     Task {
                         do {
@@ -1000,103 +974,8 @@ struct PersonalBackupView: View {
             }
             Button("取消",role:.cancel) {pending=nil}
         } message: {
-            Text("将新增缺失的 \(pending?.profiles.count ?? 0) 个个人档案和 \(pending?.shelves.count ?? 0) 个智能列表。已有条目和原文件保留。")
+            Text("将新增缺失的 \(pending?.profiles.count ?? 0) 个个人档案。已有条目和原文件保留。")
         }
-    }
-}
-
-private extension SmartShelf {
-    var summary:String {
-        let fields=[platform,progress,collection,search].filter{!$0.isEmpty}
-        return fields.isEmpty ? "全部游戏":fields.joined(separator:" · ")
-    }
-}
-
-struct SmartShelvesView: View {
-    @EnvironmentObject private var model:PlayerJournalModel
-    @Environment(\.dismiss) private var dismiss
-    var current:SmartShelf
-    let apply:(SmartShelf)->Void
-    @State private var name=""
-    @State private var target:SmartShelf?
-    @State private var rename=""
-    @State private var confirmingRename=false
-    @State private var confirmingUpdate=false
-    @State private var confirmingRemoval=false
-    @State private var message=""
-    private func change(_ item:SmartShelf,_ operation:SmartShelfSnapshot.Change) {
-        let snapshot=model.shelves
-        do {
-            let next=try snapshot.changing(item,to:operation)
-            Task {
-                if await model.saveShelves(next,revision:snapshot.revision) {message="已保存"}
-                else {message=model.error}
-            }
-        } catch SyncProblem.conflict {message="列表内容已变化，请核对后重试。"}
-        catch {message="列表名称重复、为空或超过 40 字。"}
-    }
-    private func shelfRow(_ item:SmartShelf) -> some View {
-        Button {apply(item);dismiss()} label:{
-            VStack(alignment:.leading,spacing:5){
-                Text(item.name).font(.headline)
-                Text(item.summary).font(.caption).foregroundStyle(.secondary)
-            }
-        }.swipeActions(allowsFullSwipe:false) {
-            Button("移除",role:.destructive){target=item;confirmingRemoval=true}
-            Button("重命名"){target=item;rename=item.name;confirmingRename=true}.tint(.indigo)
-        }.contextMenu {
-            Button {target=item;rename=item.name;confirmingRename=true} label:{Label("重命名",systemImage:"pencil")}
-            Button {target=item;confirmingUpdate=true} label:{
-                Label("用当前筛选更新",systemImage:"line.3.horizontal.decrease.circle")
-            }
-            Button(role:.destructive){target=item;confirmingRemoval=true} label:{Label("移除",systemImage:"trash")}
-        }
-    }
-
-    private var shelfList: some View {
-        List {
-            Section("智能列表") {
-                LabeledContent("当前筛选",value:current.summary)
-                HStack {
-                    TextField("列表名称",text:$name)
-                    Button("保存当前筛选") {
-                        var item=current
-                        item.id=UUID().uuidString;item.name=name.trimmingCharacters(in:.whitespacesAndNewlines)
-                        let snapshot=model.shelves
-                        Task {
-                            if await model.saveShelves(snapshot.items+[item],revision:snapshot.revision) {name="";message="已保存"}
-                            else {message=model.error}
-                        }
-                    }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || name.count>40 || model.busy)
-                }
-                ForEach(model.shelves.items) { item in
-                    shelfRow(item)
-                }
-                if !message.isEmpty {Text(message).font(.caption).foregroundStyle(.secondary)}
-            }
-            Section("游戏收藏") {
-                ForEach(Set(model.profiles.flatMap(\.collections)).sorted(),id:\.self) {tag in
-                    Button {apply(SmartShelf(name:tag,platform:"",progress:"",collection:tag,search:""));dismiss()} label:{Label(tag,systemImage:"folder")}
-                }
-            }
-        }.navigationTitle("收藏夹").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
-    }
-
-    var body: some View {
-        shelfList
-        .alert("重命名智能列表",isPresented:$confirmingRename,presenting:target) { item in
-            TextField("列表名称",text:$rename)
-            Button("保存"){change(item,.rename(rename))}
-            Button("取消",role:.cancel){}
-        }
-        .alert("用当前筛选更新列表？",isPresented:$confirmingUpdate,presenting:target) { item in
-            Button("更新"){change(item,.replaceFilters(current))}
-            Button("取消",role:.cancel){}
-        } message:{ item in Text("「\(item.name)」将从「\(item.summary)」改为「\(current.summary)」。") }
-        .alert("移除此智能列表？",isPresented:$confirmingRemoval,presenting:target) { item in
-            Button("移除",role:.destructive){change(item,.remove)}
-            Button("取消",role:.cancel){}
-        } message:{ _ in Text("游戏记录、个人收藏及标签不会被删除。")}
     }
 }
 
@@ -1163,7 +1042,7 @@ struct JournalBackupView: View {
                     } catch { message="无法读取本机档案。" }
                 }
                 Button("从文件恢复") { importing=true }
-            } footer: { Text("只新增缺失的记录，不覆盖同 ID 的内容。评分、智能列表等请另做个人档案备份。文件含游玩记录及账号别名，请妥善保管。") }
+            } footer: { Text("只新增缺失的记录，不覆盖同 ID 的内容。评分等请另做个人档案备份。文件含游玩记录及账号别名，请妥善保管。") }
             if !message.isEmpty { Text(message) }
         }.navigationTitle("本机游戏库与场次").toolbar(.hidden,for:.tabBar)
          .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"PlayLog-local") { result in

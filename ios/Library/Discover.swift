@@ -348,10 +348,14 @@ struct Discover: View {
         PlayLogRootStack { _ in
             ScrollViewReader { proxy in
                 VStack(spacing: 5) {
-                    DiscoveryTabs(titles: ["推荐", "榜单"], selection: $category) {
-                        if category == "榜单" { boardTop += 1 }
-                        withAnimation { proxy.scrollTo("discover.top", anchor: .top) }
-                    }.padding(.horizontal, 14)
+                    Picker("发现",selection:$category) {
+                        Text("推荐").tag("推荐")
+                        Text("榜单").tag("榜单")
+                    }.pickerStyle(.segmented).padding(.horizontal,14)
+                    .onChange(of:category) {_,next in
+                        if next=="榜单" {boardTop+=1}
+                        else {proxy.scrollTo("discover.top",anchor:.top)}
+                    }
                     if category == "推荐" {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 13) {
@@ -365,7 +369,7 @@ struct Discover: View {
             }.background(visualStyle.surface(palette)).modifier(PlayLogPageChrome(title:"发现",root:true))
              .toolbar {
                 ToolbarItem(placement:.topBarTrailing) {
-                    PlayLogRootLink {
+                    PlayLogRootLink(coverZoom:true) {
                         StoreSearchScreen(entries:entries,base:base,key:key,region:region)
                     } label: { Label("搜索游戏",systemImage:"magnifyingglass") }.accessibilityIdentifier("discover.search")
                 }
@@ -559,7 +563,7 @@ private struct DetailGallery: View {
                 LazyHStack(spacing: 0) {
                     ForEach(pictures, id: \.self) { address in
                         Button {selected=address;fullScreen=true} label:{
-                            GameCover(title:title,source:address,steam:address == pictures.first ? appID:nil,resolution:.hero)
+                            StoreArt(address:address,ratio:1.86)
                                 .containerRelativeFrame(.horizontal).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel("放大图片")
                             .id(address)
@@ -571,7 +575,7 @@ private struct DetailGallery: View {
              .overlay(alignment: .topTrailing) {
                 if let visible, let i = pictures.firstIndex(of: visible), pictures.count > 1 {
                     Text("\(i + 1) / \(pictures.count)").font(.caption2.bold().monospacedDigit())
-                        .padding(7).foregroundStyle(.white).background(.black.opacity(0.65),in:.capsule).padding(10).allowsHitTesting(false)
+                        .padding(7).foregroundStyle(.primary).background(.thinMaterial,in:.capsule).padding(10).allowsHitTesting(false)
                 }
              }
             if pictures.count > 1 {
@@ -602,11 +606,11 @@ private struct DetailGallery: View {
                             .tag(address).accessibilityLabel(title)
                     }
                 }.tabViewStyle(.page(indexDisplayMode:pictures.count>1 ? .always:.never))
-                 .background(Color.black.ignoresSafeArea())
+                 .background(Color(uiColor:.systemGroupedBackground).ignoresSafeArea())
                  .toolbar {ToolbarItem(placement:.confirmationAction) {
                     Button("完成"){fullScreen=false}
                  }}
-            }.preferredColorScheme(.dark)
+            }
          }
     }
 }
@@ -1621,7 +1625,7 @@ struct StoreSearchScreen:View {
                     .accessibilityLabel("清除搜索").buttonStyle(.plain)
             }
         }.padding(PlayLogUI.small).frame(minHeight:PlayLogUI.touchTarget)
-            .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:PlayLogUI.compactRadius))
+            .glassEffect(.regular.interactive(),in:.capsule)
     }
     private var filterBar:some View {
         ScrollView(.horizontal,showsIndicators:false) {
@@ -1719,7 +1723,9 @@ struct StoreSearchScreen:View {
                 }.padding(PlayLogUI.pageMargin)
             }.scrollDismissesKeyboard(.interactively)
         }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"搜索游戏"))
-         .task(id:criteria){await load()}
+         .task(id:criteria){
+             if loadedCriteria != criteria || !issue.isEmpty {await load()}
+         }
          .onDisappear {ticket=UUID();loading=false}
     }
 }

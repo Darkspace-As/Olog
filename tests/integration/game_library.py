@@ -56,6 +56,7 @@ def main():
         declaration("Library/Library.swift", "struct ShelfPositionMemory "),
         declaration("Library/DetailContent.swift", "enum DetailHighlights "),
         declaration("Journal/TodayModules.swift", "struct DayActivitySnapshot "),
+        declaration("Journal/TodayModules.swift", "struct FootprintDay:"),
         (ROOT / "PlayDays.swift").read_text(encoding="utf-8"),
         declaration("Journal/Insights.swift","func shortTime("),
         declaration("Library/LibraryIndex.swift","struct RecordingChoice:"),
@@ -213,6 +214,10 @@ precondition(snapshot.plays==[night] && snapshot.imports==saved && snapshot.achi
 let previous=DayActivitySnapshot(rows:history,day:day.addingTimeInterval(-86400),calendar:cal)
 precondition(previous.plays==[night] && previous.imports.isEmpty && previous.achievementNotes.isEmpty)
 precondition(daily(history,count:2,ending:day,calendar:cal).map(\.seconds)==[1800,1200])
+let twoDays=FootprintDay.timeline([night],from:day.addingTimeInterval(-86400),through:day,calendar:cal)
+precondition(twoDays.count==2 && twoDays.first?.id==day && twoDays[0].events.last?.seconds==1200 && twoDays[1].events.last?.seconds==1800)
+let oneDay=FootprintDay.timeline([night],from:day,through:day,calendar:cal)
+precondition(oneDay.count==1 && oneDay[0].events.count==2)
 print("PASS: history dates, midnight clipping, saved imports, achievement notes and unknown dates")
 var local=Calendar(identifier:.gregorian)
 local.timeZone=TimeZone(identifier:"America/Los_Angeles")!

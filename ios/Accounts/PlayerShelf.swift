@@ -466,7 +466,7 @@ struct PlayerBanner:View {
     }
     private func stat(_ value:String,_ caption:String)->some View {
         VStack(alignment:.leading,spacing:4){
-            Text(value).gameNumber(value).font(.system(compact ? .title2:.title3,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
+            Text(value).gameNumber(value).font(.system(compact ? .title3:.headline,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(caption).font(.caption2).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -483,7 +483,7 @@ struct PlayerBanner:View {
     }
     private var identity:some View {
         HStack(spacing:9) {
-            AccountBadge(profile:profile,size:compact ? 48:62,preferPlatform:compact)
+            AccountBadge(profile:profile,size:compact ? 38:46,preferPlatform:compact)
             VStack(alignment:.leading,spacing:3) {
                 HStack(spacing:6) {
                     Text(compact ? profile.platformName:profile.bannerTitle).font(.headline).lineLimit(type.isAccessibilitySize ? nil:1)
@@ -523,7 +523,7 @@ struct PlayerBanner:View {
                 if xbox {stat(points.isEmpty ? "—":points.reduce(0,+).formatted(),"成就点数")}
                 else {stat(stats.earned?.formatted() ?? "—","成就数")}
             }
-        }.padding(.vertical,7)
+        }.padding(.vertical,2)
     }
     @ViewBuilder private var social:some View {
         if profile.site == .psn {
@@ -559,7 +559,7 @@ struct PlayerBanner:View {
         }
     }
     private var panel:some View {
-        VStack(alignment:.leading,spacing:7) {
+        VStack(alignment:.leading,spacing:4) {
             identity
             metrics
             if stats.eligibleForPerfect>0 {
@@ -571,7 +571,7 @@ struct PlayerBanner:View {
                         Text("\(stats.perfect) / \(stats.eligibleForPerfect) 款可统计").gameNumber(stats.perfect)
                     }.font(.caption.bold())
                     ProgressView(value:ratio).tint(.mint)
-                }.padding(.bottom,5)
+                }
             }
             if !compact,let owner=profile.externalID {
                 let id=owner.hasPrefix("profiles/") ? String(owner.dropFirst(9)):owner
@@ -591,10 +591,9 @@ struct PlayerBanner:View {
                 }.font(.caption)
             }
             if profile.site != .nintendo || profile.playerCard != nil {
-                Divider().overlay(.white.opacity(0.12))
                 social
             }
-        }.padding(14).foregroundStyle(.white)
+        }.padding(.horizontal,13).padding(.vertical,compact ? 8:10).foregroundStyle(.white)
         .background {
             ZStack {
                 tint
@@ -632,7 +631,7 @@ struct AccountDeck:View {
                 if let site { PlatformMark(site:site,size:22) }
                 else {Text(name.isEmpty ? "其他":name).font(.caption.bold()).lineLimit(1).padding(.horizontal,6)}
             }
-            .frame(minWidth:50,minHeight:46)
+            .frame(minWidth:50,minHeight:44)
             .foregroundStyle(active ? Color.white:Color.white.opacity(0.68))
             .background {
                 if active {
@@ -657,10 +656,10 @@ struct AccountDeck:View {
             if hasPlayers {
                 Button(action:more) {
                     Label("更多",systemImage:"person.2.fill").font(.caption.bold()).foregroundStyle(.white)
-                        .fixedSize().padding(.horizontal,9).frame(minWidth:52,minHeight:46).contentShape(Rectangle())
+                        .fixedSize().padding(.horizontal,9).frame(minWidth:52,minHeight:44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
             }
-        }.buttonStyle(.plain).padding(.horizontal,4).padding(.vertical,4)
+        }.buttonStyle(.plain).padding(.horizontal,4).padding(.vertical,1)
             .background(palette.hero[0])
     }
 }

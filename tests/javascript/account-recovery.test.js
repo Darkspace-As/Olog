@@ -155,6 +155,24 @@ main().catch(error=>{console.error(error);process.exitCode=1})
  console.log('PASS: 197 timed + 405 untimed Steam cards, unrelated art, bounded short read')
 })().catch(e=>{console.error(e);process.exitCode=1})
 
+// A foreground scan may checkpoint a near-complete, stable end of list.
+;(async()=>{
+ const scan=new AsyncFunction('platform','location','fetch','document','globalThis','setTimeout','Date','foregroundSteam',fs.readFileSync('ios/AccountRead.js','utf8'))
+ for(const busy of [false,true]){
+  const scope={}
+  const scroll={clientHeight:400,scrollHeight:400,get scrollTop(){return 0},set scrollTop(value){}}
+  const links=Array.from({length:591},(_,i)=>link(i+1,'Game '+i,'20 min'))
+  const doc={body:{innerText:'所有游戏 (602)'},scrollingElement:scroll,
+   querySelector:q=>q.includes('aria-busy')&&busy?{}:null,querySelectorAll:q=>q==='a[href]'?links:[]}
+  let t=0
+  const rows=JSON.parse(await scan('Steam',steam,assert.fail,doc,scope,(fn,ms)=>{t+=ms;fn()},{now:()=>t},true))
+  assert.equal(rows.length,591)
+  assert.equal(scope.playlogReadState.complete,false)
+  assert.equal(scope.playlogReadState.settledSubset,!busy)
+ }
+ console.log('PASS: interactive partial save requires a stable, non-busy end')
+})().catch(e=>{console.error(e);process.exitCode=1})
+
 // A late gap is more than 8 seconds into the scan. A complete second sweep
 // must still reach it, or positively report a stable, short end of list.
 ;(async()=>{

@@ -465,7 +465,7 @@ struct MobileSyncPanel:View {
             }
             if !notice.isEmpty {Text(notice).font(.footnote)}
         } header:{Text("单次传输")} footer:{
-            Text("包含头像、账号预览、游戏库、场次、个人档案及智能列表。周目和 PC 兼容场次回执使用独立备份；PC 游戏档案、媒体与存档不包含在此文件。JSON 未加密，不传输登录凭据。恢复后需重新登录。")
+            Text("包含头像、账号预览、游戏库、场次及个人档案。周目和 PC 兼容场次回执使用独立备份；PC 游戏档案、媒体与存档不包含在此文件。JSON 未加密，不传输登录凭据。恢复后需重新登录。")
         }
         if !sync.conflicts.isEmpty {
             Section("同步提示记录 · 保留本机内容") {
@@ -938,11 +938,6 @@ private struct GameRelayContents:View {
                             if !value.note.isEmpty {Text(value.note).font(.callout)}
                         }
                     }
-                }
-            }
-            if !changes.personal.shelves.isEmpty {
-                Section("智能列表") {
-                    ForEach(changes.personal.shelves) {item in Text(item.name)}
                 }
             }
         }.privacySensitive().navigationTitle("文件内容").navigationBarTitleDisplayMode(.inline)

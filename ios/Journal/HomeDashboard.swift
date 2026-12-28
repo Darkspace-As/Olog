@@ -25,6 +25,30 @@ struct HomeDashboard: View {
         _annualFilter = AppStorage(wrappedValue: "玩过", "playlog.year.status." + scope)
     }
 
+    @State private var platformRecent=[HomeGame]()
+    private func recent(_ data:HomeSnapshot)->[HomeGame] {
+        data.recent.isEmpty ? platformRecent:data.recent
+    }
+    @MainActor private func loadPlatformRecent(_ target:HomeInput) async {
+        guard scope=="local" else {platformRecent=[];return}
+        let found=await Task.detached(priority:.utility) {
+            let players=(try? AccountLedger(scope:"local").read().accounts) ?? []
+            var recent=[String:[String:Int]]()
+            for player in players {
+                let account=player.site.rawValue+"\u{0}"+player.alias
+                for item in player.library {
+                    guard let minutes=item.fortnight,minutes>0 else {continue}
+                    recent[account,default:[:]][item.appId]=minutes
+                }
+            }
+            return target.rows.compactMap {row -> (Session,Int)? in
+                let account=row.platform+"\u{0}"+(row.account ?? "")
+                guard row.kind=="library",row.deleted != true,let id=row.appId,let value=recent[account]?[id] else {return nil}
+                return (row,value)
+            }.sorted{$0.1>$1.1}.map{HomeGame(row:$0.0,subtitle:"近两周 · "+shortTime($0.1*60))}
+        }.value
+        if !Task.isCancelled {platformRecent=found}
+    }
     private var input: HomeInput {
         HomeInput(rows: context.rows, groups: groups.snapshot.groups, profiles: model.profiles, day: day, calendar: .current)
     }
@@ -35,7 +59,7 @@ struct HomeDashboard: View {
             if let result, source == target {
                 let modules=TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:result.libraryPlaytime != nil,
                                              hasPlays:result.total>0,
-                                             achievements:!saved.isEmpty || TodayLayout.suggestAchievements(scope:scope,rows:target.rows,profiles:target.profiles))
+                                             achievements:!saved.isEmpty || result.libraryPlaytime != nil || TodayLayout.suggestAchievements(scope:scope,rows:target.rows,profiles:target.profiles))
                 ForEach(HomeBlock.arrange(modules.visible)) { group in
                     block(group, result).environment(\.gameWidgetSize,modules.size(group.first))
                 }
@@ -48,6 +72,7 @@ struct HomeDashboard: View {
             guard !Task.isCancelled, target == input else { return }
             source = target
             result = next
+            if next.recent.isEmpty {await loadPlatformRecent(target)}
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in day = Calendar.current.startOfDay(for: .now) }
         .onChange(of: phase) { _, value in if value == .active { day = Calendar.current.startOfDay(for: .now) } }
@@ -64,7 +89,7 @@ struct HomeDashboard: View {
             }.modifier(PlayLogCard(inset:4))
         } else if group.members.contains(.picks) {
             let posters=group.first == .resume
-            GameRail(title:group.first.title,games:posters ? data.library : data.recent,context:context,
+            GameRail(title:group.first.title,games:posters ? data.library : recent(data),context:context,
                      empty:posters ? "游戏库暂无游戏":"暂无游玩记录",poster:posters,open:open,picks:data.waiting)
         } else if group.members.contains(.statistics) {
             let showReport: @MainActor () -> Void = {
@@ -86,7 +111,7 @@ struct HomeDashboard: View {
         case .resume: GameRail(title: module.title, games: data.library, context: context, empty: "游戏库暂无游戏", poster: true,open:open)
         case .tools: ToolShelf(scope: scope, rows: context.rows, home: true)
         case .goal: GoalCard(seconds: data.today.seconds, scope: scope)
-        case .recent: GameRail(title: module.title, games: data.recent, context: context)
+        case .recent: GameRail(title: module.title, games: recent(data), context: context)
         case .today: GameRail(title: module.title, games: data.today.games, context: context)
         case .month: GameRail(title: module.title, games: data.month.games, context: context, large: true)
         case .year: yearRail(data)
@@ -416,6 +441,9 @@ struct AchievementPanel: View {
             Label(year == nil ? "游玩成就" : "年度成就", systemImage: "trophy.fill").font(.headline)
             StatGrid(metrics: [("手记", "\(value.notes.count) 条"), ("完成挑战", "\(value.challenges) 项"),
                                ("已知解锁", scope.base == nil || failed || loaded != scope ? "—" : "\(value.unlocks) 个")])
+            if scope.base==nil {
+                LocalSteamUnlocks(rows:rows,year:year)
+            }
             if year == nil && !value.latest.isEmpty {
                 Text("最近解锁").font(.subheadline.bold())
                 ScrollView(.horizontal,showsIndicators:false) {
@@ -473,7 +501,7 @@ struct AchievementPanel: View {
     }
 }
 
-private struct GenreRadar:View {
+struct GenreRadar:View {
     let values:[PlayBreakdown],ranking:[ReportRanking]
     @EnvironmentObject private var model:PlayerJournalModel
     @Environment(\.playlogAccent) private var accent
@@ -532,5 +560,98 @@ private struct GenreRadar:View {
                 }
             }
         }.gameSelection(selected)
+    }
+}
+
+private struct LocalSteamUnlocks:View {
+    let rows:[Session]
+    let year:Int?
+    private struct Game:Identifiable {
+        let account:BrowserProfile
+        let product:Candidate
+        let number:Int
+        var id:String {account.id.uuidString+":"+product.id}
+    }
+    private struct Badge:Identifiable {
+        let game:Game
+        let row:AchievementItem
+        var id:String {game.id+":"+String(row.id)}
+    }
+    @State private var games=[Game]()
+    @State private var latest=[Badge]()
+    @State private var retrieved:Date?
+    private func target(_ game:Game)->some View {
+        SteamPublicAchievementsPage(appID:game.number,title:game.product.title,account:game.account,
+            duration:game.product.minutes.map{shortTime($0*60)},earned:game.product.earned,total:game.product.total)
+    }
+    var body:some View {
+        if year==nil {
+            VStack(alignment:.leading,spacing:10) {
+                if !latest.isEmpty {
+                    Text("最近成就").font(.subheadline.bold())
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        LazyHStack(spacing:12) {
+                            ForEach(latest) { badge in
+                                PlayLogRootLink {target(badge.game)} label:{
+                                    VStack(spacing:6) {
+                                        AchievementIcon(row:badge.row,appID:badge.game.number,side:58)
+                                        Text(badge.row.name).font(.caption).lineLimit(1)
+                                    }.frame(width:78)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                } else if !games.isEmpty {
+                    Text("Steam 成就进度").font(.subheadline.bold())
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        LazyHStack(spacing:10) {
+                            ForEach(games) {game in
+                                PlayLogRootLink {target(game)} label:{
+                                    VStack(alignment:.leading,spacing:5) {
+                                        GameCover(title:game.product.title,source:game.product.cover,steam:game.number,resolution:.thumbnail)
+                                            .frame(width:120,height:62).clipShape(.rect(cornerRadius:9))
+                                        Label("\(game.product.earned ?? 0) / \(game.product.total ?? 0)",systemImage:"trophy.fill").font(.caption.bold())
+                                    }.accessibilityLabel(game.product.title)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }.task(id:rows){await load()}
+        }
+    }
+    @MainActor private func load() async {
+        guard retrieved.map({Date.now.timeIntervalSince($0)>300}) ?? true else {return}
+        let snapshot=rows
+        let list=await Task.detached(priority:.utility) {
+            let players=(try? AccountLedger(scope:"local").read().accounts) ?? []
+            var result=[Game]()
+            for player in players where player.site == .steam {
+                let ids=Set(snapshot.filter{$0.platform=="Steam" && $0.account==player.alias && $0.deleted != true}.compactMap(\.appId))
+                for item in player.library where ids.contains(item.id) && (item.earned ?? 0)>0 && (item.total ?? 0)>0 {
+                    if let id=Int(item.appId) {result.append(Game(account:player,product:item,number:id))}
+                }
+            }
+            return Array(result.sorted {a,b in
+                let x=a.product.fortnight ?? 0,y=b.product.fortnight ?? 0
+                return x==y ? (a.product.minutes ?? 0)>(b.product.minutes ?? 0):x>y
+            }.prefix(6))
+        }.value
+        guard !Task.isCancelled else {return}
+        games=list;latest=[]
+        var badges=[Badge]()
+        for game in list.prefix(3) {
+            guard !Task.isCancelled else {return}
+            guard let owner=AchievementCatalogue.owner(game.account,appID:game.number),
+                  let progress=try? await StoreSearch.playerAchievements(game.number,owner:owner,earned:game.product.earned,total:game.product.total) else {continue}
+            let unlocked=progress.filter{$0.unlocked==true && $0.chronology>0}
+            guard !unlocked.isEmpty else {continue}
+            let source=unlocked.contains(where:{$0.icon==nil}) ? (try? await StoreSearch.publicAchievements(game.number)):nil
+            guard !Task.isCancelled else {return}
+            let filled=StoreSearch.enriched(unlocked,from:source ?? [])
+            badges.append(contentsOf:filled.filter{$0.icon != nil}.map{Badge(game:game,row:$0)})
+            latest=Array(badges.sorted{$0.row.chronology>$1.row.chronology}.prefix(12))
+        }
+        if !Task.isCancelled {retrieved = .now}
     }
 }

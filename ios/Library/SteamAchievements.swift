@@ -246,7 +246,7 @@ struct SteamAchievements: View {
                                 .background(Color.secondary.opacity(0.12),in:.rect(cornerRadius:8))
                                 .clipShape(.rect(cornerRadius:8)).saturation(row.unlocked ? 1:0).opacity(row.unlocked ? 1:0.5)
                             VStack(alignment:.leading,spacing:4) {
-                                Text(row.name).font(.subheadline.bold())
+                                Text(row.apiOnly ? "成就 \(row.id+1)":row.name).font(.subheadline.bold())
                                 if !row.description.isEmpty { Text(row.description).font(.caption).foregroundStyle(.secondary) }
                                 HStack {
                                     Text(row.unlocked ? "已完成":"未完成")
@@ -371,7 +371,7 @@ enum AchievementCatalogue {
             var result=item
             result.unlocked=entry.unlocked
             result.stamp=entry.stamp
-            result.dateText=entry.dateText
+            result.dateText=entry.dateText;result.sortTime=entry.sortTime
             return result
         }
     }
@@ -386,7 +386,7 @@ enum AchievementCatalogue {
             switch order {
             case .recent:
                 if (a.unlocked==true) != (b.unlocked==true) {return a.unlocked==true}
-                let first=a.stamp ?? 0, second=b.stamp ?? 0
+                let first=a.chronology, second=b.chronology
                 if first != second {return first>second}
                 return a.id<b.id
             case .rare,.common:
@@ -420,14 +420,16 @@ enum AchievementCatalogue {
         try Task.checkCancellation()
         if data.isEmpty || data.contains(where:{$0.icon==nil}) {
             if let publicRows=try? await StoreSearch.publicAchievements(appID) {
-                if data.isEmpty {data=publicRows}
+                if data.isEmpty || (data.allSatisfy({$0.icon==nil}) && publicRows.contains(where:{$0.icon != nil}) && publicRows.count>=data.count) {
+                    data=StoreSearch.enriched(publicRows,from:data)
+                }
                 else {data=StoreSearch.enriched(data,from:publicRows)}
             }
         }
         try Task.checkCancellation()
         guard !data.isEmpty else {throw SteamStore.Failure.invalid}
         let rows=StoreSearch.enriched(data,from:initial)
-        if data.allSatisfy(\.apiOnly),initial.count>=data.count,initial.contains(where:{$0.icon != nil}) {
+        if data.allSatisfy(\.apiOnly),initial.contains(where:{$0.icon != nil}) {
             return StoreSearch.enriched(initial,from:data)
         }
         return rows
@@ -489,11 +491,12 @@ struct AchievementIcon:View {
     var body:some View {
         let source=StoreSearch.achievementIcon(row.icon,appID:appID)
         let mirrors:[URL]=source.flatMap { url -> [URL]? in
-            guard url.path.hasPrefix("/steamcommunity/public/images/apps/") else {return nil}
-            return ["cdn.fastly.steamstatic.com","cdn.akamai.steamstatic.com"].compactMap { host in
-                guard host != url.host else {return nil}
-                return URL(string:"https://"+host+url.path)
-            }
+            guard let suffix=url.path.components(separatedBy:"/apps/").last,
+                  !suffix.isEmpty,!suffix.contains("..") else {return nil}
+            return ["https://shared.fastly.steamstatic.com/community_assets/images/apps/",
+                    "https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/",
+                    "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/"]
+                .compactMap{StoreSearch.achievementIcon($0+suffix,appID:appID)}.filter{$0 != url}
         } ?? []
         PublicArtwork(url:source,alternatives:mirrors,resolution:.thumbnail) {
             Image(systemName:row.unlocked==false ? "lock.fill":"trophy.fill")
@@ -592,6 +595,8 @@ struct SteamPublicAchievementsPage:View {
     var earned:Int?=nil
     var total:Int?=nil
     var personalRows=[AchievementItem]()
+    var startOnWall=false
+    @State private var opened=false
     @State private var catalogue=[AchievementItem]()
     @State private var progress=[AchievementItem]()
     @State private var query=""
@@ -692,7 +697,12 @@ struct SteamPublicAchievementsPage:View {
                 }
                 if let best=complete.filter({$0.percent != nil}).min(by:{($0.percent ?? 101)<($1.percent ?? 101)}),
                    let rate=best.percent {
-                    Text("最稀有 · "+best.name+String(format:"  %.1f%%",rate)).font(.caption.bold()).foregroundStyle(.secondary)
+                    HStack {
+                        Image(systemName:"trophy.fill").foregroundStyle(.orange)
+                        Text("已点亮「"+best.name+"」").lineLimit(2)
+                        Spacer()
+                        Text(String(format:"%.1f%%",rate)).bold()
+                    }.font(.subheadline)
                 }
             } else if let count,number>0 {
                 ProgressView(value:Double(min(number,count)),total:Double(number)).tint(accent)
@@ -726,14 +736,24 @@ struct SteamPublicAchievementsPage:View {
                     ForEach(["全部","已完成","未完成"],id:\.self) {Text($0).tag($0)}
                 }.pickerStyle(.segmented)
             }
-            Toggle("展示隐藏成就",isOn:$showHidden).font(.subheadline)
+            HStack {
+                Button {
+                    showHidden.toggle()
+                } label:{Label("展示隐藏成就",systemImage:showHidden ? "eye":"eye.slash")}
+                Spacer()
+                Menu {
+                    Picker("排序",selection:$order) {
+                        ForEach(SteamAchievementQuery.Order.allCases) { option in Text(option.rawValue).tag(option) }
+                    }
+                } label:{HStack {Text(order == .recent ? "解锁时间":order.rawValue);Image(systemName:"chevron.down")}}
+            }.font(.subheadline).frame(minHeight:40)
         }
     }
     private func tiles(_ rows:[AchievementItem])->some View {
         LazyVStack(spacing:5) {
             ForEach(Array(stride(from:0,to:rows.count,by:48)),id:\.self) { offset in
                 let page=Array(rows.dropFirst(offset).prefix(48))
-                AchievementMosaic(rows:page,columns:type.isAccessibilitySize ? 3:6) { item,side in
+                AchievementMosaic(rows:page,columns:type.isAccessibilitySize ? 3:8) { item,side in
                     NavigationLink {destination(item)} label:{
                         AchievementIcon(row:item,appID:appID,side:side)
                     }.buttonStyle(.plain).accessibilityLabel(item.name)
@@ -807,7 +827,7 @@ struct SteamPublicAchievementsPage:View {
             }.pickerStyle(.segmented).frame(width:164)
         }
         ToolbarItemGroup(placement:.topBarTrailing) {
-            filters
+            if !wall {filters}
             Menu {
                 if items.contains(where:{$0.unlocked==true && ($0.stamp ?? 0)>0}) {
                     Button("解锁时间轴",systemImage:"calendar") {timeline=true}
@@ -833,12 +853,14 @@ struct SteamPublicAchievementsPage:View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:12) {
                 heading(rows)
-                controls(known)
+                if !wall {controls(known)}
                 if loading {ProgressView().frame(maxWidth:.infinity)}
                 if failed {Text("成就资料暂未更新").font(.caption).foregroundStyle(.secondary)}
                 if items.isEmpty && !loading {
                     ContentUnavailableView(rows.isEmpty ? "暂无可读取的成就":"暂无匹配成就",systemImage:"trophy")
-                } else if wall {tiles(items)}
+                } else if wall {
+                    tiles(items).padding(8).background(Color(red:0.07,green:0.14,blue:0.21),in:.rect(cornerRadius:18))
+                }
                 else {
                     ForEach(items) {row in
                         NavigationLink {destination(row)} label:{AchievementLine(row:row,appID:appID)}.buttonStyle(.plain)
@@ -847,6 +869,7 @@ struct SteamPublicAchievementsPage:View {
                 }
             }.padding(PlayLogUI.pageMargin)
         }.modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"游戏成就"))
+         .onAppear {if !opened {opened=true;wall=startOnWall}}
          .toolbar {tools(items,all:rows)}
          .gameSelection(wall).gameSelection(mode)
          .navigationDestination(isPresented:$timeline){unlocks(items).toolbar(.hidden,for:.tabBar)}

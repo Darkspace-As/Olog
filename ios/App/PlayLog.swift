@@ -601,38 +601,19 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
 
     private var historyTab: some View {
         PlayLogRootStack { _ in
-            let day=DayActivitySnapshot(rows:rows,day:selected)
-            let events=day.timeline(on:selected)
-            List {
-                Section {
-                    ActivityCalendar(rows:rows,selected:$selected)
-                }.listSectionSpacing(14)
-                Section {
-                    PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{
-                        DayCoverSummary(day:day,date:selected)
-                    }.accessibilityIdentifier("footprint.day")
-                }
-                if !events.isEmpty {
-                    Section {
-                        ForEach(Array(events.prefix(6).enumerated()),id:\.element.id) { index,event in
-                            DayTimelineRow(event:event,first:index==0,last:index==min(6,events.count)-1)
-                        }
-                        if events.count>6 || events.contains(where:{$0.count>1}) {
-                            PlayLogRootLink {DayActivityPage(snapshot:day,day:selected)} label:{Text("全部活动")}
-                        }
-                    }
-                }
-            }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:NavigationGlyph.library.title,root:true))
+            FootprintDashboard(context:GameContext(rows:rows.filter{$0.deleted != true},
+                base:connected ? URL(string:host):nil,key:key,archive:archiveId),selected:$selected)
+                .modifier(PlayLogPageChrome(title:NavigationGlyph.library.title,root:true))
              .toolbar {
                  ToolbarItem(placement:.topBarLeading) {
                      PlayLogRootLink {
                          CareerTimeline(rows:rows,scope:ActivityScope(base:connected ? URL(string:host):nil,key:key,archive:archiveId))
-                     } label:{Label("生涯时间轴",systemImage:"clock.arrow.circlepath")}
+                     } label:{Label("生涯回顾",systemImage:"chart.line.uptrend.xyaxis")}
                          .accessibilityIdentifier("footprint.career")
                  }
                  ToolbarItem(placement:.topBarTrailing) {
-                     Button {selected=Date.now} label:{Label("回到今天",systemImage:"calendar.badge.clock")}
-                         .disabled(Calendar.current.isDateInToday(selected))
+                     Button {createEntry()} label:{Label("记录游玩",systemImage:"plus")}
+                         .accessibilityIdentifier("footprint.add")
                  }
              }
         }
@@ -734,7 +715,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 PlayerShortcut(title:"小程序已暂停",symbol:"lock.fill",tint:.secondary).disabled(true)
             }
         }.buttonStyle(.plain)
-         .glassEffect(.regular,in:.rect(cornerRadius:PlayLogUI.controlRadius))
+         .background(Color.secondary.opacity(0.095),in:.rect(cornerRadius:PlayLogUI.controlRadius))
     }
 
     private var profileTab: some View {
@@ -910,7 +891,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             Button("合并档案") { Task { await mergeLocalArchive() } }
             Button("暂不合并",role:.cancel) {}
         } message: {
-            Text("将 \(localArchiveCount) 条本机游戏和游玩记录、\(localPersonalCount) 项个人档案与智能列表添加到当前同步档案。服务器已有或已删除的记录不覆盖，本机原件保留。")
+            Text("将 \(localArchiveCount) 条本机游戏和游玩记录、\(localPersonalCount) 项个人档案添加到当前同步档案。服务器已有或已删除的记录不覆盖，本机原件保留。")
         }
         .alert("连接新档案？",isPresented:$showArchiveSwitch) {
             Button("连接新档案") {

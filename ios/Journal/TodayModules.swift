@@ -435,3 +435,39 @@ struct DayActivityPage: View {
         catch {if !Task.isCancelled {failed=true}}
     }
 }
+
+/// Index only dates that contain evidence. Split an overnight play across
+/// local midnights. A dated import contributes an event, never playing time.
+struct FootprintDay:Identifiable {
+    let id:Date
+    let events:[DayActivitySnapshot.Event]
+    let snapshot:DayActivitySnapshot
+    static func timeline(_ rows:[Session],from first:Date,through last:Date,calendar:Calendar)->[Self] {
+        let lower=calendar.startOfDay(for:min(first,last))
+        let upper=calendar.date(byAdding:.day,value:1,to:calendar.startOfDay(for:max(first,last))) ?? lower
+        var buckets=[Date:[Session]]()
+        for row in rows where row.deleted != true {
+            if Task.isCancelled {return []}
+            var dates=Set<Date>()
+            if row.countsAsPlay {
+                var date=max(calendar.startOfDay(for:row.date),lower)
+                while date<upper && date.timeIntervalSince1970<Double(row.end) {
+                    dates.insert(date)
+                    guard let next=calendar.date(byAdding:.day,value:1,to:date),next>date else {break}
+                    date=next
+                }
+            }
+            if row.end>0 && ((row.kind=="library" && row.start==row.end) ||
+                             (row.kind != "library" && !(row.achievement ?? "").isEmpty)) {
+                let day=calendar.startOfDay(for:Date(timeIntervalSince1970:Double(row.end)))
+                if day>=lower && day<upper {dates.insert(day)}
+            }
+            for date in dates {buckets[date,default:[]].append(row)}
+        }
+        return buckets.keys.sorted(by:>).compactMap { day in
+            let snapshot=DayActivitySnapshot(rows:buckets[day] ?? [],day:day,calendar:calendar)
+            let events=snapshot.timeline(on:day,calendar:calendar)
+            return events.isEmpty ? nil:Self(id:day,events:events,snapshot:snapshot)
+        }
+    }
+}

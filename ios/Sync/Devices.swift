@@ -298,13 +298,6 @@ private struct GameAssetView:View {
         let rows:[Session],links:[GameGroup],profiles:[PersonalProfile],catalogue:CatalogueVersionIndex
         let purchases:GamePurchases?
     }
-    private func shelf(_ title:String,_ icon:String,_ games:[HomeGame],unit:String="款")->some View {
-        NavigationLink {
-            HomeGameList(title:title,games:games,context:context)
-        } label:{
-            LabeledContent {Text("\(games.count) "+unit).monospacedDigit()} label:{Label(title,systemImage:icon)}
-        }.disabled(games.isEmpty)
-    }
     private func overview(_ stats:GameAssets)->some View {
         VStack(alignment:.leading,spacing:14) {
             StatGrid(metrics:[("游戏",String(stats.games)),("入库版本",String(stats.copies.count)),("已玩",String(stats.played.count))])
@@ -359,15 +352,6 @@ private struct GameAssetView:View {
         List {
             if let result {
                 Section {overview(result)}
-                Section("智能收藏夹") {
-                    shelf("已游玩","play.circle",result.played)
-                    shelf("零时长待玩","tray",result.waiting)
-                    shelf("浅尝不足一小时","clock",result.shortPlays)
-                    shelf("进行中","flag",result.unfinished)
-                    shelf("我的收藏","heart",result.favorites)
-                    shelf("同款多版本","square.stack",result.duplicates,unit:"份")
-                    shelf("时长或进度待核实","questionmark.circle",result.unknown)
-                }
                 Section {expense(result)} header:{Text("消费分析")} footer:{Text("实付金额仅保存在本机，不计入账号估值。")}
             } else {ProgressView()}
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"游戏资产"))
