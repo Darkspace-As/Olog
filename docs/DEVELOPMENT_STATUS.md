@@ -1,5 +1,7 @@
 # 开发状态与成果记录
 
+> **2026-12-28 · OneLog 0.4（11）**　整合版使用 iOS 26 SDK，首页回顾入口独立，主机商品在应用内打开。[本轮改动与验证](development/DEVELOPMENT_LOG.md) · [真机验收项](development/TASK_BOARD.md)
+
 > **2026-12-28 · OneLog 0.4（10）**　用户已授权本次 iPhone 预览构建。已调整游戏库、账号、足迹与图片匹配，进度见[交接说明](development/AI_HANDOFF.md)。构建与真实账号验收单独记录。
 
 > **2026-12-28 · 游戏详情**　已调整游戏与统计分区、价格、评测和成就读取。参见[详情交接](development/AI_HANDOFF.md)。未执行 iOS 构建、签名或发行。

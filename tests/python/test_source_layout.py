@@ -15,7 +15,11 @@ class SourceLayoutTests(unittest.TestCase):
         self.assertEqual(sorted(listed),actual)
         self.assertIn('{path: AccountRead.js, buildPhase: resources}',sources)
         self.assertTrue((ROOT/'ios/AccountRead.js').is_file())
-        self.assertIn('deploymentTarget: "17.0"',project)
+        self.assertEqual(project.count('deploymentTarget: "26.0"'), 3)
+        appearance = (ROOT / "ios/Design/Appearance.swift").read_text()
+        self.assertIn(".tabBarMinimizeBehavior(", appearance)
+        self.assertIn(".glassEffect(", appearance)
+        self.assertNotIn(".toolbarBackground(.visible", appearance)
         self.assertIn('MARKETING_VERSION: "0.4"',project)
         self.assertIn('PRODUCT_BUNDLE_IDENTIFIER: app.darkspace.playlog',project)
 
@@ -53,7 +57,10 @@ class SourceLayoutTests(unittest.TestCase):
         home = shell.split("struct OneLogHome:", 1)[1].split("struct AppManagement:", 1)[0]
         self.assertIn(".popover(isPresented:", popup)
         self.assertIn(".presentationCompactAdaptation(.popover)", popup)
-        self.assertIn(".ultraThinMaterial", popup)
+        self.assertNotIn(".presentationBackground", popup)
+        self.assertNotIn("UIDesignRequiresCompatibility", (ROOT / "ios/AppShell/Info.plist").read_text())
+        self.assertIn(".tabBarMinimizeBehavior(", (ROOT / "ios/Modules/BookLog/Sources/BookLogUI/BookLogRoot.swift").read_text())
+        self.assertIn(".tabBarMinimizeBehavior(", (ROOT / "ios/Modules/FilmLog/Sources/FilmLogUI/LibraryRoot.swift").read_text())
         self.assertIn("preferences.visibleModules", popup)
         self.assertIn("preferences.visibleModules", home)
         for key in ("shell.manage", "shell.backup", "shell.cloud", "shell.checks"):

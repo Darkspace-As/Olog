@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  iPhone &amp; iPad　·　iOS 17+　·　SwiftUI　·　本地优先
+  iPhone &amp; iPad　·　iOS 26+　·　SwiftUI　·　本地优先
 </p>
 
 <p align="center">
@@ -75,11 +75,11 @@ Steam 上的 120 小时是累计时长。今晚新记的 45 分钟单独出现�
 
 ## 安装与版本
 
-**当前源码已使用 OneLog 名称和「叠光」图标。** 现有的三应用测试包仍显示 PlayLog 和旧图标，尚无包含新图标的 IPA。
+**OneLog 使用「叠光」图标。** 自 Build 11 起，整合包最低要求 iOS 26。下表中的测试包需自行签名，历史版本沿用原系统要求。
 
 | 版本 | 包含内容 | 入口 |
 | --- | --- | --- |
-| OneLog · 当前源码 | 游戏、阅读、影视 | [默认分支](https://github.com/Darkspace-As/Olog/tree/main) · [图标画廊](docs/branding/README.md) |
+| OneLog · 当前源码 | 游戏、阅读、影视 | [整合分支](https://github.com/Darkspace-As/Olog/tree/integration/multi-app) · [图标画廊](docs/branding/README.md) |
 | 0.4 · Build 9 | 三应用测试版，需自行签名 | [未签名 IPA](https://github.com/Darkspace-As/Olog/actions/runs/51807586036/artifacts/17874215454) · [校验与安装](docs/releases/ios-build9.md) |
 | Build 7 | 早期游戏版 | [历史预发行版](https://github.com/Darkspace-As/Olog/releases/tag/v0.4.0-rc.2) |
 
@@ -113,7 +113,7 @@ OneLog 使用 Swift 和 SwiftUI 开发，在 iOS 26 上使用系统 Liquid Glass
 <details>
 <summary>在 Mac 上打开 iOS 工程</summary>
 
-准备 Xcode、XcodeGen 和 iPhone 模拟器。[Build 9](docs/releases/ios-build9.md) 使用 Xcode 26.3、XcodeGen 2.46.0 和 iOS 26 系列模拟器。以下命令打开当前源码。
+当前源码从 Build 11 起要求 Xcode 26 和 iOS 26 SDK。使用 XcodeGen 生成工程，并选择 iOS 26 或更高版本的 iPhone 模拟器。[Build 9](docs/releases/ios-build9.md) 使用 Xcode 26.3、XcodeGen 2.46.0 和 iOS 26 系列模拟器。以下命令打开当前源码。
 
 ~~~bash
 git clone https://github.com/Darkspace-As/Olog.git
