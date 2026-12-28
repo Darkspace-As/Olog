@@ -173,6 +173,7 @@ struct SeriesProgress: Identifiable {
 
 struct HomeSnapshot {
     let today, week, month, year: HomePeriod
+    let priorWeekSeconds:Int
     let lifetimeHours:[PlayBreakdown]
     let libraryPlaytime:LibraryPlaytime?
     let days: [PlayDay]
@@ -213,6 +214,10 @@ struct HomeSnapshot {
         let count = max(91, (cal.dateComponents([.day], from: first, to: day).day ?? 0) + 1)
         let history = daily(plays, count: count, ending: day, calendar: cal)
         days = Array(history.suffix(91))
+        let weekStart=cal.dateInterval(of:.weekOfYear,for:day)?.start ?? day
+        let a=cal.date(byAdding:.day,value:-7,to:weekStart) ?? weekStart
+        let b=cal.date(byAdding:.day,value:-7,to:end) ?? end
+        priorWeekSeconds=history.suffix(14).filter{$0.id>=a && $0.id<b}.reduce(0){$0+$1.seconds}
         monthActive = history.suffix(cal.component(.day, from: day)).filter { $0.seconds > 0 }.count
         var run = 0, high = 0
         for d in history {

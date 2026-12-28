@@ -49,6 +49,16 @@ enum TodayModule: String, CaseIterable, Identifiable, Codable {
 struct TodayLayout: Codable, Equatable {
     var order = TodayModule.allCases
     var hidden = Set<TodayModule>()
+    var sizes: [String:String]?
+    static let dimensions = ["紧凑","标准","大号"]
+    func size(_ item:TodayModule)->String {
+        guard let name=sizes?[item.rawValue],Self.dimensions.contains(name) else {return "标准"}
+        return name
+    }
+    mutating func resize(_ item:TodayModule,_ name:String) {
+        if sizes == nil {sizes=[:]}
+        sizes?[item.rawValue]=name
+    }
     var visible: [TodayModule] { order.filter { !hidden.contains($0) } }
     static let original: Set<TodayModule> = [.week, .resume, .metrics, .tools, .reports, .recent]
     static func key(_ scope: String) -> String { "playlog.today.v1." + scope }
@@ -59,7 +69,7 @@ struct TodayLayout: Codable, Equatable {
         let primary: [TodayModule] = importedOnly
             ? [.metrics, .statistics, .resume, .picks, .week, .recent]
             : [.week, .statistics, .recent, .picks, .metrics, .resume]
-        let first: [TodayModule] = primary + [.reports, .monthlyReview, .memories, .goal, .today, .heatmap, .tools]
+        let first: [TodayModule] = primary + [.achievements, .reports, .monthlyReview, .memories, .goal, .today, .heatmap, .tools]
         var value = Self(order: first + TodayModule.allCases.filter { !first.contains($0) },
                          hidden: Set(TodayModule.allCases).subtracting(first))
         if !dashboard && !importedOnly { value.hidden.insert(.metrics) }
@@ -125,6 +135,14 @@ struct HomeBlock: Identifiable, Equatable {
     }
 }
 
+private struct WidgetDimension: EnvironmentKey { static let defaultValue="标准" }
+extension EnvironmentValues {
+    var gameWidgetSize:String {
+        get {self[WidgetDimension.self]}
+        set {self[WidgetDimension.self]=newValue}
+    }
+}
+
 struct TodaySettings: View {
     @AppStorage private var saved: Data
     @Environment(\.playlogLayout) private var layout
@@ -168,11 +186,21 @@ struct TodaySettings: View {
             List {
                 Section {
                     ForEach(items) { module in
+                        HStack {
+                            if [.recent,.resume,.today,.month,.week,.random,.close,.dormant,.timeline,.achievements].contains(module) {
+                                Menu {
+                                    Picker("组件大小",selection:Binding(get:{value.size(module)},set:{ name in edit{$0.resize(module,name)} })) {
+                                        ForEach(TodayLayout.dimensions,id:\.self) {Text($0).tag($0)}
+                                    }
+                                } label:{Text(value.size(module)).font(.caption.bold()).frame(minHeight:44)}
+                                    .buttonStyle(.borderless).accessibilityLabel(module.title+"大小").accessibilityValue(value.size(module))
+                            }
                         Toggle(isOn: Binding(get: { !value.hidden.contains(module) },
                                              set: { on in edit { $0.show(module, on) } })) {
                             Label(module.title, systemImage: module.icon)
                         }.disabled(value.visible == [module])
                             .accessibilityIdentifier("today." + module.rawValue)
+                        }
                     }.onMove { offsets, to in edit { $0.move(offsets, to: to, within: items) } }
                     if items.isEmpty { Text("此分类没有已开启的组件").foregroundStyle(.secondary) }
                 } header: { Text("已开启 \(value.visible.count) 项") }

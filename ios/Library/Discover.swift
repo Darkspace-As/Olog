@@ -112,7 +112,9 @@ struct Discover: View {
     private var visibleGroups: [String:[StoreItem]] { resultsScope == requestKey ? groups : [:] }
     @State private var featuredID:Int?
     private var picks: [StoreItem] {
-        let genres = journal.catalogueGenres.values.flatMap { $0 } + journal.metadata.values.flatMap(\.genres)
+        let preferred=journal.profiles.filter{$0.favorite || ($0.rating ?? 0)>=8 || $0.status=="在玩"}
+        let favorites=preferred.flatMap {journal.metadata[$0.identity]?.genres ?? journal.catalogueGenres[$0.identity] ?? []}
+        let genres = favorites.isEmpty ? journal.catalogueGenres.values.flatMap { $0 } + journal.metadata.values.flatMap(\.genres) : favorites
         let period = DiscoveryPreferences.period(date, weekly: weekly)
         return DiscoveryFeed.recommended(visibleGroups, owned: owned.union(matchesForScope.keys), genres: Set(genres), period: period)
     }
@@ -157,7 +159,8 @@ struct Discover: View {
             if banner {
                 DiscoverBanner(item: item).aspectRatio(textSize.isAccessibilitySize ? 1.2:1.85, contentMode: .fit)
             } else {
-                DiscoverTile(item: item, row: row, isOwned: owned.contains(item.id), chart: chart)
+                DiscoverTile(item: item, row: row, isOwned: owned.contains(item.id), chart: chart,
+                             otherStore:matchesForScope[item.id]?.first(where:{$0.platform != "Steam"})?.platform)
             }
         }.buttonStyle(.plain)
     }
@@ -248,7 +251,7 @@ struct Discover: View {
     @ViewBuilder private var recommendations: some View {
         let choices = picks
         let banners = Array(choices.prefix(6))
-        if !banners.isEmpty {
+        if let active=banners.first(where:{$0.id==featuredID}) ?? banners.first {
             VStack(spacing: 5) {
                 HStack(spacing:9) {
                     PlayLogSectionHeading(title:"为你推荐")
@@ -277,7 +280,7 @@ struct Discover: View {
                  .onChange(of:banners.map(\.id)) {_,ids in
                      if let featuredID,!ids.contains(featuredID) {self.featuredID=ids.first}
                  }
-            }
+            }.artworkWash(Array(GameImages.sources(active.header,steam:active.id,shape:.hero).prefix(1)))
         }
         shortcuts
         if stale && !visibleGroups.isEmpty {

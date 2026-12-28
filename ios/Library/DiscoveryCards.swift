@@ -59,18 +59,24 @@ struct DiscoverTile: View {
     let row: Bool
     let isOwned: Bool
     var chart = false
+    var otherStore:String?=nil
     var body: some View {
         let horizontal = row && !type.isAccessibilitySize
         let layout = horizontal ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
         layout {
             GameCover(title: item.name, source: item.header, steam: item.id, resolution: horizontal ? .thumbnail : .display)
-                .aspectRatio(2, contentMode: .fit)
+                .aspectRatio(1.85, contentMode: .fit)
                 .frame(width: horizontal ? (width == .regular ? 170 : 128) : nil)
                 .modifier(StoreCoverMarks(site:.steam,discount:nil))
                 .overlay(alignment:.topTrailing) {
                     if !row,let remaining=item.remaining {StoreBadge(text:remaining).padding(5)}
                 }
-            VStack(alignment: .leading, spacing: 3) {
+                .clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+            VStack(alignment: .leading, spacing: 4) {
+                if !isOwned,let otherStore {
+                    Label(otherStore+" 已拥有",systemImage:"checkmark.circle.fill")
+                        .font(.caption2.bold()).foregroundStyle(Color.accentColor)
+                }
                 HStack(spacing: 4) {
                     Text(item.name).font(row ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).lineLimit(1)
                     if isOwned { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).font(.caption2).accessibilityLabel("已入库") }

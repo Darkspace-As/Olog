@@ -105,11 +105,15 @@ enum DiscoveryFeed {
         let unscored = ranked.filter { $0.searchPositivePercent == nil }
         let pool = strong.isEmpty ? other : strong
         let width = min(6, pool.count)
-        let head = pool.prefix(width).sorted {
-            !genres.isDisjoint(with: $0.genres + $0.searchTags) && genres.isDisjoint(with: $1.genres + $1.searchTags)
+        let head = pool.prefix(width)
+        func rotate(_ values:[StoreItem])->[StoreItem] {
+            guard !values.isEmpty else {return []}
+            let start=max(0,period) % values.count
+            return Array(values.dropFirst(start))+Array(values.prefix(start))
         }
-        let start = width == 0 ? 0 : period % width
-        var result = Array(head.dropFirst(start)) + Array(head.prefix(start))
+        let relevant=head.filter{!genres.isDisjoint(with:$0.genres + $0.searchTags)}
+        let rest=head.filter{genres.isDisjoint(with:$0.genres + $0.searchTags)}
+        var result=rotate(relevant)+rotate(rest)
         result.append(contentsOf: pool.dropFirst(width))
         if !strong.isEmpty { result.append(contentsOf: other) }
         if result.count < 6 {

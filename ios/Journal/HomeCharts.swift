@@ -195,19 +195,24 @@ struct HomeHero: View {
         return parts
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.gameWidgetSize) private var density
+    @State private var selection:String?
     private var bright: Color { layout.neutralHero ? accent : .mint }
     private var vertical: some View {
         let bars = buckets
         let peak = CGFloat(max(1, bars.map(\.value).max() ?? 0))
         return HStack(alignment: .bottom, spacing: 10) {
             ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
+                Button {selection=selection==bar.title ? nil:bar.title} label:{
                 VStack(spacing: 5) {
                     Text(bar.value>0 ? (bar.value<60 ? "<1分":"\(bar.value / 60)分"):"")
                         .font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.62)
                     RoundedRectangle(cornerRadius:2).fill((bar.value == 0 ? layout.heroInk.opacity(0.22) : bright).gradient)
-                        .frame(maxWidth:28).frame(height: 3 + 55 * CGFloat(bar.value) / peak)
+                        .frame(maxWidth:28).frame(height: 3 + CGFloat(density=="大号" ? 94:(density=="紧凑" ? 36:55)) * CGFloat(bar.value) / peak)
                     Text(bar.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
-                }.accessibilityElement(children: .ignore).accessibilityLabel(bar.title + "，" + shortTime(bar.value))
+                }.frame(maxWidth:.infinity,minHeight:44,alignment:.bottom).contentShape(Rectangle())
+                }.buttonStyle(.plain).opacity(selection==nil || selection==bar.title ? 1:0.55)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(bar.title + "，" + shortTime(bar.value))
             }
         }
     }
@@ -226,7 +231,7 @@ struct HomeHero: View {
             }
             HStack(alignment:.bottom,spacing:10) {
                 VStack(alignment:.leading,spacing:4) {
-                    Text(shortTime(period.seconds)).contentTransition(.numericText())
+                    Text(shortTime(period.seconds)).gameNumber(period.seconds)
                         .font(.system(.largeTitle,design:.rounded,weight:.bold))
                         .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
                     Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场"+(message.isEmpty ? "":"  ·  "+message))
@@ -241,8 +246,17 @@ struct HomeHero: View {
                     }
                 }.accessibilityHidden(true)
             }
+            if weekly && (data.priorWeekSeconds>0 || data.week.seconds>0) {
+                let delta=data.week.seconds-data.priorWeekSeconds
+                let comparison=delta==0 ? "持平":(delta>0 ? "多 ":"少 ")+shortTime(abs(delta))
+                Text("比上周同期"+comparison).font(.subheadline.weight(.medium))
+            }
             switch mode {
-            case .vertical: vertical
+            case .vertical:
+                vertical
+                if let bar=buckets.first(where:{$0.title==selection}) {
+                    Text(bar.title+"  ·  "+shortTime(bar.value)).font(.caption.bold())
+                }
             case .horizontal: PlayBars(values: buckets).tint(bright)
             case .pie, .ring: PlayWheel(parts:portions,ring:mode == .ring)
             case .number: EmptyView()
@@ -255,7 +269,7 @@ struct HomeHero: View {
                     Text(shortTime(leader.seconds)).monospacedDigit()
                 }.font(.caption.bold())
             }
-            if data.played>0 {
+            if data.played>0 && density != "紧凑" {
                 Divider().overlay(layout.heroSecondary.opacity(0.34))
                 HStack(spacing:6) {
                     Label("\(data.monthActive) 天活跃",systemImage:"calendar")
@@ -274,6 +288,8 @@ struct HomeHero: View {
                     .clipShape(.rect(cornerRadius:6))
             }
         }.modifier(PlayLogCard(hero: true))
+        .gameSelection(selection).gameSelection(weekly)
+        .onChange(of:weekly){_,_ in selection=nil}
         .animation(reduceMotion ? nil:.snappy,value:weekly)
         .animation(reduceMotion ? nil:.snappy,value:mode)
     }

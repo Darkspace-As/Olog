@@ -192,6 +192,9 @@ struct GameRail: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.playlogLayout) private var layout
 
+    @Environment(\.gameWidgetSize) private var density
+    @State private var current:String?
+    @State private var pickIndex=0
     private var preview: [HomeGame] {
         if random { return order.prefix(8).compactMap { games.indices.contains($0) ? games[$0] : nil } }
         return Array(games.prefix(8))
@@ -209,7 +212,7 @@ struct GameRail: View {
                         .clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                     Text(game.row.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(game.row.platform).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }.frame(width: size.isAccessibilitySize ? 156 : 106)
+                }.frame(width: size.isAccessibilitySize ? 156 : (density=="大号" ? 136:(density=="紧凑" ? 86:106)))
                  .contentShape(Rectangle())
                  .accessibilityElement(children: .combine)
             }.buttonStyle(.plain).accessibilityIdentifier("home.library."+game.row.id)
@@ -224,7 +227,7 @@ struct GameRail: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(LinearGradient(colors: [.clear, .black.opacity(0.89)], startPoint: .top, endPoint: .bottom))
                 }.clipShape(.rect(cornerRadius: layout.radius))
-                .frame(width: size.isAccessibilitySize ? 304 : (large ? 278 : 222))
+                .frame(width: size.isAccessibilitySize ? 304 : (density=="紧凑" ? 175:(large || density=="大号" ? 278 : 222)))
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(game.row.title + "，" + game.subtitle)
@@ -232,6 +235,50 @@ struct GameRail: View {
         }
     }
 
+    private func hero(_ games:[HomeGame])->some View {
+        let active=games.first{$0.id==current} ?? games.first
+        let urls=active.map { game in
+            GameImages.sources(game.row.cover ?? "",steam:game.row.platform=="Steam" ? Int(game.row.appId ?? ""):nil,shape:.hero)
+        } ?? []
+        return ScrollView(.horizontal,showsIndicators:false) {
+            LazyHStack(spacing:0) {
+                ForEach(games) { game in
+                    PlayLogRootLink(coverZoom:true) { HomeGameDetail(row:game.row,context:context) } label:{
+                        GameCover(title:game.row.title,source:game.row.cover ?? "",
+                                  steam:game.row.platform=="Steam" ? Int(game.row.appId ?? ""):nil,shape:.hero)
+                        .modifier(PlayLogDetailArtwork(title:game.row.title,subtitle:game.row.platform+" · "+game.subtitle))
+                        .overlay(alignment:.topTrailing) {
+                            if games.count>1,let i=games.firstIndex(where:{$0.id==game.id}) {
+                                Text("\(i+1) / \(games.count)").font(.caption2.bold().monospacedDigit()).foregroundStyle(.white)
+                                    .padding(8).background(.black.opacity(0.5),in:.capsule).padding(12)
+                            }
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).containerRelativeFrame(.horizontal)
+                }
+            }.scrollTargetLayout()
+        }.scrollTargetBehavior(.paging).scrollPosition(id:$current,anchor:.center)
+         .aspectRatio(size.isAccessibilitySize ? 1.1:(density=="大号" ? 1.45:1.9),contentMode:.fit)
+         .artworkWash(Array(urls.prefix(1)))
+    }
+    private func suggestion(_ options:[HomeGame])->some View {
+        let sample=options[pickIndex % options.count]
+        return HStack {
+            PlayLogRootLink(coverZoom:true) {HomeGameDetail(row:sample.row,context:context)} label:{
+                HStack(spacing:12) {
+                    HomeCover(row:sample.row).frame(width:86,height:48).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(sample.row.title).font(.subheadline.bold()).lineLimit(2)
+                        Text(sample.subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if options.count>1 {
+                Button("换一款",systemImage:"shuffle"){pickIndex=(pickIndex+1)%options.count}
+                    .labelStyle(.iconOnly).frame(minWidth:44,minHeight:44).buttonStyle(.borderless)
+            }
+        }.gameSelection(pickIndex)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let heading = size >= .xxLarge && picks != nil
@@ -264,6 +311,8 @@ struct GameRail: View {
             }
             if games.isEmpty {
                 Text(empty).foregroundStyle(.secondary).font(.subheadline).modifier(PlayLogCard())
+            } else if title==TodayModule.recent.title && density != "紧凑" {
+                hero(RecentPlayPreview.spotlight(games))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
@@ -271,6 +320,7 @@ struct GameRail: View {
                     }.scrollTargetLayout()
                 }.scrollTargetBehavior(.viewAligned)
             }
+            if let picks,!picks.isEmpty,density != "紧凑" {suggestion(picks)}
         }.onChange(of: games.count, initial: true) { _, _ in
             if random { order = games.indices.shuffled() }
         }
@@ -304,5 +354,16 @@ struct NewReleaseRail: View {
             } catch { if Task.isCancelled { return }; failed = true }
             loading = false
         }
+    }
+}
+
+private extension RecentPlayPreview {
+    static func spotlight(_ games:[HomeGame])->[HomeGame] {
+        var seen=Set<PersonalIdentity>(), result=[HomeGame]()
+        for item in games where seen.insert(PersonalIdentity(item.row)).inserted {
+            result.append(item)
+            if result.count==8 {break}
+        }
+        return result
     }
 }

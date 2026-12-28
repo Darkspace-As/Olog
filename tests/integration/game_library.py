@@ -294,6 +294,9 @@ do {
     precondition(imported.visible.first == .metrics && both.visible.first == .week && both.visible.contains(.metrics))
     precondition(LibraryPlaytime.hasPlatformTime([steam]) && !LibraryPlaytime.hasPlatformTime([deleted,night]))
     var custom=both
+    precondition(custom.size(.recent)=="标准")
+    custom.resize(.recent,"紧凑")
+    precondition(custom.size(.recent)=="紧凑" && custom.size(.week)=="标准")
     custom.show(.picks,false)
     custom.show(.statistics,false)
     custom.order.reverse()

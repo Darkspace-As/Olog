@@ -34,9 +34,9 @@ struct HomeDashboard: View {
         Group {
             if let result, source == target {
                 let modules=TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:result.libraryPlaytime != nil,
-                                             hasPlays:result.total>0).visible
-                ForEach(HomeBlock.arrange(modules)) { group in
-                    block(group, result)
+                                             hasPlays:result.total>0)
+                ForEach(HomeBlock.arrange(modules.visible)) { group in
+                    block(group, result).environment(\.gameWidgetSize,modules.size(group.first))
                 }
             } else { GameLoadingSurface(title:"正在整理游玩记录") }
         }
@@ -351,6 +351,8 @@ struct AchievementSummary {
     let games: [CachedAchievement]
     let totals: AchievementTotals
     let highlights: [String]
+    struct Unlock {let game:CachedAchievement; let entry:CachedAchievement.Entry}
+    let latest:[Unlock]
 
     init(rows: [Session], profiles: [PersonalProfile], snapshots: [CachedAchievement],
          year: Int?, calendar: Calendar = .current) {
@@ -365,10 +367,11 @@ struct AchievementSummary {
             .sorted { $0.end > $1.end }
         challenges = profiles.filter { available.contains($0.identity) }.flatMap(\.challenges).compactMap(\.doneAt).filter(matches).count
         let dated = snapshots.flatMap { game in
-            game.recent.filter { matches($0.time) }.map { ($0.time, game.title + " · " + $0.name) }
-        }.sorted { $0.0 > $1.0 }
+            game.recent.filter { matches($0.time) }.map { Unlock(game:game,entry:$0) }
+        }.sorted { $0.entry.time > $1.entry.time }
         unlocks = dated.count
-        highlights = dated.prefix(3).map { $0.1 }
+        latest=Array(dated.prefix(10))
+        highlights = dated.prefix(3).map { $0.game.title + " · " + $0.entry.name }
         games = snapshots.filter { game in
             game.total > 0 && (year == nil || game.recent.contains { matches($0.time) })
         }.sorted { $0.unlocked > $1.unlocked }
@@ -377,6 +380,8 @@ struct AchievementSummary {
 }
 
 struct AchievementPanel: View {
+    @Environment(\.gameWidgetSize) private var density
+    @Environment(\.dynamicTypeSize) private var type
     let rows: [Session]
     let scope: ActivityScope
     let year: Int?
@@ -392,19 +397,41 @@ struct AchievementPanel: View {
             Label(year == nil ? "游玩成就" : "年度成就", systemImage: "trophy.fill").font(.headline)
             StatGrid(metrics: [("手记", "\(value.notes.count) 条"), ("完成挑战", "\(value.challenges) 项"),
                                ("已知解锁", scope.base == nil || failed || loaded != scope ? "—" : "\(value.unlocks) 个")])
-            if !value.games.isEmpty {
+            if year == nil && !value.latest.isEmpty {
+                Text("最近解锁").font(.subheadline.bold())
+                ScrollView(.horizontal,showsIndicators:false) {
+                    LazyHStack(spacing:16) {
+                        ForEach(Array(value.latest.enumerated()),id:\.offset) { _, hit in
+                            HStack(spacing:9) {
+                                let url=Int(hit.game.appId).flatMap{StoreSearch.achievementIcon(hit.entry.icon,appID:$0)}
+                                PublicArtwork(url:url,resolution:.thumbnail) {
+                                    Image(systemName:"trophy.fill").foregroundStyle(.orange)
+                                }.frame(width:48,height:48).clipShape(.rect(cornerRadius:10))
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(hit.entry.name).font(.subheadline.bold())
+                                    Text(hit.game.title).font(.caption).foregroundStyle(.secondary)
+                                    Text(Date(timeIntervalSince1970:Double(hit.entry.time)),format:.dateTime.month().day().hour().minute())
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }.lineLimit(1)
+                            }.frame(maxWidth:type.isAccessibilitySize ? 305:224,alignment:.leading)
+                                .accessibilityElement(children:.combine)
+                        }
+                    }
+                }
+            }
+            if !value.games.isEmpty && density != "紧凑" {
                 Divider()
                 Text(year == nil ? "Steam · 当前进度" : "当年有解锁记录的游戏 · 当前进度").font(.subheadline.bold())
                 StatGrid(metrics: [("已解锁", "\(value.totals.unlocked)"), ("成就总数", "\(value.totals.total)"), ("全成就", "\(value.totals.perfect) 份")])
-                ForEach(value.games.prefix(4)) { item in
+                ForEach(value.games.prefix(density=="大号" ? 8:4)) { item in
                     LabeledContent(item.title, value: "\(item.unlocked) / \(item.total)").font(.caption)
                     ProgressView(value: Double(item.unlocked), total: Double(item.total))
                 }
             }
-            ForEach(Array(value.highlights.enumerated()), id: \.offset) { _, line in
+            ForEach(Array((year == nil ? []:value.highlights).enumerated()), id: \.offset) { _, line in
                 Label(line, systemImage: "checkmark.seal.fill").font(.subheadline)
             }
-            ForEach(value.notes.prefix(3)) { note in
+            ForEach(value.notes.prefix(density=="紧凑" ? 1:(density=="大号" ? 6:3))) { note in
                 Label(note.title + " · " + (note.achievement ?? ""), systemImage: "pencil").font(.subheadline)
             }
             if failed { Button("成就读取失败 · 重试") { retry += 1 }.buttonStyle(.borderless) }
