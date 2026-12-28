@@ -597,6 +597,20 @@ final class NavigationUITests: XCTestCase {
         expectRoot(app,"我的")
     }
 
+    @MainActor func testGroupedHomeRoutesReturnInOneStep() {
+        let app=launch()
+        expectRoot(app,"首页")
+        for (identifier,title) in [("today.statistics","游玩统计"),("today.picks","今天玩什么"),
+                                   ("today.annual","年度游戏报告"),("today.monthlyReview","月度回顾"),
+                                   ("today.memories","那年今日")] {
+            tap(app,identifier)
+            expectPage(app,title)
+            back(app)
+            expectRoot(app,"首页")
+        }
+        evidence(app,"home-recaps")
+    }
+
     @MainActor func testTodaySettingsAndRecordingAcrossLaunch() {
         let app=launch()
         expectRoot(app,"首页")
@@ -1018,8 +1032,10 @@ final class NavigationUITests: XCTestCase {
         for id in ["profile.achievements","profile.wishlist","profile.devices","profile.tools"] {
             let card=app.buttons[id]
             XCTAssertTrue(card.isHittable)
-            // Build 14 groups all four shortcuts in a compact, tappable strip.
-            XCTAssertGreaterThanOrEqual(card.frame.height,60)
+            // The compact strip still needs an independent system-sized target per action.
+            XCTAssertGreaterThanOrEqual(card.frame.height,44)
+            XCTAssertLessThanOrEqual(card.frame.height,58)
+            XCTAssertEqual(card.frame.midY,app.buttons["profile.achievements"].frame.midY,accuracy:2)
             XCTAssertGreaterThanOrEqual(card.frame.width,44)
         }
         tap(app,"profile.achievements")

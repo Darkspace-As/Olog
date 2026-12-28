@@ -31,11 +31,12 @@ struct HomeDashboard: View {
 
     var body: some View {
         let target = input
-        let modules = TodayLayout.read(saved, dashboard: layout.dashboard).visible
         Group {
             if let result, source == target {
-                ForEach(modules) { module in
-                    widget(module, result)
+                let modules=TodayLayout.home(saved,dashboard:layout.dashboard,platformTime:result.libraryPlaytime != nil,
+                                             hasPlays:result.total>0).visible
+                ForEach(HomeBlock.arrange(modules)) { group in
+                    block(group, result)
                 }
             } else { ProgressView("正在整理游玩记录") }
         }
@@ -49,6 +50,33 @@ struct HomeDashboard: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in day = Calendar.current.startOfDay(for: .now) }
         .onChange(of: phase) { _, value in if value == .active { day = Calendar.current.startOfDay(for: .now) } }
+    }
+
+    @ViewBuilder private func block(_ group:HomeBlock, _ data:HomeSnapshot) -> some View {
+        if group.review || group.first == .statistics || group.first == .picks {
+            if group.review && group.members.count>1 {PlayLogSectionHeading(title:"回顾")}
+            VStack(alignment:.leading,spacing:0) {
+                ForEach(group.members) { module in
+                    if module != group.first {Divider().padding(.leading,48)}
+                    report(module,data)
+                }
+            }.modifier(PlayLogCard(inset:4))
+        } else if group.members.contains(.picks) {
+            let posters=group.first == .resume
+            GameRail(title:group.first.title,games:posters ? data.library : data.recent,context:context,
+                     empty:posters ? "游戏库暂无游戏":"暂无游玩记录",poster:posters,open:open,picks:data.waiting)
+        } else if group.members.contains(.statistics) {
+            let showReport: @MainActor () -> Void = {
+                open(PlayLogRootRoute {PlayReport(rows:context.rows,identityRows:context.rows)})
+            }
+            if group.first == .week {
+                HomeHero(data:data,scope:scope,message:message,showReport:showReport)
+            } else {
+                LifetimeSummary(data:data,showReport:showReport)
+            }
+        } else {
+            widget(group.first,data)
+        }
     }
 
     @ViewBuilder private func widget(_ module: TodayModule, _ data: HomeSnapshot) -> some View {
@@ -156,26 +184,35 @@ struct HomeDashboard: View {
     private func shortcut<Destination: View>(_ module: TodayModule, _ subtitle: String, _ tint: Color, _ identifier: String,
                                              @ViewBuilder destination: @escaping @MainActor () -> Destination) -> some View {
         Button { open(PlayLogRootRoute(destination: destination)) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: module.icon).font(.title3.weight(.semibold))
-                    .foregroundStyle(tint).frame(width: 44, height: 44)
-                    .background(tint.opacity(0.13), in: .rect(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(module.title).font(.headline)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: PlayLogUI.small) {
+                Image(systemName:module.icon).font(.body.weight(.medium)).foregroundStyle(tint)
+                    .frame(width:28).accessibilityHidden(true)
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:8) {
+                        Text(module.title).font(.subheadline.weight(.semibold)).fixedSize()
+                        Spacer(minLength:0)
+                        Text(subtitle).font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                    }
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(module.title).font(.subheadline.weight(.semibold))
+                        Text(subtitle).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
                 }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-            }.padding(11).contentShape(Rectangle())
+                Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+            }.padding(.horizontal,10).padding(.vertical,4).frame(minHeight:PlayLogUI.touchTarget).contentShape(Rectangle())
         }.buttonStyle(.plain)
-         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 10))
          .accessibilityIdentifier(identifier)
     }
 }
 
 private struct LifetimeSummary: View {
     let data:HomeSnapshot
-    @AppStorage("playlog.hero.total.chart") private var mode:HomeHero.Mode = .ring
+    var showReport:(@MainActor ()->Void)?=nil
+    @Environment(\.playlogPalette) private var palette
+    @Environment(\.playlogLayout) private var layout
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
+    @AppStorage("playlog.hero.total.chart") private var mode:HomeHero.Mode = .horizontal
     @Environment(\.accessibilityReduceMotion) private var reduced
     @AppStorage("playlog.hero.total.sessions") private var prefersSessions=false
     private var platform:Bool {data.libraryPlaytime != nil && !(prefersSessions && data.total>0)}
@@ -207,15 +244,15 @@ private struct LifetimeSummary: View {
     @ViewBuilder private var emptyChart:some View {
         switch mode {
         case .pie,.ring:
-            Circle().inset(by:1).fill(.white.opacity(mode == .pie ? 0.12:0))
-                .overlay {Circle().strokeBorder(.white.opacity(0.23),lineWidth:mode == .pie ? 1:16)}
+            Circle().inset(by:1).fill(layout.heroInk.opacity(mode == .pie ? 0.12:0))
+                .overlay {Circle().strokeBorder(layout.heroInk.opacity(0.23),lineWidth:mode == .pie ? 1:16)}
                 .frame(width:110,height:110).frame(maxWidth:.infinity)
         case .horizontal:
             VStack(spacing:9) {
                 ForEach(values) {part in
                     HStack {
                         Text(part.title).font(.caption.monospacedDigit())
-                        Capsule().fill(.white.opacity(0.13)).frame(height:6)
+                        Capsule().fill(layout.heroInk.opacity(0.13)).frame(height:6)
                     }
                 }
             }
@@ -223,7 +260,7 @@ private struct LifetimeSummary: View {
             HStack(alignment:.bottom,spacing:6) {
                 ForEach(values) {part in
                     VStack(spacing:6) {
-                        RoundedRectangle(cornerRadius:4).strokeBorder(.white.opacity(0.2))
+                        RoundedRectangle(cornerRadius:4).strokeBorder(layout.heroInk.opacity(0.2))
                             .frame(width:20,height:73)
                         Text(part.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.65)
                     }.frame(maxWidth:.infinity)
@@ -232,24 +269,19 @@ private struct LifetimeSummary: View {
         case .number: EmptyView()
         }
     }
-    private let tones:[Color]=[.mint,.cyan,.blue,.indigo,.purple,.orange]
+    private var barColor:Color {layout.neutralHero ? palette.accent : .mint}
     private var chart:some View {
         Chart {
             ForEach(Array(values.enumerated()),id:\.offset) { index,part in
                 switch mode {
-                case .number,.vertical:
+                case .number,.vertical,.ring,.pie:
                     BarMark(x:.value("分组",label(part,index)),y:.value("时长",Double(part.value)/unit))
-                        .cornerRadius(4).foregroundStyle(tones[index].gradient)
+                        .cornerRadius(4).foregroundStyle(barColor.gradient)
                         .accessibilityLabel(Text(part.title)).accessibilityValue(Text(shortTime(part.value)))
                 case .horizontal:
                     BarMark(x:.value("时长",Double(part.value)/unit),y:.value("分组",label(part,index)))
-                        .cornerRadius(4).foregroundStyle(tones[index].gradient)
+                        .cornerRadius(4).foregroundStyle(barColor.gradient)
                         .accessibilityLabel(Text(part.title)).accessibilityValue(Text(shortTime(part.value)))
-                case .ring,.pie:
-                    if part.value>0 {
-                        SectorMark(angle:.value("秒",part.value),innerRadius:.ratio(mode == .ring ? 0.68:0),angularInset:1)
-                            .foregroundStyle(tones[index]).accessibilityLabel(Text(part.title)).accessibilityValue(Text(shortTime(part.value)))
-                    }
                 }
             }
         }.frame(height:mode == .horizontal ? 154:116).id(mode)
@@ -257,35 +289,29 @@ private struct LifetimeSummary: View {
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Label("总游玩时间",systemImage:"clock.fill").font(.headline)
+                if let showReport {
+                    Button(action:showReport) {
+                        HStack(spacing:5) {
+                            Label("总游玩时间",systemImage:"clock.fill")
+                            Image(systemName:"chevron.right").font(.caption2.bold())
+                        }.frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).font(.headline).accessibilityLabel("游玩统计").accessibilityIdentifier("today.statistics")
+                } else {Label("总游玩时间",systemImage:"clock.fill").font(.headline)}
                 Spacer()
                 HomeChartMenu(mode:$mode,identifier:"home.total.chart")
             }
-            HStack {
+            let summaryLayout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout())
+            summaryLayout {
                 Text(shortTime(seconds)).font(.system(.title,design:.rounded,weight:.bold))
                     .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
-                Spacer(minLength:0)
+                if type < .xxLarge {Spacer(minLength:0)}
                 sourceMenu
             }
             if mode != .number {
                 if seconds == 0 {
                     emptyChart.accessibilityElement(children:.ignore).accessibilityLabel(mode.rawValue+"，暂无时长")
                 } else if mode == .pie || mode == .ring {
-                    HStack(spacing:20) {
-                        chart.frame(width:116)
-                        VStack(spacing:5) {
-                            ForEach(Array(values.enumerated()),id:\.offset) { index,part in
-                                if part.value>0 {
-                                    HStack {
-                                        RoundedRectangle(cornerRadius:2).fill(tones[index]).frame(width:9,height:9)
-                                        Text(part.title).lineLimit(1)
-                                        Spacer(minLength:1)
-                                        Text(shortTime(part.value))
-                                    }.font(.caption.monospacedDigit())
-                                }
-                            }
-                        }
-                    }
+                    PlayWheel(parts:values,ring:mode == .ring)
                 } else {
                     chart
                     Text(platform ? "游玩时长 · 小时":"各时段累计时长 · 分钟").font(.caption2).foregroundStyle(.secondary)
@@ -298,9 +324,9 @@ private struct LifetimeSummary: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
-         .background(LinearGradient(colors:[Color(red:0.055,green:0.11,blue:0.22),Color(red:0.09,green:0.25,blue:0.34)],
-                                   startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:PlayLogUI.featureRadius))
-         .environment(\.colorScheme,.dark).foregroundStyle(.white)
+         .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
+         .foregroundStyle(layout.heroInk)
+         .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
          .animation(reduced ? nil:.easeInOut(duration:0.28),value:mode)
     }
 }

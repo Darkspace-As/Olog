@@ -29,9 +29,9 @@ struct CompactQuote: View {
     let discount: Int?
     var body: some View {
         HStack(spacing: 4) {
-            Text(price).font(.footnote.bold()).layoutPriority(1)
+            Text(price).font(.subheadline.bold()).layoutPriority(2)
             if let original, original != price {
-                Text(original).font(.caption2).strikethrough().foregroundStyle(.secondary)
+                Text(original).font(.caption2).strikethrough().foregroundStyle(.secondary).layoutPriority(-1)
             }
             if let discount { StoreBadge(text: "−\(discount)%", color: Color(red: 0.03, green: 0.45, blue: 0.32)).layoutPriority(1) }
         }.lineLimit(1).minimumScaleFactor(0.78).monospacedDigit()
@@ -66,14 +66,17 @@ struct DiscoverTile: View {
             GameCover(title: item.name, source: item.header, steam: item.id, resolution: horizontal ? .thumbnail : .display)
                 .aspectRatio(2, contentMode: .fit)
                 .frame(width: horizontal ? (width == .regular ? 170 : 128) : nil)
-                .modifier(StoreCoverMarks(site: .steam, discount: row ? item.displayDiscount : nil))
+                .modifier(StoreCoverMarks(site:.steam,discount:nil))
+                .overlay(alignment:.topTrailing) {
+                    if !row,let remaining=item.remaining {StoreBadge(text:remaining).padding(5)}
+                }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     Text(item.name).font(row ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).lineLimit(1)
                     if isOwned { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).font(.caption2).accessibilityLabel("已入库") }
                 }
                 HStack(spacing: 4) {
-                    CompactQuote(price: item.quoteLabel, original: item.original, discount: row ? nil : item.displayDiscount)
+                    CompactQuote(price: item.quoteLabel, original: item.original, discount:item.displayDiscount)
                     if chart, let count = item.reviewCount {
                         Spacer(minLength: 1)
                         Text(count.formatted(.number.notation(.compactName)) + " 评价")
@@ -100,22 +103,68 @@ struct DiscoverTile: View {
 }
 
 struct DiscoverBanner: View {
-    let item: StoreItem
-    var body: some View {
-        GameCover(title: item.name, source: item.header, steam: item.id, shape: .hero)
-            .overlay(LinearGradient(colors: [.clear, .black.opacity(0.05), .black.opacity(0.94)], startPoint: .top, endPoint: .bottom))
-            .overlay(alignment: .topTrailing) {
-                if let remaining = item.remaining { StoreBadge(text: remaining).padding(12) }
-            }.overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.name).font(.headline.bold()).lineLimit(1)
+    let item:StoreItem
+    @Environment(\.artworkRetry) private var retry
+    @Environment(\.playlogPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var picture:(id:Int,image:UIImage,wide:Bool)?
+
+    private var sources:[URL] {
+        let options=GameImages.sources(item.header,steam:item.id,shape:.hero)
+        let landscapes=options.filter{$0.lastPathComponent=="library_hero.jpg"}
+        let screens=item.shots.compactMap{URL(string:$0)}.filter { url in
+            PublicArtworkSession.allows(url) && GameImages.steamID(url.absoluteString)==item.id
+        }
+        var seen=Set<URL>()
+        return (landscapes + Array(screens.prefix(2)) + options).filter{PublicArtworkSession.allows($0) && seen.insert($0).inserted}
+    }
+    @MainActor private func load(_ paths:[URL]) async {
+        var small:UIImage?
+        for path in paths {
+            guard !Task.isCancelled else {return}
+            guard let image=try? await ArtworkPool.shared.fetch(path,retry:retry,resolution:.hero),
+                  !Task.isCancelled,let bitmap=image.cgImage else {continue}
+            if DiscoveryFeed.fitsBanner(width:bitmap.width,height:bitmap.height) {
+                picture=(item.id,image,true)
+                return
+            }
+            if bitmap.width>bitmap.height && bitmap.width>(small?.cgImage?.width ?? 0) {small=image}
+        }
+        if !Task.isCancelled,let small {picture=(item.id,small,false)}
+    }
+    var body:some View {
+        let paths=sources
+        LinearGradient(colors:palette.hero,startPoint:.topLeading,endPoint:.bottomTrailing)
+            .overlay {
+                if let picture,picture.id==item.id {
+                    if picture.wide { Image(uiImage:picture.image).resizable().scaledToFill() }
+                    else {
+                        GeometryReader { box in
+                            Image(uiImage:picture.image).resizable().scaledToFit()
+                                .frame(width:min(box.size.width*0.68,picture.image.size.width),
+                                       height:box.size.height*0.49)
+                                .frame(maxWidth:.infinity,alignment:.center).padding(.top,10)
+                        }
+                    }
+                } else {
+                    PlatformMark(site:.steam,size:56).foregroundStyle(.white.opacity(0.25)).offset(y:-20)
+                }
+            }.clipped()
+            .overlay(LinearGradient(colors:[.clear,.black.opacity(0.12),.black.opacity(0.92)],startPoint:.top,endPoint:.bottom))
+            .overlay(alignment:.topTrailing) {
+                if let remaining=item.remaining {StoreBadge(text:remaining).padding(12)}
+            }.overlay(alignment:.bottomLeading) {
+                VStack(alignment:.leading,spacing:5) {
+                    Text(item.name).font(.headline.bold()).lineLimit(type.isAccessibilitySize ? 2:1)
                     HStack {
                         Text(item.tagLine).font(.caption).lineLimit(1)
-                        Spacer(minLength: 4)
-                        CompactQuote(price: item.quoteLabel, original: item.original, discount: item.displayDiscount).layoutPriority(1)
+                        Spacer(minLength:4)
+                        CompactQuote(price:item.quoteLabel,original:item.original,discount:item.displayDiscount).layoutPriority(1)
                     }
-                }.foregroundStyle(.white).environment(\.colorScheme, .dark).padding(14)
-            }.clipShape(.rect(cornerRadius: PlayLogUI.featureRadius))
+                }.foregroundStyle(.white).environment(\.colorScheme,.dark).padding(PlayLogUI.pageMargin)
+            }.clipShape(.rect(cornerRadius:PlayLogUI.featureRadius))
+             .accessibilityElement(children:.combine)
+             .task(id:paths.map(\.absoluteString)+[String(retry.timeIntervalSinceReferenceDate)]) {await load(paths)}
     }
 }
 
