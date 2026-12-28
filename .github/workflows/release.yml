@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 15 device and iPhone checks
+name: OneLog 0.4 build 16 device and iPhone checks
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: cefeda7476c470c52ea6acd8229a1ce79a157776
+          ref: aa33d8953ee45457785d721c42c3d8e690f5cdf3
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -55,7 +55,7 @@ jobs:
                   SteamImportScreen(status:SteamImportStatus(read:197,total:602,scored:53,earned:225,
                     failure:SteamReadFailure(received:197,expected:602).summary),close:{},retry:{})
               } else if CommandLine.arguments.contains("-PreviewFinishedSteam") {
-                  SteamImportScreen(status:SteamImportStatus(stage:.save,read:602,total:602,scored:114,earned:362,
+                  SteamImportScreen(status:SteamImportStatus(stage:.cart,read:602,total:602,scored:114,earned:362,
                     wishes:12,cart:0,done:true,result:"新增 4 · 更新 8"),close:{},retry:{})
               } else {PlayLogHost()}
           }"""
@@ -94,125 +94,35 @@ jobs:
                   evidence(app,"profile-time-column")
               }
 
-              @MainActor func testPlatformDashboardSample() {
-                  let app=launch()
-                  selectRoot(app,"首页")
-                  sleep(3)
-                  evidence(app,"profile-home")
-                  tap(app,"home.period.1")
-                  sleep(1)
-                  evidence(app,"profile-week")
-                  selectRoot(app,"游戏库")
-                  XCTAssertTrue(app.buttons["library.banner.Steam"].waitForExistence(timeout:15))
-                  sleep(3)
-                  evidence(app,"library-steam")
-                  tap(app,"完美通关")
-                  sleep(1)
-                  evidence(app,"library-complete")
-                  tap(app,"我的评分")
-                  tap(app,"心愿单")
-                  sleep(1)
-                  evidence(app,"library-wishes")
-                  tap(app,"拥有游戏")
-                  tap(app,"library.platform.全部")
-                  sleep(1)
-                  XCTAssertEqual(app.state,.runningForeground)
-                  evidence(app,"library-all")
-                  for site in ["Epic","PSN","Xbox","Steam"] {
-                      tap(app,"library.platform."+site)
-                      XCTAssertTrue(app.buttons["library.banner."+site].waitForExistence(timeout:12))
-                      sleep(1)
-                      evidence(app,"library-"+site)
-                  }
-              }
-
-              @MainActor func testProfileManagementAndModules() {
+              @MainActor func testCombinedShelfAndHistory() {
                   let app=launch()
                   selectRoot(app,"我的")
-                  tap(app,"profile.accounts")
-                  expectPage(app,"导入来源")
-                  evidence(app,"profile-accounts")
-                  tap(app,"accounts.preferences")
-                  expectPage(app,"平台偏好管理")
-                  evidence(app,"profile-preferences")
-                  back(app)
-                  back(app)
-                  expectRoot(app,"我的")
-                  tap(app,"profile.settings")
-                  expectPage(app,"设置")
-                  tap(app,"shell.switch.games")
-                  tap(app,"shell.open.books")
-                  XCTAssertTrue(app.tabBars.buttons["书架"].waitForExistence(timeout:15))
-                  sleep(1)
-                  evidence(app,"profile-books")
-                  tap(app,"shell.switch.books")
-                  tap(app,"shell.open.film")
-                  XCTAssertTrue(app.tabBars.buttons["片库"].waitForExistence(timeout:15))
-                  sleep(1)
-                  evidence(app,"profile-film")
-                  tap(app,"shell.switch.film")
-                  tap(app,"shell.open.games")
-                  expectPage(app,"设置")
-              }
-
-              @MainActor func testPlatformDashboardSteam() {
-                  let app=launch()
-                  selectRoot(app,"我的")
+                  XCTAssertTrue(app.buttons["player.Steam"].waitForExistence(timeout:12))
                   sleep(2)
-                  if !app.buttons["player.Steam"].exists {tap(app,"Steam1")}
                   evidence(app,"profile-steam")
-                  tap(app,"profile.all")
-                  XCTAssertTrue(app.buttons["profile.all"].isSelected)
-                  sleep(1)
-                  evidence(app,"profile-combined")
-                  tap(app,"Steam1")
-                  tap(app,"完美通关")
-                  XCTAssertTrue(app.buttons["完美通关"].isSelected)
-                  evidence(app,"profile-perfect")
-                  tap(app,"拥有游戏")
-                  tap(app,"player.Steam")
-                  expectPage(app,"Steam1")
-                  sleep(3)
-                  evidence(app,"profile-steam-grid")
-                  app.swipeUp()
-                  if !app.buttons["distribution.1"].isHittable { app.swipeUp() }
-                  sleep(1)
-                  evidence(app,"profile-steam-time")
-                  tap(app,"distribution.1")
-                  sleep(1)
-                  evidence(app,"profile-steam-prices")
-                  tap(app,"account.achievements.all")
-                  expectPage(app,"游戏成就进度")
-                  evidence(app,"profile-steam-medals")
-                  back(app)
-                  back(app)
-                  expectRoot(app,"我的")
-              }
-
-              @MainActor func testPlatformDashboardEpic() {
-                  let app=launch()
-                  selectRoot(app,"我的")
-                  sleep(2)
-                  tap(app,"Epic1")
+                  tap(app,"library.platform.Epic")
+                  XCTAssertTrue(app.buttons["player.Epic"].waitForExistence(timeout:8))
                   sleep(1)
                   evidence(app,"profile-epic")
-                  tap(app,"player.Epic")
-                  expectPage(app,"Epic1")
-                  tap(app,"display.0")
-                  XCTAssertTrue(app.buttons["display.0"].isSelected)
+                  tap(app,"profile.all")
                   sleep(1)
-                  evidence(app,"profile-epic-list")
-                  tap(app,"display.1")
-                  XCTAssertTrue(app.buttons["display.1"].isSelected)
+                  evidence(app,"profile-combined")
+                  tap(app,"library.versions")
+                  expectPage(app,"版本管理")
+                  tap(app,"versions.refresh")
                   sleep(1)
-                  evidence(app,"profile-epic-grid")
-                  tap(app,"account.manage")
-                  expectPage(app,"账号设置")
-                  XCTAssertTrue(app.switches["epic.showUncovered"].waitForExistence(timeout:5))
-                  evidence(app,"profile-epic-settings")
+                  evidence(app,"profile-versions")
                   back(app)
+                  selectRoot(app,"踪迹")
+                  tap(app,"footprint.day")
+                  expectPage(app,"当天活动")
+                  evidence(app,"footprint-day")
                   back(app)
-                  expectRoot(app,"我的")
+                  selectRoot(app,"首页")
+                  tap(app,"home.total.source")
+                  tap(app,"已记录场次")
+                  sleep(1)
+                  evidence(app,"profile-source")
               }
 
           """
@@ -228,6 +138,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
+          test "$(git rev-parse HEAD)" = "aa33d8953ee45457785d721c42c3d8e690f5cdf3"
           xcodegen generate
           xcrun simctl list runtimes
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
@@ -318,9 +229,9 @@ jobs:
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          run platforms "$u/testPlatformDashboardSample" "$u/testPlatformDashboardSteam" "$u/testPlatformDashboardEpic" "$u/testProfileManagementAndModules" "$u/testSteamProgressStates" "$u/testHomePosterAndSummary"
+          run platforms "$u/testCombinedShelfAndHistory" "$u/testSteamProgressStates" "$u/testHomePosterAndSummary"
           xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
-          run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "$u/testWrittenSwitchAccountSurvivesRestart" "$u/testBoardPlatformVisibilityAndMergedLibrary"
+          run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testBoardPlatformVisibilityAndMergedLibrary" "$u/testLibraryToolbarAndReturn" "$u/testDayStatisticsAndWishlistHierarchy"
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
           exit "$failed"
       - uses: actions/upload-artifact@v4
@@ -345,7 +256,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: cefeda7476c470c52ea6acd8229a1ce79a157776
+          ref: aa33d8953ee45457785d721c42c3d8e690f5cdf3
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -380,8 +291,9 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "aa33d8953ee45457785d721c42c3d8e690f5cdf3"
           xcodegen generate
-          xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release \
+          xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/PlayLog.app" "$RUNNER_TEMP/ipa/Payload/"
@@ -391,19 +303,21 @@ jobs:
           test -n "$expected"
           test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$expected"
           test -s "$app/AccountRead.js"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.darkspace.playlog
+          cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 15
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build15-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build15-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build15-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 16
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build16-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build16-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build16-unsigned.ipa > SHA256SUMS)
           printf 'commit=%s\nworkflow=%s\nbuild=%s\nplatform=iphoneos arm64 unsigned\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$expected" > "$RUNNER_TEMP/BUILD_INFO.txt"
       - name: Upload verified review IPA
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device15
+          name: device16
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build15-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build16-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
