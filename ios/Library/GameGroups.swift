@@ -181,17 +181,90 @@ struct GroupSnapshotCache {
 
 @MainActor struct VersionGroupsView: View {
     let entries: [Session]
+    let catalogue: CatalogueVersionIndex
+    let local: Bool
+    let ledgerScope: String?
     @EnvironmentObject private var model: GameGroupsModel
+    @State private var refreshedRows: [Session]?
+    @State private var refreshedCatalogue: CatalogueVersionIndex?
+    @State private var refreshing=false
+    @State private var refreshFailed=false
+    @State private var scan=0
     @State private var query = ""
     @State private var selection = [String]()
     @State private var confirmMerge = false
     @State private var undo: GameGroup?
     @State private var undoRevision = 0
     @State private var index: VersionIndex?
-    private var input: VersionIndex.Input { .init(entries:entries,snapshot:model.snapshot) }
+    private var input: VersionIndex.Input {
+        .init(entries:refreshedRows ?? entries, snapshot:model.snapshot, catalogue:refreshedCatalogue ?? catalogue)
+    }
+    private var searching:Bool {StoreSearch.nonemptyQuery(query) != nil}
+    private var confirmation:String {
+        guard let index else {return ""}
+        let keys=Set(selection)
+        return index.choices.filter{keys.contains($0.id)}.map{$0.title+" · "+$0.platforms}.joined(separator:"\n")
+    }
+
+    private func refresh() async {
+        guard !refreshing,!model.busy else {return}
+        refreshing=true
+        defer {refreshing=false}
+        model.reload()
+        await model.refresh()
+        let onDevice=local, scope=ledgerScope
+        let (rows,info)=await Task.detached(priority:.userInitiated) {
+            let rows: [Session]? = onDevice ? (try? LocalJournal.read()) : nil
+            let info=scope.flatMap {try? AccountLedger(scope:$0).read()}.map{CatalogueVersionIndex($0.accounts)}
+            return (rows,info)
+        }.value
+        guard !Task.isCancelled else {return}
+        refreshFailed=onDevice && rows==nil
+        if let rows {refreshedRows=rows}
+        if let info {refreshedCatalogue=info}
+        query=""
+        scan+=1
+    }
+    private struct Scan:Equatable {
+        let input:VersionIndex.Input
+        let number:Int
+    }
+    @ViewBuilder private func matches(_ index:VersionIndex) -> some View {
+        if searching {
+            Section("搜索结果") {
+                let results=index.matching(query)
+                ForEach(results) {choiceRow($0)}
+                if results.isEmpty {Text("没有匹配的游戏").foregroundStyle(.secondary)}
+            }
+        } else if !index.suggestions.isEmpty {
+            Section("可合并") {
+                ForEach(index.suggestions) { item in
+                    Button {
+                        selection=item.choices.map(\.id)
+                        confirmMerge=true
+                    } label:{
+                        HStack(spacing:10) {
+                            let first=item.choices[0]
+                            GameCover(title:item.title,source:first.cover,steam:first.steam,resolution:.thumbnail)
+                                .frame(width:62,height:36).clipShape(.rect(cornerRadius:6))
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(item.title).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(2)
+                                Text(item.platforms).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("合并").font(.subheadline)
+                        }.contentShape(Rectangle())
+                    }.accessibilityIdentifier("versions.match."+item.id)
+                }
+            }
+        } else if model.snapshot.groups.isEmpty {
+            ContentUnavailableView("暂无可合并的版本",systemImage:"square.stack")
+        }
+    }
 
     private func merge() async {
-        guard let index, index.source == input, let groups = index.merging(selection) else { return }
+        guard !refreshing, !refreshFailed, !model.needsReload, let index, index.source == input,
+              let groups = index.merging(selection) else { return }
         if await model.replace(groups,revision:index.source.snapshot.revision) { selection = [] }
     }
     var body: some View {
@@ -200,7 +273,10 @@ struct GroupSnapshotCache {
             if model.needsReload {
                 Button("重新读取版本分组") { model.reload() }
             }
-            if !model.snapshot.groups.isEmpty {
+            if refreshFailed {Text("游戏库暂不可读取").foregroundStyle(.secondary)}
+            if let index, index.source == input, !refreshing { matches(index).disabled(model.needsReload || refreshFailed) }
+            else { ProgressView("正在匹配游戏版本") }
+            if !searching && !model.snapshot.groups.isEmpty {
                 Section("已合并") {
                     ForEach(model.snapshot.groups) { group in
                         HStack {
@@ -215,31 +291,29 @@ struct GroupSnapshotCache {
                     }
                 }
             }
-            Section {
-                if let index, index.source == input {
-                    ForEach(index.matching(query)) { item in
-                        choiceRow(item)
-                    }
-                    if index.choices.isEmpty { Text("暂无带平台商品 ID 的游戏").foregroundStyle(.secondary) }
-                } else { ProgressView("正在整理游戏版本") }
-            } header: { Text("选择同一游戏的版本") } footer: {
-                Text("仅合并带平台商品 ID 的游戏。账号时长、原始记录与成就独立保留，可随时解除合并。")
+        }
+        .searchable(text:$query,prompt:"手动查找版本")
+        .safeAreaInset(edge:.bottom) {
+            if searching && !selection.isEmpty {
+                Button("合并所选版本（\(selection.count)）") { confirmMerge = true }
+                    .buttonStyle(.glassProminent).frame(maxWidth:.infinity).padding(12)
+                    .disabled(selection.count < 2 || index?.source != input || model.needsReload || refreshFailed)
             }
         }
-        .searchable(text:$query,prompt:"搜索游戏")
-        .safeAreaInset(edge:.bottom) {
-            Button("合并所选版本（\(selection.count)）") { confirmMerge = true }
-                .buttonStyle(.borderedProminent).frame(maxWidth:.infinity).padding(12)
-                .disabled(selection.count < 2 || model.busy || model.needsReload || index?.source != input)
-                .modifier(PlayLogActionSurface())
-        }
         .navigationTitle("版本管理").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
-        .disabled(model.busy)
-        .task(id:input) {
+        .toolbar {
+            ToolbarItem(placement:.topBarTrailing) {
+                Button("刷新匹配",systemImage:"arrow.clockwise"){Task {await refresh()}}
+                    .accessibilityIdentifier("versions.refresh")
+            }
+        }
+        .disabled(model.busy || refreshing)
+        .onChange(of:searching) { _,_ in selection=[] }
+        .task(id:Scan(input:input,number:scan)) {
             let source = input
-            guard index?.source != source else { return }
             selection = []
             confirmMerge = false
+            index=nil
             let worker = Task.detached(priority:.userInitiated) { VersionIndex(source) }
             let result = await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
             guard !Task.isCancelled, source == input else { return }
@@ -247,8 +321,8 @@ struct GroupSnapshotCache {
         }
         .alert("合并所选版本？",isPresented:$confirmMerge) {
             Button("合并") { Task { await merge() } }
-            Button("取消",role:.cancel) {}
-        } message: { Text("合并仅改变游戏库与统计分组，不会删除记录或直接相加平台累计时长。") }
+            Button("取消",role:.cancel) {if !searching {selection=[]}}
+        } message: { Text(confirmation) }
         .alert("解除合并？",isPresented:Binding(get:{undo != nil},set:{if !$0 {undo=nil}}),presenting:undo) { group in
             Button("解除合并",role:.destructive) { Task {
                 _ = await model.replace(model.snapshot.groups.filter{$0.id != group.id},revision:undoRevision)

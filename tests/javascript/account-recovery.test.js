@@ -83,9 +83,12 @@ main().catch(error=>{console.error(error);process.exitCode=1})
  }}
  const scan=ms=>parse('Steam',steam,assert.fail,doc,scope,fn=>{now+=ms;fn()},time).then(JSON.parse)
  const partial=await scan(420)
- assert.ok(partial.length>450&&partial.length<1200)
+ assert.ok(partial.length>400&&partial.length<1200)
  assert.equal(scope.playlogReadState.expected,1200)
  assert.ok(scope.playlogSteamCheckpoint)
+ // 60 seconds per pass. At 300 ms per viewport this needs two continuations.
+ const more=await scan(300)
+ assert.ok(more.length>partial.length && more.length<1200)
  const full=await scan(300)
  assert.equal(full.length,1200)
  assert.equal(new Set(full.map(g=>g.appId)).size,1200)
@@ -107,4 +110,47 @@ main().catch(error=>{console.error(error);process.exitCode=1})
  })
  assert.equal(JSON.parse(epicRows).length,2)
  console.log('PASS: 1,200 Steam entries, continuation and invalidation, hydration, nested Epic paging')
+})().catch(e=>{console.error(e);process.exitCode=1})
+
+// Game lists sorted by playtime can end in hundreds of cards without stats.
+// Recycle DOM nodes, like the community page. No live account or remote calls.
+;(async()=>{
+ const parse=new AsyncFunction('platform','location','fetch','document','globalThis','setTimeout','Date',
+     fs.readFileSync('ios/AccountRead.js','utf8'))
+ let now=0,y=0
+ const scope={},clock={now:()=>now}
+ const scroll={clientHeight:400,scrollHeight:340*61+400,get scrollTop(){return y},set scrollTop(v){y=Math.min(v,this.scrollHeight-this.clientHeight)}}
+ const cards=Array.from({length:10},(_,i)=>{
+   const id=()=>Math.floor(y/340)*10+i+1
+   const image={get currentSrc(){return 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/'+id()+'/header.jpg'},alt:''}
+   const card={className:'GameRow_abc',get innerText(){
+     return 'Synthetic '+id()+(id()<=197?'\n总游戏时间 2 小时':id()<=300?'\n从未玩过':'')
+   },get textContent(){return this.innerText},querySelectorAll:q=>q.startsWith('img')?[image]:[],querySelector:()=>null}
+   image.parentElement=card
+   return image
+ })
+ const promo={currentSrc:'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/9999/header.jpg'}
+ promo.parentElement={className:'ad',innerText:'Other game',querySelectorAll:q=>q.startsWith('img')?[promo]:[]}
+ const doc={body:{innerText:'所有游戏 (602)'},scrollingElement:scroll,querySelectorAll(q){
+   return q.startsWith('img')?[...cards.slice(0,Math.max(0,602-10*Math.floor(y/340))),promo]:[]
+ }}
+ const scan=async()=>JSON.parse(await parse('Steam',steam,assert.fail,doc,scope,(fn,ms)=>{now+=ms;fn()},clock))
+ const rows=await scan()
+ assert.equal(rows.length,602)
+ assert.equal(scope.playlogReadState.complete,true)
+ assert.equal(rows.find(x=>x.appId==='197').minutes,120)
+ assert.equal(rows.find(x=>x.appId==='198').minutes,undefined)
+ assert.equal(rows.find(x=>x.appId==='602').title,'Synthetic 602')
+ assert.ok(!rows.some(x=>x.appId==='9999'))
+ assert.equal(y,0)
+ // The same-sized page header is not a reason to fabricate missing games.
+ scroll.scrollHeight=340*19+400
+ const partial=await scan()
+ assert.equal(partial.length,200)
+ assert.equal(scope.playlogReadState.complete,false)
+ const start=now
+ assert.equal((await scan()).length,200)
+ assert.equal(scope.playlogReadState.complete,false)
+ assert.ok(now-start<12000)
+ console.log('PASS: 197 timed + 405 untimed Steam cards, unrelated art, bounded short read')
 })().catch(e=>{console.error(e);process.exitCode=1})

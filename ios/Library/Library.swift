@@ -643,7 +643,6 @@ struct GameShelf<History: View>: View {
                             }
                         }
                     }.padding(.vertical,5).frame(maxWidth:.infinity,alignment:.leading)
-                        .overlay(alignment:.bottom){Divider().padding(.leading,122)}
                 }
             }.buttonStyle(.plain)
     }
@@ -695,6 +694,15 @@ struct GameShelf<History: View>: View {
                         ForEach(collections,id:\.self){Text($0).tag($0)}
                         if !collectionFilter.isEmpty && !collections.contains(collectionFilter) {Text("已删除的收藏夹").tag(collectionFilter)}
                     }
+                    PlayLogRootLink {
+                        SmartShelvesView(current:SmartShelf(name:"",platform:platform=="全部" ? "":platform,progress:progressFilter,collection:collectionFilter,search:String(search.prefix(120)))) { item in
+                            selectPlatform(item.platform.isEmpty ? "全部":item.platform)
+                            progressFilter=item.progress
+                            collectionFilter=item.collection
+                            search=item.search
+                        }
+                    } label: { Label("智能列表",systemImage:"list.bullet") }
+                    .accessibilityIdentifier("library.shelves")
                     Button("清除筛选"){progressFilter="";collectionFilter=""}
                 } label:{
                     Label("筛选",systemImage:filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
@@ -707,7 +715,8 @@ struct GameShelf<History: View>: View {
                         if !["最近活动","平台时长","平台近两周","记录时长","记录近两周","名称"].contains(order) {Text(order).tag(order)}
                         ForEach(["最近活动","平台时长","平台近两周","记录时长","记录近两周","名称"],id:\.self) { Text($0).tag($0) }
                     }
-                } label: { Label("更多排序",systemImage:"arrow.up.arrow.down") }
+                } label: { Label("最近活动与排序",systemImage:"arrow.up.arrow.down") }
+                    .accessibilityIdentifier("library.sort").accessibilityValue(order)
                 Menu {
                     presentationAction("automatic","自动","rectangle.grid.2x2")
                     presentationAction("list","列表","list.bullet")
@@ -872,21 +881,15 @@ struct GameShelf<History: View>: View {
          .refreshable { retryArt=Date();await refreshCatalogue();await refreshActivity(scope);await personal.refresh() }
          .scrollDismissesKeyboard(.interactively)
          .toolbar {
-             ToolbarItem(placement:.topBarLeading) {
+             ToolbarItemGroup(placement:.topBarLeading) {
                  PlayLogRootLink {
-                     SmartShelvesView(current:SmartShelf(name:"",platform:platform=="全部" ? "":platform,progress:progressFilter,collection:collectionFilter,search:String(search.prefix(120)))) { item in
-                         selectPlatform(item.platform.isEmpty ? "全部":item.platform)
-                         progressFilter=item.progress
-                         collectionFilter=item.collection
-                         search=item.search
-                     }
-                 } label: { Label("收藏夹",systemImage:"folder") }
-                 .accessibilityIdentifier("library.shelves")
-             }
-             ToolbarItemGroup(placement:.topBarTrailing) {
-                 PlayLogRootLink { VersionGroupsView(entries:entries) } label: { Label("版本管理",systemImage:"square.stack") }
+                     VersionGroupsView(entries:entries,catalogue:catalogueScope==scope ? catalogue:CatalogueVersionIndex([]),
+                                       local:base==nil,ledgerScope:base==nil ? "local":archive)
+                 } label: { Label("版本管理",systemImage:"square.stack") }
                      .accessibilityIdentifier("library.versions")
                  libraryFilter
+             }
+             ToolbarItemGroup(placement:.topBarTrailing) {
                  actions
              }
          }

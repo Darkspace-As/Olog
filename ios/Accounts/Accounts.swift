@@ -1718,6 +1718,7 @@ struct SteamImportStatus {
         var glyph:String {["square.grid.2x2","trophy","yensign.circle","heart","cart","tray.and.arrow.down"][rawValue]}
     }
     var stage=Stage.library
+    var rechecking=false
     var read=0,total=0,scored=0,earned=0,processed=0
     var prices=AccountValue()
     var wishes:Int?
@@ -1728,7 +1729,9 @@ struct SteamImportStatus {
     var terminal:Bool {done || failure != nil}
     func label(_ item:Stage)->String {
         switch item {
-        case .library:return total>0 ? "\(read) / \(total) 款":"\(read) 款"
+        case .library:
+            let count=total>0 ? "\(read) / \(total) 款":"\(read) 款"
+            return stage == .library && rechecking && !terminal ? "正在补读 · "+count:count
         case .achievements:return scored>0 ? "\(scored) 款 · 解锁 \(earned) 个":(stage.rawValue>1 ? "平台未提供":"等待读取")
         case .prices:
             if prices.prices.isEmpty {return stage.rawValue>2 ? "暂无人民币报价":"已核对 \(processed) 款"}
@@ -1849,12 +1852,29 @@ struct SteamLoginSession:View {
     private func valid(_ ticket:UUID)->Bool {
         !Task.isCancelled && attempt==ticket && phase == .active && browser.url==url && profile.site.accepts(url)
     }
+    // A suspended web process may never resolve the async JS call. The watchdog
+    // runs independently of polling and invalidates that attempt before retry.
+    private func watchLibrary() async {
+        let ticket=attempt
+        var last=status.read
+        while active && status.stage == .library && !status.terminal && valid(ticket) {
+            do {try await Task.sleep(for:.seconds(25))} catch {return}
+            guard valid(ticket),active,status.stage == .library,!status.terminal else {return}
+            if last==status.read {
+                status.failure="Steam 暂时没有返回更多游戏，原有记录已保留。"
+                stop()
+                return
+            }
+            last=status.read
+        }
+    }
     private func updateProgress() async {
         let ticket=attempt
         while active && !status.terminal && status.stage == .library && valid(ticket) {
-            let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0]"
+            let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0,s?.rechecking ? 1:0]"
             if let pair=try? await browser.callAsyncJavaScript(js,arguments:[:],in:nil,contentWorld:.defaultClient) as? [Int],
-                pair.count==4,valid(ticket),status.stage == .library,!status.terminal {
+                pair.count==5,valid(ticket),status.stage == .library,!status.terminal {
+                status.rechecking=pair[4]==1
                 status.read=max(status.read,pair[0]);status.total=max(status.total,pair[1])
                 status.scored=max(status.scored,pair[2]);status.earned=max(status.earned,pair[3])
             }
@@ -2021,5 +2041,6 @@ struct SteamLoginSession:View {
         }
         .task(id:[url?.absoluteString ?? "",String(loading),String(phase == .active),attempt.uuidString]) {await start()}
         .task(id:active) {await updateProgress()}
+        .task(id:active) {await watchLibrary()}
     }
 }

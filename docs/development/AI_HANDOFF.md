@@ -1,5 +1,9 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-28 · Build 15 游戏反馈
+
+先看[本地验证记录](../product/PLAYLOG-BUILD15-FEEDBACK.md)。版本管理只建议跨平台合并，原始数据分开保留。「数据」与「我的」的分工尚待决定。此次仅改 Games 源码，未授权打包或发布。
+
 ## 2026-12-28 · 个人页与踪迹修订
 
 以[最新设计](../architecture/UI_SPEC.md)和[本地检查记录](../product/PLAYLOG-PROFILE-REFINEMENT.md)为准。保留四栏和账号直达，外观进入独立页面。历史展开截图仅用于前后对照。本轮仅源码和本地检查，未授权新的远端运行或发行。

@@ -38,6 +38,41 @@ async function run() {
       '<div data-testid="game-card" data-appid="77"><span data-testid="game-title">Second</span></div>')
     assert.deepEqual(steam.map(x => [x.appId,x.minutes]), [['620',125],['77',undefined]])
 
+    // A nested scrolling element with recycled CSS-module cards. The first
+    // 197 games expose playtime. The remaining cards have titles and art only.
+    const longList = await parse('Steam','https://steamcommunity.com/id/fixture/games/?tab=all',
+      '<p>全部游戏 (602)</p><section style="overflow-y:auto;height:420px;width:370px">' +
+      '<div style="height:18060px;position:relative"><div id="rows" style="position:absolute"></div></div></section>' +
+      '<script>(' + (function() {
+        const scroller=document.querySelector('section'), root=document.getElementById('rows')
+        for(let i=0;i<20;i++) {
+          const row=document.createElement('div')
+          row.className='_x32Fixture'
+          row.innerHTML='<span><img width="20" height="20"></span><b></b><span></span>'
+          row.style.height='30px'
+          root.append(row)
+        }
+        function render(){
+          const offset=Math.floor(scroller.scrollTop/30)
+          root.style.top=offset*30+'px'
+          for(let i=0;i<root.children.length;i++) {
+            const id=1+offset+i,row=root.children[i]
+            row.hidden=id>602
+            if(row.hidden)continue
+            row.querySelector('img').setAttribute('data-src','https://shared.fastly.steamstatic.com/steam/apps/'+id+'/header.jpg')
+            row.querySelector('b').textContent='Game '+id
+            row.lastChild.textContent=id<=197?' 总游戏时间 5 小时':''
+          }
+        }
+        render()
+        scroller.onscroll=render
+      }).toString()+')()</script>')
+    assert.equal(longList.length,602)
+    assert.deepEqual(longList.slice(-1).map(x=>[x.title,x.minutes]),[['Game 602',undefined]])
+    assert.equal(longList.filter(x=>x.minutes===300).length,197)
+    assert.deepEqual(await page.evaluate(()=>[globalThis.playlogReadState.complete,document.querySelector('section').scrollTop]),[true,0])
+    console.log('PASS: Chromium nested Steam viewport, 197 timed and 405 untimed games, scroll restored')
+
     const epicURL = 'https://www.epicgames.com/account/transactions/purchases'
     const epic = await parse('Epic',epicURL,'',[
       {body:{orders:[{items:[{title:'First',offerId:'A'}]}],nextPageToken:'page-two'}},

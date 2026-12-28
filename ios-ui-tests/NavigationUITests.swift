@@ -130,12 +130,29 @@ final class NavigationUITests: XCTestCase {
     @MainActor func testLibraryToolbarAndReturn() {
         let app = launch()
         selectRoot(app,"游戏库")
-        for (id,title) in [("library.versions","版本管理"),("library.shelves","收藏夹"),("library.versions","版本管理")] {
-            tap(app,id)
-            expectPage(app,title)
-            back(app)
-            expectRoot(app,"游戏库")
-        }
+        let bar=app.navigationBars["游戏库"]
+        XCTAssertFalse(bar.buttons["library.shelves"].exists)
+        let ids=["library.versions","library.filters","library.sort","library.presentation"]
+        for id in ids {XCTAssertTrue(bar.buttons[id].waitForExistence(timeout:5))}
+        let positions=ids.map {bar.buttons[$0].frame.midX}
+        XCTAssertEqual(positions,positions.sorted())
+        XCTAssertLessThan(positions[1],bar.frame.midX)
+        XCTAssertGreaterThan(positions[2],bar.frame.midX)
+        tap(app,"library.versions")
+        expectPage(app,"版本管理")
+        tap(app,"versions.refresh")
+        evidence(app,"library-version-matches")
+        back(app)
+        expectRoot(app,"游戏库")
+        tap(app,"library.filters")
+        tap(app,"library.shelves")
+        expectPage(app,"收藏夹")
+        back(app)
+        expectRoot(app,"游戏库")
+        tap(app,"library.versions")
+        expectPage(app,"版本管理")
+        back(app)
+        expectRoot(app,"游戏库")
     }
 
     @MainActor func testTodaySettingsAndRecordingAcrossLaunch() {

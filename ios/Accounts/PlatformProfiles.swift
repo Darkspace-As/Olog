@@ -86,7 +86,9 @@ extension BrowserProfile {
             catch let short as SteamReadFailure {
                 stalled=short.received<=last ? stalled+1:0
                 last=max(last,short.received)
-                if stalled>=2 || pass==7 || short.received>(short.expected ?? Int.max) {throw short}
+                // One unchanged pass after a short result is enough. Avoid a
+                // third scan of a page that has stopped returning new IDs.
+                if stalled>=1 || pass==7 || short.received>(short.expected ?? Int.max) {throw short}
                 try await Task.sleep(for:.milliseconds(430))
             }
         }

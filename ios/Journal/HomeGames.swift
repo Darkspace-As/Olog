@@ -42,7 +42,8 @@ struct CataloguePage<Personal: View>: View {
                             .foregroundStyle(.secondary)
                         if failed { Button("重试") { retry += 1 } }
                         NavigationLink {
-                            StoreSearchScreen(entries: context.rows, base: context.base, key: context.key, region: region)
+                            StoreSearchScreen(entries: context.rows, base: context.base, key: context.key, region: region,
+                                              initialQuery: versions.first?.title ?? "", versions: versions)
                         } label: { Label("在 Steam 中搜索", systemImage: "magnifyingglass") }
                     }
                     personal()

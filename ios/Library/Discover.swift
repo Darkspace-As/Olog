@@ -232,10 +232,21 @@ struct Discover: View {
 
     @ViewBuilder private var recommendations: some View {
         let choices = picks
-        if let first = choices.first {
+        let banners = Array(choices.prefix(6))
+        if !banners.isEmpty {
             VStack(spacing: 5) {
                 HStack { Text("为你推荐").font(.headline.bold()); Spacer(); more("为你推荐", items: choices) }
-                tile(first, banner: true)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(banners) { game in
+                            tile(game, banner: true)
+                                .containerRelativeFrame(.horizontal)
+                                .accessibilityIdentifier("discover.hero."+String(game.id))
+                        }
+                    }.scrollTargetLayout()
+                }.scrollTargetBehavior(.paging)
+                 .aspectRatio(1.85, contentMode: .fit)
+                 .id(region)
             }
         }
         shortcuts
@@ -277,9 +288,9 @@ struct Discover: View {
                     }.scrollTargetLayout()
                 }.scrollTargetBehavior(.viewAligned)
             }
-            if choices.count > 1 {
-                HStack { Text("为你推荐更多").font(.headline.bold()); Spacer(); more("为你推荐更多", items: Array(choices.dropFirst())) }
-                ForEach(Array(stride(from: 1, to: choices.count, by: 7).prefix(4)), id: \.self) { index in
+            if choices.count > banners.count {
+                HStack { Text("为你推荐更多").font(.headline.bold()); Spacer(); more("为你推荐更多", items: Array(choices.dropFirst(banners.count))) }
+                ForEach(Array(stride(from: banners.count, to: choices.count, by: 7).prefix(4)), id: \.self) { index in
                     grid(Array(choices.dropFirst(index).prefix(7)), hero: true)
                 }
             }
@@ -1300,7 +1311,18 @@ struct StoreSearchScreen:View {
     let base:URL?
     let key:String
     let region:String
-    @State private var query=""
+    let versions:[Session]
+    let initialTerm:String?
+    @State private var query:String
+    init(entries:[Session],base:URL?,key:String,region:String,initialQuery:String="",versions:[Session]=[]) {
+        self.entries=entries
+        self.base=base
+        self.key=key
+        self.region=region
+        self.versions=versions
+        initialTerm=StoreSearch.nonemptyQuery(initialQuery)
+        _query=State(initialValue:initialTerm ?? "")
+    }
     @State private var localOnly = false
     @State private var year=0
     @State private var genre=""
@@ -1457,8 +1479,10 @@ struct StoreSearchScreen:View {
                     }else {
                         ForEach(matching,id:\.id) { hit in
                             let item=SteamStore.searchItem(hit)
+                            let origin = !localOnly && term == initialTerm ? versions : []
                             NavigationLink {
-                                SteamDetail(seed:item,entries:entries,base:base,key:key,shopRegion:region)
+                                SteamDetail(seed:item,entries:entries,base:base,key:key,shopRegion:region,
+                                            catalogPlatform:origin.first?.platform ?? "Steam",catalogVersions:origin)
                             } label: {
                                 if localOnly {
                                     // A local query doesn't download covers or contact

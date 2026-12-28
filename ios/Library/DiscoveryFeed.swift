@@ -33,6 +33,9 @@ enum DiscoveryFeed {
                 if item.genres.isEmpty { item.genres = other.genres }
                 item.searchPositivePercent = item.searchPositivePercent ?? other.searchPositivePercent
                 item.reviewCount = item.reviewCount ?? other.reviewCount
+                item.productType = item.productType ?? other.productType
+                item.parentAppID = item.parentAppID ?? other.parentAppID
+                item.comingSoon = item.comingSoon ?? other.comingSoon
                 item.releaseStamp = item.releaseStamp ?? other.releaseStamp
                 item.releaseLabel = item.releaseLabel ?? other.releaseLabel
                 item.searchYear = item.searchYear ?? other.searchYear
@@ -50,21 +53,40 @@ enum DiscoveryFeed {
     }
 
     static func recommended(_ groups: [String:[StoreItem]], owned: Set<Int>, genres: Set<String>, period: Int) -> [StoreItem] {
-        let lists = sections.map { groups[$0] ?? [] }
-        let pool = (0..<(lists.map(\.count).max() ?? 0)).flatMap { index in
-            lists.compactMap { $0.indices.contains(index) ? $0[index] : nil }
+        var seen = Set<Int>()
+        func eligible(_ item: StoreItem) -> Bool {
+            guard item.id > 0, item.comingSoon != true, item.parentAppID == nil,
+                  item.productType == nil || item.productType == "game",
+                  (item.searchPositivePercent ?? 100) >= 70 else { return false }
+            return seen.insert(item.id).inserted
         }
-        var unique = Set<Int>()
-        let available = pool.filter { unique.insert($0.id).inserted && !owned.contains($0.id) }
-        let prioritized = (available.isEmpty ? merge(pool, with: [], board: "") : available).sorted {
+        // Keep storefront rank within each tier. Daily/weekly rotation is
+        // restricted to the leading titles, never the whole mixed feed.
+        let sellers = (groups["热销"] ?? []).filter(eligible)
+        let fresh = sellers.filter { !owned.contains($0.id) }
+        let ranked = fresh.isEmpty ? sellers : fresh
+        func acclaimed(_ item: StoreItem) -> Bool {
+            (item.searchPositivePercent ?? 0) >= 80 && (item.reviewCount ?? 0) >= 1000
+        }
+        let strong = ranked.filter(acclaimed)
+        let other = ranked.filter { !acclaimed($0) }
+        let pool = strong.isEmpty ? other : strong
+        let width = min(6, pool.count)
+        let head = pool.prefix(width).sorted {
             !genres.isDisjoint(with: $0.genres + $0.searchTags) && genres.isDisjoint(with: $1.genres + $1.searchTags)
         }
-        let window = min(prioritized.count, 24)
-        guard window > 0 else { return [] }
-        let start = period % window
-        var result = Array(prioritized[start..<window])
-        result.append(contentsOf: prioritized.prefix(start))
-        result.append(contentsOf: prioritized.dropFirst(window))
+        let start = width == 0 ? 0 : period % width
+        var result = Array(head.dropFirst(start)) + Array(head.prefix(start))
+        result.append(contentsOf: pool.dropFirst(width))
+        if !strong.isEmpty { result.append(contentsOf: other) }
+        if result.count < 6 {
+            let backup = (groups["特惠"] ?? []) + (groups["新品"] ?? [])
+            result.append(contentsOf: backup.filter { !owned.contains($0.id) && acclaimed($0) && eligible($0) })
+        }
+        // A nearly complete library should still have a second slide.
+        if result.count == 1, let next = sellers.first(where: { $0.id != result[0].id }) {
+            result.append(next)
+        }
         return result
     }
 }

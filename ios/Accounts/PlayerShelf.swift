@@ -990,26 +990,29 @@ private struct CoverMatch:View {
     @State private var message=""
     @State private var busy=false
     init(title:String,pick:@escaping (String)->Void) {_query=State(initialValue:title);self.pick=pick}
+    @State private var retry=0
+    @MainActor private func search() async {
+        items=[];message="";busy=false
+        guard let term=StoreSearch.nonemptyQuery(query) else {return}
+        busy=true
+        do {
+            try await Task.sleep(for:.milliseconds(300))
+            let results=try await SteamStore.browse(term)
+            guard !Task.isCancelled,term==StoreSearch.nonemptyQuery(query) else {return}
+            items=results["搜索"] ?? []
+            if items.isEmpty {message="没有匹配的封面"}
+        } catch {
+            guard !Task.isCancelled else {return}
+            message="商店暂不可用"
+        }
+        busy=false
+    }
     var body:some View {
         NavigationStack {
             List {
-                TextField("搜索游戏名",text:$query)
-                Text("搜索会把上面的关键词发给 Steam。点选匹配的游戏图片，不发送账号资料。").font(.caption)
-                Button("搜索封面") {
-                    let term=query
-                    busy=true;items=[];message=""
-                    Task {
-                        defer {busy=false}
-                        do {
-                            let results=try await SteamStore.browse(term)
-                            guard term==query else {return}
-                            items=results["搜索"] ?? []
-                            if items.isEmpty {message="没有找到，请试试英文名。"}
-                        } catch {message="商店暂不可用，请稍后重试。"}
-                    }
-                }.disabled(busy || query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                TextField("搜索游戏名",text:$query).autocorrectionDisabled()
                 if busy {ProgressView()}
-                if !message.isEmpty {Text(message)}
+                if !message.isEmpty {Button(message+" · 重试"){retry+=1}}
                 ForEach(items) { item in
                     Button {pick(item.header)} label:{
                         HStack {
@@ -1019,6 +1022,7 @@ private struct CoverMatch:View {
                     }.buttonStyle(.plain)
                 }
             }.navigationTitle("匹配封面").navigationBarTitleDisplayMode(.inline)
+                .task(id:[query,String(retry)]) {await search()}
                 .toolbar {Button("取消"){dismiss()}}
         }
     }

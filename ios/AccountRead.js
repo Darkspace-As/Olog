@@ -155,7 +155,9 @@ if(consolePage){
  let scrollSample
  function imageID(image){
   if(!image)return
-  for(const source of [image.currentSrc,image.getAttribute?.('data-src'),image.src,...((image.getAttribute?.('srcset')||'')+','+(image.getAttribute?.('data-srcset')||'')).split(',').map(value=>value.trim().split(/\s+/)[0])]){
+  // A recycled image can still display the last downloaded currentSrc.
+  // Prefer the current row's lazy source and declared src during the swap.
+  for(const source of [image.getAttribute?.('data-src'),image.getAttribute?.('src'),image.src,image.currentSrc,...((image.getAttribute?.('srcset')||'')+','+(image.getAttribute?.('data-srcset')||'')).split(',').map(value=>value.trim().split(/\s+/)[0])]){
    if(!source)continue
    try{
     const url=new URL(source,location.href)
@@ -173,30 +175,46 @@ if(consolePage){
   const title=(value||'').trim()
   return title&&title.length<=300&&!/^(?:store page|商店页面|商店|visit store page|成就|achievements|game logo|game cover|capsule|header|library|cover|image)$/i.test(title)&&!totalLabel.test(title)&&!scoreLabel.test(title)?title:''
  }
- // Modern CSS-module names can change without changing the visible card.
- // Infer only a bounded ancestor of a trusted app image, containing that one
- // app and an explicit total-time or achievement marker. Never use a whole list.
- function inferredRow(image,id){
+ // The tail of a playtime-sorted library may have neither time nor badges.
+ // Learn the layout only from positively identified cards in this document.
+ // An isolated store image, promotion or multi-app ancestor is not a game.
+ const rowLayouts=new Set()
+ const unplayed=/(?:^|\n)\s*(?:从未玩过|从未游玩|从未运行过|尚未游玩|尚未玩过|未曾游玩|從未遊玩|從未玩過|never played|not yet played|no playtime(?: on record)?)\s*(?:\n|$)/i
+ function rowTitle(body){
+  for(const line of body.split(/\n/)){
+   const name=line.replace(totalLabel,'').replace(scoreLabel,'').trim()
+   if(!unplayed.test(name)&&plausibleTitle(name))return name
+  }
+ }
+ function inferredRow(image,id,sharedAncestors){
   let card=image.parentElement
   for(let depth=0;card&&depth<6;depth++,card=card.parentElement){
-   if(hidden(card)||card===document.body||card===document.documentElement)break
+   if(hidden(card)||sharedAncestors.has(card)||card===document.body||card===document.documentElement)break
    const ids=new Set([...(card.querySelectorAll?.(imageSelector)||[])].map(imageID).filter(Boolean))
    const links=[...(card.querySelectorAll?.('a[href]')||[])].map(appID).filter(Boolean)
    for(const linked of links)ids.add(linked)
+   if(ids.size>1){sharedAncestors.add(card);break}
    const owner=card.getAttribute?.('data-appid')
    if((owner&&owner!==id)||ids.size!==1||!ids.has(id))break
    const body=card.innerText||card.textContent||''
-   if((totalLabel.test(body)||scoreLabel.test(body)||/(?:hrs?|hours?)\s+on record/i.test(body))&&body.length<=1200)return card
+   if(body.length>1200)break
+   const layout=typeof card.className==='string'&&card.className.trim() ? depth+'|'+card.className.trim():null
+   if(totalLabel.test(body)||scoreLabel.test(body)||/(?:hrs?|hours?)\s+on record/i.test(body)||unplayed.test(body)){
+    if(layout&&rowLayouts.size<64)rowLayouts.add(layout)
+    return card
+   }
+   if(progress.expected&&layout&&rowLayouts.has(layout)&&rowTitle(body))return card
+   if(progress.expected&&rowTitle(body)&&card.querySelector?.('a[href="steam://run/'+id+'"],a[href="steam://rungameid/'+id+'"]')?.href)return card
   }
  }
  function capture(id,card,link,image,inferred=false){
-  if(!id||!/^[1-9]\d{0,9}$/.test(id)||hidden(card))return
+  if(!id||!/^[1-9]\d{0,9}$/.test(id)||Number(id)>4294967295||hidden(card))return
   const owner=card?.getAttribute?.('data-appid')
   if(owner&&owner!==id)return
   const body=card?.innerText||card?.textContent||''
   const title=[card?.querySelector?.(titleSelector)?.textContent,card?.querySelector?.('h2,h3,h4')?.textContent,
     image?.alt,link?.querySelector?.('img')?.alt,link?.textContent,link?.title,
-    ...(inferred?body.split(/\n/).map(value=>value.trim()).filter(Boolean).slice(0,1):[])].map(plausibleTitle).find(Boolean)||''
+    (inferred||owner===id||card?.matches?.(rowSelector))?rowTitle(body):undefined].map(plausibleTitle).find(Boolean)||''
   let fallback=''
   try{fallback=decodeURIComponent(new URL(link.href).pathname.split('/')[3]||'').replaceAll('_',' ')}catch{}
   const name=title||plausibleTitle(fallback)
@@ -294,7 +312,7 @@ if(consolePage){
    // Community app links identify a game only inside a library row.
    if(!card && !link.href.startsWith('https://store.steampowered.com/'))continue
    if(card&&unchanged(card,'card:'+id))continue
-   capture(id,card,link)
+   capture(id,card,link,card?.querySelector?.(imageSelector))
   }
   for(const card of document.querySelectorAll(rowSelector)){
    if(hidden(card))continue
@@ -304,12 +322,15 @@ if(consolePage){
    if(!unchanged(card,'card:'+id))capture(id,card,link,image)
    if(id&&cards.has(id))scrollSample=card
   }
+  // A recycled list may have hundreds of image-only rows. Check a shared
+  // multi-game ancestor just once per frame, never across different frames.
+  const sharedAncestors=new WeakSet()
   for(const image of document.querySelectorAll(imageSelector)){
    const id=imageID(image)
    if(!id)continue
    if(!scrollSample)scrollSample=image
    const known=image.closest?.(rowSelector)
-   const card=known||inferredRow(image,id)
+   const card=known||inferredRow(image,id,sharedAncestors)
    if(!card)continue
    if(unchanged(card,'card:'+id))continue
    const link=[...(card.querySelectorAll?.('a[href]')||[])].find(link=>appID(link)===id)
@@ -322,7 +343,6 @@ if(consolePage){
   progress.scored=scored;progress.earned=earned
  }
  structured()
- collect()
  // Modern Steam pages virtualize the game list. Collect each visible page,
  // including recycled rows. Stop on observed total, timeout, or no progress.
  const expectedText=document.body?.innerText||''
@@ -331,6 +351,7 @@ if(consolePage){
  if(Number.isInteger(expected)&&expected>10000)throw Error('limit')
  if(Number.isInteger(expected)&&expected>=0)progress.expected=expected
  else if(progress.structured)progress.expected=progress.structured
+ collect()
  let scroll=document.scrollingElement
  // Some mobile layouts scroll inside the games panel, not the document.
  const sample=scrollSample||document.querySelector?.(rowSelector)
@@ -349,6 +370,7 @@ if(consolePage){
  const resume=prior&&prior.key===key&&prior.document===document&&prior.expected===progress.expected&&
     Date.now()-prior.time<300000&&prior.scroll===scroll&&cards.size<=prior.rows.size&&
     Array.from(cards.keys()).some(id=>prior.rows.has(id))
+ if(resume)for(const layout of prior.layouts||[])rowLayouts.add(layout)
  if(resume)for(const [id,row] of prior.rows){
   const newer=cards.get(id)
   if(!newer)cards.set(id,row)
@@ -359,6 +381,8 @@ if(consolePage){
  if(scroll&&incomplete()&&(progress.expected||scroll.scrollHeight>scroll.clientHeight+8)){
   const original=scroll.scrollTop
   let stalled=0,noNew=0,position=0
+  let lastGrowth=Date.now()
+  progress.rechecking=!!resume
   const wait=async ms=>{await new Promise(resolve=>setTimeout(resolve,ms));collect()}
   try{
    // Start at the top even if this tab was previously scrolled. Revisit
@@ -370,13 +394,17 @@ if(consolePage){
     scroll.scrollTop=Math.min(height,top+Math.max(1,Math.floor(scroll.clientHeight*0.85)))
     await wait(top===scroll.scrollTop?350:85)
     progress.page=page
-    if(cards.size===before&&cards.size>0&&top!==scroll.scrollTop&&incomplete())await wait(205)
+    if(!progress.structured&&stalled===2)structured()
+    // Re-reading previously collected rows should not incur a network wait
+    // for every viewport. Allow a short grace period for lazy rendering.
+    if(cards.size===before&&cards.size>0&&top!==scroll.scrollTop&&incomplete()&&(!resume||noNew<2))await wait(205)
+    if(cards.size!==before)lastGrowth=Date.now()
+    progress.rechecking=cards.size===before&&cards.size>0&&Date.now()-lastGrowth>=1800
     position=scroll.scrollTop
     stalled=cards.size===before&&top===position&&height===scroll.scrollHeight?stalled+1:0
     noNew=cards.size===before?noNew+1:0
-    if(stalled>=7)break
-    // A repair pass may traverse many screens of already known games.
-    if(!resume&&noNew>=(cards.size===0?5:20))break
+    if(stalled>=7||Date.now()-lastGrowth>=8000)break
+    if(!resume&&noNew>=(cards.size===0?4:20))break
    }
    checkCancelled()
    progress.bottom=stalled>=7&&position+scroll.clientHeight>=scroll.scrollHeight-8
@@ -384,11 +412,12 @@ if(consolePage){
     progress.more=true
     // A short count at the bottom is a reason to rescan gaps from the top.
     globalThis.playlogSteamCheckpoint={document,scroll,key,position:stalled>=7?0:position,
-      time:Date.now(),expected:progress.expected,rows:cards}
+      time:Date.now(),expected:progress.expected,rows:cards,layouts:rowLayouts}
    }
   }finally{scroll.scrollTop=original}
  }
  checkCancelled()
+ progress.rechecking=false
  if(cards.size===0)throw Error('playlog-no-readable-rows')
  progress.complete=progress.expected!=null?cards.size===progress.expected:
      !progress.more&&(progress.bottom===true||progress.structured===cards.size)

@@ -39,6 +39,7 @@ enum PlayerJournalModel {
 def main():
     parts = model_sources() + [
         declaration("Accounts/PlayerShelf.swift", "struct AccountLibraryOverview "),
+        declaration("Library/Library.swift", "enum ShelfReading "),
         declaration("Accounts/PlayerShelf.swift", "enum AccountLibraryQuery "),
         r"""
 let title="Game+"
