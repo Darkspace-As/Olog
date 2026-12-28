@@ -89,6 +89,7 @@ struct Discover: View {
     @State private var lastUpdate: Date?
     @State private var stale = false
     @State private var retry = 0
+    @State private var artRetry=Date.distantPast
     @State private var boardTop = 0
     @State private var platform: LibrarySite = .steam
     private var context: GameContext { GameContext(rows: entries, base: base, key: key, archive: archive) }
@@ -309,7 +310,7 @@ struct Discover: View {
                             LazyVStack(alignment: .leading, spacing: 13) {
                                 recommendations
                             }.padding(.horizontal, 14).padding(.bottom, 24).id("discover.top")
-                        }.refreshable { await load(force: true) }
+                        }.environment(\.artworkRetry,artRetry).refreshable { artRetry=Date();await load(force: true) }
                     } else {
                         DiscoveryBoard(context: context, region: region, owned: owned, seeds: visibleGroups, board: $board, platform: $platform, scrollSignal: boardTop)
                     }
@@ -339,7 +340,7 @@ struct Discover: View {
                 }
              }
              .task(id:requestKey) { await load() }
-             .onChange(of: retry) { _, _ in Task { await load(force: true) } }
+             .onChange(of: retry) { _, _ in artRetry=Date();Task { await load(force: true) } }
              .onChange(of: scene) { _, phase in if phase == .active { date = .now } }
              .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in date = .now }
         }

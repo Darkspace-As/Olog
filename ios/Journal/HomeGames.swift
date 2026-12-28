@@ -141,6 +141,7 @@ struct GameRail: View {
     var random = false
     var large = false
     var poster = false
+    var open:(@MainActor (PlayLogRootRoute)->Void)?=nil
     @State private var order = [Int]()
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.playlogLayout) private var layout
@@ -150,11 +151,11 @@ struct GameRail: View {
         return Array(games.prefix(8))
     }
 
-    private func tile(_ game: HomeGame) -> some View {
-        PlayLogRootLink {
-            HomeGameDetail(row: game.row, context: context)
-        } label: {
-            if poster {
+    @ViewBuilder private func tile(_ game: HomeGame) -> some View {
+        if poster,let open {
+            Button {
+                open(PlayLogRootRoute {HomeGameDetail(row:game.row,context:context)})
+            } label:{
                 VStack(alignment: .leading, spacing: 7) {
                     GameCover(title: game.row.title, source: game.row.cover ?? "",
                               steam: game.row.platform == "Steam" ? Int(game.row.appId ?? "") : nil, shape: .poster)
@@ -164,8 +165,11 @@ struct GameRail: View {
                     Text(game.row.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(game.row.platform).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.frame(width: size.isAccessibilitySize ? 156 : 106)
+                 .contentShape(Rectangle())
                  .accessibilityElement(children: .combine)
-            } else {
+            }.buttonStyle(.plain).accessibilityIdentifier("home.library."+game.row.id)
+        } else {
+            PlayLogRootLink { HomeGameDetail(row:game.row,context:context) } label:{
             HomeCover(row: game.row)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -179,8 +183,8 @@ struct GameRail: View {
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(game.row.title + "，" + game.subtitle)
-            }
-        }.buttonStyle(.plain)
+            }.buttonStyle(.plain)
+        }
     }
 
     var body: some View {

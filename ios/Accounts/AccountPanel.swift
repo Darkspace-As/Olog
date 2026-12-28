@@ -6,6 +6,7 @@ import CryptoKit
 struct AccountPanel:View {
     @Environment(\.gameAutomaticRefreshAllowed) private var automaticAllowed
     @State private var profile:BrowserProfile
+    @AppStorage("playlog.epic.showUncovered") private var includeMissing=true
     let base:URL?
     let key:String
     let sources:[ImportedLibrary]
@@ -48,8 +49,11 @@ struct AccountPanel:View {
         _web=State(initialValue:startWeb)
     }
     private var needsID:Bool {profile.site == .psn || profile.site == .xbox}
+    private var displayLibrary:[Candidate] {
+        profile.site == .epic && !includeMissing && !selectingGames ? profile.library.filter(\.hasEpicCover):profile.library
+    }
     private var filtered:[Candidate] {
-        AccountLibraryQuery.filtered(profile.library,search:search,time:timeFilter)
+        AccountLibraryQuery.filtered(displayLibrary,search:search,time:timeFilter)
     }
     @discardableResult private func accept(_ value:BrowserProfile,compare:Bool=true) -> Bool {
         guard value.id == profile.id,save(value) else {message="保存失败，请重新进入账号页。";return false}
@@ -248,37 +252,48 @@ struct AccountPanel:View {
         var failures=0
         var changed=false
         defer {matchingArt=false;if changed {plan=nil;comparison+=1}}
-        for candidate in candidates {
+        // Match exact, unique local Steam titles first. Avoid disclosing
+        // game names when this device already has a safe link.
+        let local=(try? LocalJournal.read()) ?? []
+        let matches=await Task.detached(priority:.utility) {EpicCoverIndex(local)}.value
+        let priority=candidates.sorted { a,b in
+            if a.cover.isEmpty != b.cover.isEmpty {return a.cover.isEmpty}
+            return (a.minutes ?? 0) > (b.minutes ?? 0)
+        }
+        let matched=priority.filter{matches.id($0) != nil}
+        let pending=priority.filter{matches.id($0)==nil}
+        let work=matched+pending
+        var start=0
+        while start<work.count {
             guard !Task.isCancelled,!web,scene == .active,profile.lastRead==read,
                   automaticAllowed,profile.mayAutoMatchCatalogue else {return}
-            do {
-                let generation=profileGeneration
-                let (id,image,native,name)=try await candidate.resolveEpicCatalogue()
-                guard !Task.isCancelled,!web,scene == .active,profile.lastRead==read,
-                      automaticAllowed,profile.mayAutoMatchCatalogue,
-                      generation==profileGeneration,ledgerIsCurrent() else {return}
-                var copy=profile
-                try copy.completeCatalogue(candidate,steamID:id,artwork:image,nativeArtwork:native,steamTitle:name)
-                let artwork=copy.catalogueArtwork(existing:try LocalJournal.read(),product:candidate.id)
-                guard accept(copy,compare:false) else {
-                    GameDiagnostics.shared.record(.accountChanged)
-                    return
-                }
-                changed=true
-                if !artwork.isEmpty {
-                    do {_=try LocalJournal.save(artwork)}
-                    catch {
-                        GameDiagnostics.shared.record(.accountImportFailed)
-                        return
-                    }
-                }
-                failures=0
-            }catch{
-                if Task.isCancelled {return}
+            let generation=profileGeneration
+            let stop=start<matched.count ? min(start+40,matched.count):min(start+3,work.count)
+            let batch=Array(work[start..<stop])
+            let results=await EpicCoverIndex.resolve(batch,using:matches)
+            guard !Task.isCancelled,!web,scene == .active,profile.lastRead==read,
+                  automaticAllowed,profile.mayAutoMatchCatalogue,generation==profileGeneration,
+                  ledgerIsCurrent() else {return}
+            if results.isEmpty {
                 failures+=1
                 if failures>=3 {GameDiagnostics.shared.record(.catalogueUnavailable);return}
+            } else {
+                var copy=profile
+                do {
+                    var edits=[Session]()
+                    let journal=try LocalJournal.read()
+                    for r in results {
+                        try copy.completeCatalogue(r.game,steamID:r.id,artwork:r.image,nativeArtwork:r.native,steamTitle:r.name)
+                        edits+=copy.catalogueArtwork(existing:journal,product:r.game.id)
+                    }
+                    guard accept(copy,compare:false) else {GameDiagnostics.shared.record(.accountChanged);return}
+                    changed=true
+                    if !edits.isEmpty {_ = try LocalJournal.save(edits)}
+                    failures=0
+                } catch {GameDiagnostics.shared.record(.accountImportFailed);return}
             }
-            do {try await Task.sleep(for:.milliseconds(500))}catch{return}
+            start=stop
+            if start>matched.count {do {try await Task.sleep(for:.milliseconds(650))}catch{return}}
         }
     }
     @State private var selectingGames=false
@@ -294,7 +309,7 @@ struct AccountPanel:View {
     }
     private var libraryControls:some View {
         VStack(spacing:PlayLogUI.small) {
-            AccountLibraryToolbar(count:filtered.count,total:profile.library.filter(AccountLibraryOverview.included).count,
+            AccountLibraryToolbar(count:filtered.count,total:displayLibrary.filter(AccountLibraryOverview.included).count,
                                   search:$search,timeFilter:$timeFilter,ordering:$ordering,grid:$grid,
                                   selectGames:selectingGames ? nil : {selectingGames=true},site:profile.site)
             if selectingGames {
@@ -384,7 +399,7 @@ struct AccountPanel:View {
                             Text("全部游戏")
                             Image(systemName:"chevron.right").font(.caption2.bold())
                         }.font(.subheadline).frame(maxWidth:.infinity,minHeight:44)
-                            .background(.white.opacity(0.065),in:.rect(cornerRadius:5))
+                            .background(.white.opacity(0.065),in:.rect(cornerRadius:PlayLogUI.compactRadius))
                     }.buttonStyle(.plain).accessibilityIdentifier("account.games.expand")
                 }
                 if !overview.games.isEmpty && !filtering && !selectingGames {
@@ -501,6 +516,11 @@ struct AccountPanel:View {
     private var management:some View {
         List {
             header.disabled(lookup != nil)
+            if profile.site == .epic {
+                Section("游戏封面") {
+                    Toggle("显示没有封面的游戏",isOn:$includeMissing).accessibilityIdentifier("epic.showUncovered")
+                }
+            }
             if !profile.library.isEmpty {
                 Section {
                     NavigationLink {BattleCardSettings(profile:profile)} label:{
@@ -579,7 +599,13 @@ struct AccountPanel:View {
             }
         }
         .fullScreenCover(isPresented:$web) {
-            LoginSheet(profile:profile,base:base,key:key,isCurrent:ledgerIsCurrent,save:{accept($0)}).id(profile.id)
+            if profile.site == .steam {
+                NavigationStack {
+                    SteamLoginSession(profile:profile,local:base==nil,isCurrent:ledgerIsCurrent,save:{accept($0)})
+                }.id(profile.id)
+            } else {
+                LoginSheet(profile:profile,base:base,key:key,isCurrent:ledgerIsCurrent,save:{accept($0)}).id(profile.id)
+            }
         }
         .sheet(item:$editingGame) { game in
             ConsoleEntry(game:game,site:profile.site) { entry in

@@ -853,7 +853,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     var body: some View {
         TabView(selection:$activeTab) {
             ForEach(NavigationGlyph.ordered(tabOrder),id:\.self) { tab in
-                Tab(tab.title, systemImage: tab.symbol, value: tab) { page(tab) }
+                Tab(tab.title, systemImage: tab.symbol, value: tab) { page(tab).environment(\.compactTabGlyph,tab) }
             }
         }.modifier(PlayLogNativeTabs()).environmentObject(versionGroups).environmentObject(personal).environment(\.playlogArchive,archiveId).environment(\.playlogProof,archiveChanged ? nil : historyProof).tint(palette.accent).environment(\.playlogAccent,palette.accent).environment(\.playlogLayout,layout).environment(\.playlogPalette,palette).environment(\.playlogGlass,appearanceGlass).preferredColorScheme(themeMode.scheme)
         .alert("合并本机游戏档案？",isPresented:$showLocalMerge) {

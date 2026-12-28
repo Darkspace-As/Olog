@@ -77,6 +77,23 @@ extension BrowserProfile {
     }
 
     @MainActor func preview(in browser:WKWebView) async throws -> AccountReading {
+        let target=browser.url
+        var last=0,stalled=0
+        for pass in 0..<8 {
+            try Task.checkCancellation()
+            guard browser.url==target else {throw LedgerError.stale}
+            do {return try await readPass(in:browser)}
+            catch let short as SteamReadFailure {
+                stalled=short.received<=last ? stalled+1:0
+                last=max(last,short.received)
+                if stalled>=2 || pass==7 || short.received>(short.expected ?? Int.max) {throw short}
+                try await Task.sleep(for:.milliseconds(430))
+            }
+        }
+        throw LedgerError.stale
+    }
+
+    @MainActor private func readPass(in browser:WKWebView) async throws -> AccountReading {
         guard let url=browser.url,site.accepts(url),
               let file=Bundle.main.url(forResource:"AccountRead",withExtension:"js") else {throw LedgerError.invalid}
         if site == .steam {
@@ -113,6 +130,13 @@ extension BrowserProfile {
         let owner = site == .steam ? url.pathComponents.dropFirst().prefix(2).joined(separator:"/") : nil
         let expected=try? await browser.callAsyncJavaScript("return globalThis.playlogReadState?.expected ?? null",arguments:[:],in:nil,contentWorld:.defaultClient) as? Int
         guard browser.url==url,!Task.isCancelled else {throw LedgerError.stale}
+        if site == .steam {
+            let complete=try await browser.callAsyncJavaScript("return globalThis.playlogReadState?.complete === true",
+                arguments:[:],in:nil,contentWorld:.defaultClient)
+            guard (complete as? Bool)==true,expected==nil || expected==rows.count else {
+                throw SteamReadFailure(received:rows.count,expected:expected)
+            }
+        }
         var enriched=self
         if [.epic,.psn,.xbox].contains(site) {
             // Read only explicitly labelled fields on the active account page.
@@ -297,5 +321,44 @@ extension Candidate {
         // A confirmed Steam App ID supplies a localized name, not entitlement
         // or personal progress. A failed details request leaves it retryable.
         return (id,detail?.image ?? hit?.image,nil,detail?.name)
+    }
+}
+
+struct EpicCoverIndex {
+    private var ids=[String:Set<Int>]()
+    init(_ local:[Session]) {
+        for row in local where row.deleted != true && row.platform=="Steam" {
+            guard let raw=row.appId,let id=Candidate.steamProduct(raw) else {continue}
+            let name=StoreSearch.catalogueTitleKey(row.title)
+            if !name.isEmpty {ids[name,default:[]].insert(id)}
+        }
+    }
+    func id(_ game:Candidate)->Int? {
+        guard game.canMatchBaseGame,game.steamMetadataID==nil,
+              let hits=ids[StoreSearch.catalogueTitleKey(game.title)],hits.count==1 else {return nil}
+        return hits.first
+    }
+    struct Match {
+        let game:Candidate
+        let id:Int?
+        let image:String?
+        let native:String?
+        let name:String?
+    }
+    static func resolve(_ games:[Candidate],using index:Self) async ->[Match] {
+        await withTaskGroup(of:Match?.self) { group in
+            for game in games {
+                group.addTask {
+                    if let id=index.id(game) {
+                        return Match(game:game,id:id,image:nil,native:nil,name:game.title)
+                    }
+                    guard let result=try? await game.resolveEpicCatalogue() else {return nil}
+                    return Match(game:game,id:result.id,image:result.image,native:result.native,name:result.name)
+                }
+            }
+            var list=[Match]()
+            for await hit in group {if let hit {list.append(hit)}}
+            return list
+        }
     }
 }

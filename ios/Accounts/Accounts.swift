@@ -342,7 +342,6 @@ struct LoginSheet: View {
     @State private var readPage=0
     @State private var readCount=0
     @State private var reportedTotal=0
-    @State private var steamLoginInProgress=false
     @State private var observedCovers=0
     @State private var error = ""
     @State private var address = ""
@@ -380,8 +379,8 @@ struct LoginSheet: View {
 
     @MainActor func read(automatic: Bool = false) async {
         guard !Task.isCancelled,phase == .active,!busy,identityReview==nil,accountPage,
-              (!automatic || (automaticAllowed && !identityDeclined && items.isEmpty &&
-                              profile.accessIssue?.requiresConfirmation != true)) else {return}
+              (!automatic || ((automaticAllowed || automaticLocal) && !identityDeclined && items.isEmpty &&
+                              (automaticLocal || profile.accessIssue?.requiresConfirmation != true))) else {return}
         guard isCurrent() else {error="账号已变动，请重新进入。";identityDeclined=true;return}
         let target=browser.url,ticket=loadTicket
         autoReading=automatic
@@ -390,8 +389,12 @@ struct LoginSheet: View {
         do {
             let reading=try await profile.preview(in:browser)
             guard browser.url==target,accountPage,loadTicket==ticket,!Task.isCancelled,phase == .active,
-                  !automatic || automaticAllowed else {return}
+                  !automatic || automaticAllowed || automaticLocal else {return}
             guard isCurrent() else {error="读取期间账号已变动，保留本机修改。";identityDeclined=true;return}
+            if let total=reading.expected,reading.rows.count<total {
+                self.error="仅收到 \(reading.rows.count) / \(total) 项，平台没有返回完整记录，已保留原数据。"
+                return
+            }
             if reading.changedName {
                 identityReview=IdentityReview(reading:reading,target:target,ticket:ticket,automatic:automatic)
                 askingIdentity=true
@@ -401,7 +404,7 @@ struct LoginSheet: View {
             applyReading(reading)
         } catch {
             guard !Task.isCancelled,loadTicket==ticket,phase == .active,
-                  browser.url==target,accountPage,!automatic || automaticAllowed,isCurrent() else {return}
+                  browser.url==target,accountPage,!automatic || automaticAllowed || automaticLocal,isCurrent() else {return}
             let message:String
             let reason:ProfileAccess
             switch error {
@@ -416,7 +419,7 @@ struct LoginSheet: View {
             profile.failed(reason,message:message)
             if reason.requiresConfirmation {identityDeclined=true}
             if !save(profile) {self.error="账号状态写入失败。"}
-            else if reason.requiresConfirmation || !automatic || profile.site.console || error is LedgerError {self.error=message}
+            else if reason.requiresConfirmation || !automatic || automaticLocal || profile.site.console || error is LedgerError {self.error=message}
         }
     }
 
@@ -462,7 +465,7 @@ struct LoginSheet: View {
         // Cancel suppresses automatic retry until a user explicitly reads again.
         identityDeclined=true
         guard accepted,phase == .active,browser.url==review.target,accountPage,loadTicket==review.ticket,
-              (!review.automatic || automaticAllowed),isCurrent() else {
+              (!review.automatic || automaticAllowed || automaticLocal),isCurrent() else {
             error="未确认网页玩家。保留原账号和游戏，请核对后重新读取或另建账号。";return
         }
         identityDeclined=false
@@ -545,6 +548,7 @@ struct LoginSheet: View {
         } catch { self.error = base == nil ? "本机保存失败，请稍后重试。" : "未确认同步结果。可安全重试，原有游戏及记录不会被清空。" }
     }
 
+    private var automaticLocal:Bool {base==nil && (profile.site == .epic || profile.site == .gog)}
     private var webContent:some View {
         VStack {
             HStack {
@@ -557,6 +561,7 @@ struct LoginSheet: View {
                     .font(.caption).foregroundStyle(.orange)
             }
             StoreBrowser(browser:browser,error:$error)
+            if !automaticLocal {
             Text(automaticAllowed && profile.accessIssue?.requiresConfirmation != true
                  ? profile.site.hint:"自动检查已暂停，可点“读取游戏”。")
                 .font(.caption).foregroundStyle(.secondary)
@@ -566,6 +571,7 @@ struct LoginSheet: View {
                     Button(busy ? "读取中…" : "读取游戏") {Task{await read()}}
                         .disabled(!accountPage || busy)
                 }.buttonStyle(.bordered)
+            }
             }
         }
     }
@@ -588,19 +594,7 @@ struct LoginSheet: View {
         }
         if let expectedCount,observed.count<expectedCount {
             ProgressView(value:Double(observed.count),total:Double(expectedCount)).tint(.orange)
-            if profile.site == .steam {
-                Button {
-                    continueReading()
-                    Task {
-                        await Task.yield()
-                        await read()
-                    }
-                } label: {
-                    Label("继续读取剩余 \(expectedCount-observed.count) 项",systemImage:"arrow.down.circle.fill")
-                }.buttonStyle(.borderedProminent).disabled(busy)
-            } else {
-                Label("尚未读全，已保留上次记录",systemImage:"exclamationmark.circle").foregroundStyle(.orange)
-            }
+            Label("尚未读全，已保留上次记录",systemImage:"exclamationmark.circle").foregroundStyle(.orange)
         }
         if items.count>observed.count {
             LabeledContent("本次未显示，已保留",value:"\(items.count-observed.count) 项")
@@ -667,9 +661,36 @@ struct LoginSheet: View {
     }
     private var sheetContent:some View {
         VStack {
-            if items.isEmpty {webContent}else{resultContent}
-            if !error.isEmpty {Text(error).font(.footnote).foregroundStyle(.red)}
-        }.overlay{busyOverlay}
+            if automaticLocal {
+                ZStack {
+                    webContent.allowsHitTesting(!busy && items.isEmpty)
+                    if busy || !items.isEmpty || !error.isEmpty {
+                        VStack(spacing:24) {
+                            PlatformMark(site:profile.site,size:40)
+                            Text(!error.isEmpty ? "读取失败":(busy ? "正在读取 "+store:"读取完成")).font(.title2.bold())
+                            if busy {
+                                Text(progressText).monospacedDigit()
+                                if reportedTotal>0 {ProgressView(value:min(1,Double(readCount)/Double(reportedTotal)))}
+                                else {ProgressView().progressViewStyle(.linear)}
+                                Button("取消"){Task{await stopReading();dismiss()}}.buttonStyle(.glass)
+                            } else if !error.isEmpty {
+                                Text(error).font(.callout).foregroundStyle(.orange)
+                                HStack {
+                                    Button("返回"){dismiss()}.buttonStyle(.glass)
+                                    Button("重试"){identityDeclined=false;items=[];visitLibrary()}.buttonStyle(.glassProminent)
+                                }
+                            } else {
+                                Text(importedCountText).font(.headline.monospacedDigit())
+                                Text(importResult).foregroundStyle(.secondary)
+                                Button("完成"){dismiss()}.buttonStyle(.glassProminent)
+                            }
+                        }.padding(24).frame(maxWidth:.infinity,maxHeight:.infinity)
+                            .background(Color(red:0.055,green:0.086,blue:0.14).ignoresSafeArea()).environment(\.colorScheme,.dark)
+                    }
+                }
+            } else if items.isEmpty {webContent}else{resultContent}
+            if !automaticLocal && !error.isEmpty {Text(error).font(.footnote).foregroundStyle(.red)}
+        }.overlay{if !automaticLocal {busyOverlay}}
     }
 
     @MainActor private func monitorReadProgress() async {
@@ -702,33 +723,18 @@ struct LoginSheet: View {
     }
     private func observeURL(_ url:URL?) {
         address=url?.host ?? ""
-        if profile.site == .steam,let url,url.scheme=="https",
-           url.host=="steamcommunity.com" || url.host=="store.steampowered.com",
-           url.path.hasPrefix("/login") {steamLoginInProgress=true}
-        if profile.site.accepts(url) {steamLoginInProgress=false}
         let next=url?.absoluteString ?? ""
         if pageURL != next {pageURL=next;loadTicket=UUID()}
     }
     private func observeLoading(_ loading:Bool) {
-        // Steam can redirect a completed sign-in to the community front page.
-        // Resolve only /my/games, never follow another player's profile.
-        if !loading,steamLoginInProgress,phase == .active,automaticAllowed,!browsingMore,
-           !busy,items.isEmpty,profile.accessIssue?.requiresConfirmation != true,
-           let url=browser.url,url.scheme=="https",url.host=="steamcommunity.com",
-           url.path.isEmpty || url.path=="/" || url.path=="/my" || url.path=="/my/" ||
-             url.path.range(of:"^/(profiles|id)/[A-Za-z0-9_-]+/?$",options:.regularExpression) != nil {
-            steamLoginInProgress=false
-            visitLibrary()
-            return
-        }
         if phase == .active && automaticAllowed && !browsingMore && !profile.site.console && profile.site != .steam && !loading && accountPage && items.isEmpty && !busy {
             Task {await read(automatic:true)}
         }
     }
     @MainActor private func readWhenReady() async {
         // A SPA can arrive at the account page before its session is ready.
-        guard phase == .active,automaticAllowed,accountPage,!browsingMore,profile.site != .nintendo,
-              profile.accessIssue?.requiresConfirmation != true else {return}
+        guard phase == .active,automaticAllowed || automaticLocal,accountPage,!browsingMore,profile.site != .nintendo,
+              automaticLocal || profile.accessIssue?.requiresConfirmation != true else {return}
         if profile.site.console && browser.url?.lastPathComponent.lowercased() != profile.externalID?.lowercased() {return}
         let ticket=loadTicket
         var attempts=0
@@ -740,6 +746,7 @@ struct LoginSheet: View {
                 attempts+=1
                 await read(automatic:true)
             }
+            if automaticLocal && !error.isEmpty {return}
             if profile.accessIssue == .signIn {return}
             if profile.site == .steam,attempts>=4,items.isEmpty,!busy {
                 if profile.accessIssue == .noResults || profile.accessIssue == .unavailable {
@@ -770,13 +777,14 @@ struct LoginSheet: View {
                 if new != .active {invalidateReading(automaticOnly:false)}
             }
             .onChange(of:automaticAllowed) {_,allowed in
-                if !allowed {invalidateReading(automaticOnly:true)}
+                if !allowed && !automaticLocal {invalidateReading(automaticOnly:true)}
             }
             .onAppear {
                 alias = profile.alias
                 if browser.url == nil { visitLibrary() }
             }
         }
+        .preferredColorScheme(automaticLocal ? .dark:nil)
         .alert("网页昵称发生变化",isPresented:$askingIdentity) {
             Button("确认仍是同一玩家"){reviewIdentity(accepted:true)}
             Button("取消，保留原账号",role:.cancel){reviewIdentity(accepted:false)}
@@ -1698,5 +1706,320 @@ struct AccountPresentationPage:View {
             }
         }.environment(\.editMode,.constant(.active))
             .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"平台偏好管理"))
+    }
+}
+
+// A user opening the sign-in screen has initiated a foreground import. The
+// preference for scheduled public reads is independent of this request.
+struct SteamImportStatus {
+    enum Stage:Int,CaseIterable {
+        case library,achievements,prices,wishlist,cart,save
+        var title:String {["游戏库","成就","账号估值","心愿单","购物车","保存游戏库"][rawValue]}
+        var glyph:String {["square.grid.2x2","trophy","yensign.circle","heart","cart","tray.and.arrow.down"][rawValue]}
+    }
+    var stage=Stage.library
+    var read=0,total=0,scored=0,earned=0,processed=0
+    var prices=AccountValue()
+    var wishes:Int?
+    var cart:Int?
+    var done=false
+    var failure:String?
+    var result=""
+    var terminal:Bool {done || failure != nil}
+    func label(_ item:Stage)->String {
+        switch item {
+        case .library:return total>0 ? "\(read) / \(total) 款":"\(read) 款"
+        case .achievements:return scored>0 ? "\(scored) 款 · 解锁 \(earned) 个":(stage.rawValue>1 ? "平台未提供":"等待读取")
+        case .prices:
+            if prices.prices.isEmpty {return stage.rawValue>2 ? "暂无人民币报价":"已核对 \(processed) 款"}
+            return "¥"+prices.total+" · \(prices.prices.count) 款有报价"
+        case .wishlist:return wishes.map{"\($0) 款"} ?? (stage.rawValue>3 ? "商店未提供":"等待读取")
+        case .cart:return cart.map{"\($0) 件"} ?? (stage.rawValue>4 ? "商店未提供":"等待读取")
+        case .save:return done ? result:(failure != nil ? "未完成":"写入中")
+        }
+    }
+    func available(_ item:Stage)->Bool {
+        switch item {
+        case .achievements:return scored>0
+        case .prices:return !prices.prices.isEmpty
+        case .wishlist:return wishes != nil
+        case .cart:return cart != nil
+        default:return true
+        }
+    }
+    func fraction(_ item:Stage)->Double? {
+        if item == .library && total>0 {return min(1,Double(read)/Double(total))}
+        if item == .prices && read>0 {return min(1,Double(processed)/Double(read))}
+        return nil
+    }
+}
+
+struct SteamImportScreen:View {
+    let status:SteamImportStatus
+    let close:()->Void
+    let retry:()->Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private func row(_ item:SteamImportStatus.Stage)->some View {
+        let finished=status.done || status.stage.rawValue>item.rawValue
+        let active=status.stage==item && !status.done
+        let failed=active && status.failure != nil
+        let available=status.available(item)
+        let tone:Color=failed ? .orange:(finished && !available ? .secondary:.cyan)
+        return VStack(alignment:.leading,spacing:9) {
+            HStack(spacing:9) {
+                Image(systemName:item.glyph).foregroundStyle(active || finished ? tone:Color.secondary).frame(width:21)
+                Text(item.title).font(.subheadline.weight(.medium))
+                Spacer(minLength:2)
+                Text(finished || active || (item == .achievements && status.scored>0) ? status.label(item):"等待")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                    .contentTransition(.numericText())
+                if finished || failed {
+                    Image(systemName:failed ? "exclamationmark.circle.fill":(available ? "checkmark.circle.fill":"minus.circle"))
+                        .font(.caption).foregroundStyle(tone)
+                }
+            }
+            if active && !failed && status.fraction(item)==nil {
+                ProgressView().progressViewStyle(.linear).tint(tone)
+            } else {
+                ProgressView(value:finished ? 1:(status.fraction(item) ?? 0)).tint(tone)
+            }
+        }.accessibilityElement(children:.combine)
+    }
+    var body:some View {
+        VStack(spacing:0) {
+            ScrollView {
+                VStack(alignment:.leading,spacing:23) {
+                    HStack {
+                        PlatformMark(site:.steam,size:32)
+                        Text(status.failure != nil ? "读取失败":(status.done ? "读取完成":"正在同步 Steam"))
+                            .font(.title2.bold())
+                    }.padding(.top,24)
+                    ForEach(SteamImportStatus.Stage.allCases,id:\.rawValue) {row($0)}
+                    if let problem=status.failure {
+                        Text(problem).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                    }
+                }.frame(maxWidth:560).padding(22)
+            }
+            HStack(spacing:12) {
+                if status.failure != nil {
+                    Button("返回",action:close).buttonStyle(.glass)
+                    Button("重试",action:retry).buttonStyle(.glassProminent)
+                } else if status.done {
+                    Button("完成",action:close).buttonStyle(.glassProminent).accessibilityIdentifier("steam.finish")
+                } else {
+                    Button("取消",action:close).buttonStyle(.glass)
+                }
+            }.controlSize(.large).padding(.vertical,14)
+        }.background(LinearGradient(colors:[Color(red:0.065,green:0.115,blue:0.18),Color(red:0.025,green:0.033,blue:0.05)],
+                                     startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea())
+        .environment(\.colorScheme,.dark).tint(.cyan)
+        .animation(reduced ? nil:.easeOut(duration:0.2),value:status.stage.rawValue)
+    }
+}
+
+struct SteamLoginSession:View {
+    let profile:BrowserProfile
+    let local:Bool
+    let isCurrent:()->Bool
+    let save:(BrowserProfile)->Bool
+    @State private var browser:WKWebView
+    @State private var url:URL?
+    @State private var loading=true
+    @State private var awaitingRedirect=false
+    @State private var error=""
+    @State private var active=false
+    @State private var attempt=UUID()
+    @State private var status=SteamImportStatus()
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    init(profile:BrowserProfile,local:Bool,isCurrent:@escaping ()->Bool,save:@escaping (BrowserProfile)->Bool) {
+        self.profile=profile;self.local=local;self.isCurrent=isCurrent;self.save=save
+        _browser=State(initialValue:profile.makeBrowser())
+    }
+    private func stop() {
+        attempt=UUID()
+        browser.evaluateJavaScript("if(globalThis.playlogReadState)globalThis.playlogReadState.cancelled=true",
+            in:nil,in:.defaultClient,completionHandler:nil)
+    }
+    private func close() {stop();browser.stopLoading();dismiss()}
+    private func visit() {
+        stop();error="";status=SteamImportStatus();active=false;awaitingRedirect=false
+        if let page=profile.page {browser.load(URLRequest(url:page,timeoutInterval:30))}
+    }
+    private func valid(_ ticket:UUID)->Bool {
+        !Task.isCancelled && attempt==ticket && phase == .active && browser.url==url && profile.site.accepts(url)
+    }
+    private func updateProgress() async {
+        let ticket=attempt
+        while active && !status.terminal && status.stage == .library && valid(ticket) {
+            let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0]"
+            if let pair=try? await browser.callAsyncJavaScript(js,arguments:[:],in:nil,contentWorld:.defaultClient) as? [Int],
+                pair.count==4,valid(ticket),status.stage == .library,!status.terminal {
+                status.read=max(status.read,pair[0]);status.total=max(status.total,pair[1])
+                status.scored=max(status.scored,pair[2]);status.earned=max(status.earned,pair[3])
+            }
+            do {try await Task.sleep(for:.milliseconds(360))}catch{return}
+        }
+    }
+
+    // The store has a different origin. Inspect only visible count labels on
+    // its own page, after matching the public profile. Never export login data.
+    private func storeCounts(_ owner:String) async ->(Int?,Int?) {
+        guard profile.site.publicPlayer(owner)==owner else {return (nil,nil)}
+        let store=profile.makeBrowser()
+        store.frame=CGRect(x:0,y:0,width:1024,height:768)
+        store.load(URLRequest(url:URL(string:"https://store.steampowered.com/")!,timeoutInterval:9))
+        defer {store.stopLoading()}
+        let js = #"""
+        if(location.origin!=='https://store.steampowered.com')return []
+        const avatar=document.querySelector('#global_actions a.user_avatar, #global_actions a[href*="steamcommunity.com/profiles/"], #global_actions a[href*="steamcommunity.com/id/"]')
+        if(!avatar)return []
+        const who=new URL(avatar.href)
+        if(who.origin!=='https://steamcommunity.com'||who.pathname.replace(/^\/|\/$/g,'')!==owner)return []
+        function count(q){
+          for(const el of document.querySelectorAll(q)){
+            const m=el.textContent.normalize('NFKC').match(/\b([0-9][0-9,]{0,6})\b/)
+            if(m)return Number(m[1].replaceAll(',',''))
+          }
+          return -1
+        }
+        return [count('#wishlist_link,#wishlist_link_count,#wishlist_item_count_value'),count('#cart_link,#cart_item_count_value,#cart_status_data')]
+        """#
+        var counts:(Int?,Int?)=(nil,nil)
+        for _ in 0..<18 {
+            do {try await Task.sleep(for:.milliseconds(350))}catch{return (nil,nil)}
+            guard !store.isLoading,store.url?.host=="store.steampowered.com" else {continue}
+            if let values=try? await store.callAsyncJavaScript(js,arguments:["owner":owner],in:nil,contentWorld:.defaultClient) as? [Int],values.count==2 {
+                counts=(values[0]>=0 ? values[0]:nil,values[1]>=0 ? values[1]:nil)
+                if counts.0 != nil && counts.1 != nil {break}
+            }
+        }
+        return counts
+    }
+
+    private func importGames(_ ticket:UUID) async throws {
+        var reading:AccountReading?
+        for pass in 0..<4 {
+            guard valid(ticket) else {throw CancellationError()}
+            do {reading=try await profile.preview(in:browser);break}
+            catch ProfileReadIssue.empty where pass<3 {try await Task.sleep(for:.seconds(2))}
+        }
+        guard let reading,let owner=reading.observedOwner else {throw ProfileReadIssue.empty}
+        guard valid(ticket),isCurrent() else {throw LedgerError.stale}
+        let games=reading.rows
+        status.total=reading.expected ?? games.count;status.read=games.count
+        status.stage = .achievements
+        let stats=AccountLibraryOverview(games)
+        status.scored=stats.earnedCoverage;status.earned=stats.knownEarned ?? 0
+        var updated=reading.profile
+        var list=updated.library
+        let positions=Dictionary(uniqueKeysWithValues:list.enumerated().map{($1.id,$0)})
+        status.stage = .prices
+        var failures=0
+        for first in stride(from:0,to:games.count,by:40) {
+            guard valid(ticket) else {throw CancellationError()}
+            let batch=games[first..<min(first+40,games.count)]
+            let ids=batch.compactMap{$0.catalogueID(for:.steam)}
+            if failures>=2 {break}
+            if first>0 && failures<2 {try await Task.sleep(for:.milliseconds(450))}
+            if failures<2 {
+                do {
+                    let quotes=try await ReferencePrices.shared.quotes(ids)
+                    for game in batch {
+                        if let i=positions[game.id],let id=game.catalogueID(for:.steam),let amount=quotes[id] {
+                            list[i].listCNY=amount;status.prices.prices[game.id]=amount
+                        }
+                    }
+                    failures=0
+                } catch {failures+=1}
+            }
+            status.processed=first+batch.count
+        }
+        updated.games=list
+        guard valid(ticket) else {throw CancellationError()}
+        status.stage = .wishlist
+        let counts=await storeCounts(owner)
+        status.wishes=counts.0
+        status.stage = .cart
+        status.cart=counts.1
+        updated.steamWishlistCount=counts.0
+        updated.steamCartCount=counts.1
+        guard valid(ticket),isCurrent() else {throw LedgerError.stale}
+        status.stage = .save
+        if local {
+            let plan=reading.automaticPlan(existing:try LocalJournal.read())
+            guard plan.conflicts==0 else {throw SteamWriteProblem.conflict}
+            if !plan.changes.isEmpty {_ = try LocalJournal.save(plan.rowsForSave())}
+            updated.acknowledge(plan)
+            status.result="新增 \(plan.inserted) · 更新 \(plan.updated)"
+        } else {status.result="已保存账号资料"}
+        guard save(updated) else {throw SteamWriteProblem.account}
+        status.done=true
+    }
+    private enum SteamWriteProblem:Error {case conflict,account}
+    private func start() async {
+        guard phase == .active,!loading,!status.terminal,let url,url.scheme=="https" else {return}
+        guard url.host=="steamcommunity.com" || url.host=="store.steampowered.com" else {return}
+        if url.path.hasPrefix("/login") {awaitingRedirect=true;return}
+        guard profile.site.accepts(url) else {
+            if awaitingRedirect && (url.host=="store.steampowered.com" || url.path.isEmpty || url.path=="/" || url.path=="/my" || url.path=="/my/" ||
+                url.path.range(of:"^/(profiles|id)/[A-Za-z0-9_-]+/?$",options:.regularExpression) != nil) {
+                awaitingRedirect=false
+                if let page=profile.page {browser.load(URLRequest(url:page))}
+            }
+            return
+        }
+        let ticket=attempt
+        do {
+            try await Task.sleep(for:.milliseconds(600))
+            guard valid(ticket),!browser.isLoading else {return}
+            active=true
+            try await importGames(ticket)
+        } catch {
+            guard !Task.isCancelled,ticket==attempt,!status.terminal else {return}
+            switch error {
+            case let short as SteamReadFailure:
+                status.read=short.received;status.total=short.expected ?? 0;status.failure=short.summary
+            case ProfileReadIssue.privateProfile:status.failure="游戏详情不可见。请检查 Steam 隐私设置。"
+            case ProfileReadIssue.empty:status.failure="没有识别到游戏。请确认游戏详情可见，或稍后重试。"
+            case LedgerError.identity:status.failure="登录的玩家与绑定的账号不同，请切换 Steam 账号。"
+            case LedgerError.stale:status.failure="读取期间账号发生变化，请重新进入。"
+            case SteamWriteProblem.conflict:status.failure="游戏库中有重复或已删除的记录，请核对后重试。"
+            case SteamWriteProblem.account:status.failure="游戏库已处理，但账号状态保存失败，请重新进入核对。"
+            default:status.failure=status.stage == .save ? "本机写入失败，请检查存储空间。":"Steam 页面中断或响应超时，请检查网络后重试。"
+            }
+        }
+    }
+    var body:some View {
+        ZStack {
+            StoreBrowser(browser:browser,error:$error).allowsHitTesting(!active).accessibilityHidden(active)
+            if active {
+                SteamImportScreen(status:status,close:close,retry:visit)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .toolbar(active ? .hidden:.visible,for:.navigationBar)
+        .navigationTitle("Steam").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement:.cancellationAction) {Button("关闭",action:close)}
+            ToolbarItem(placement:.primaryAction) {Button("刷新",systemImage:"arrow.clockwise",action:visit)}
+        }
+        .onAppear {if browser.url==nil {visit()}}
+        .onReceive(browser.publisher(for:\.url)) {next in
+            if next?.path.hasPrefix("/login")==true {awaitingRedirect=true}
+            if url != next,active,!status.terminal {stop();active=false;status=SteamImportStatus()}
+            url=next
+        }
+        .onReceive(browser.publisher(for:\.isLoading)) {loading=$0}
+        .onChange(of:phase) {_,next in
+            if next != .active && active && !status.terminal {
+                stop();status.failure="离开前台，读取已中断。原有记录已保留。"
+            }
+        }
+        .onChange(of:error) {_,value in
+            if !value.isEmpty && !status.terminal {stop();active=true;status.failure=value}
+        }
+        .task(id:[url?.absoluteString ?? "",String(loading),String(phase == .active),attempt.uuidString]) {await start()}
+        .task(id:active) {await updateProgress()}
     }
 }

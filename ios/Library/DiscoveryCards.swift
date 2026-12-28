@@ -6,7 +6,7 @@ struct StoreBadge: View {
     var body: some View {
         Text(text).font(.caption2.bold()).monospacedDigit().lineLimit(1)
             .foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 3)
-            .background(color, in: RoundedRectangle(cornerRadius: 5))
+            .background(color, in: RoundedRectangle(cornerRadius:PlayLogUI.compactRadius))
     }
 }
 
@@ -16,7 +16,7 @@ struct StoreCoverMarks: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .topLeading) {
             PlatformMark(site: site, size: 13).foregroundStyle(.white).padding(4)
-                .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 6))
+                .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
         }.overlay(alignment: .topTrailing) {
             if let discount { StoreBadge(text: "−\(discount)%") }
         }.clipShape(RoundedRectangle(cornerRadius: 9))
@@ -78,7 +78,7 @@ struct DiscoverTile: View {
                         Spacer(minLength: 1)
                         Text(count.formatted(.number.notation(.compactName)) + " 评价")
                             .font(.caption2.bold()).foregroundStyle(Color.accentColor)
-                            .padding(4).background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+                            .padding(4).background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
                             .accessibilityLabel("Steam \(count) 条评价").fixedSize()
                     }
                 }
@@ -127,7 +127,7 @@ struct DiscoveryOpinion: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             GameCover(title: item.name, source: item.header, steam: item.id)
-                .aspectRatio(2.14, contentMode: .fit).clipShape(.rect(cornerRadius: 8))
+                .aspectRatio(2.14, contentMode: .fit).clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
             HStack {
                 Text(item.name).font(.subheadline.bold()).lineLimit(1)
                 Spacer()

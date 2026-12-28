@@ -124,7 +124,7 @@ struct ShelfMetricControls:View {
                 Button {search=""} label:{Image(systemName:"xmark.circle.fill")}.accessibilityLabel("清空搜索")
             }
         }.font(.caption).padding(.horizontal,7).frame(minHeight:30)
-            .background(Color.secondary.opacity(0.11),in:.rect(cornerRadius:4)).frame(minHeight:44).onTapGesture{focused=true}
+            .background(Color.secondary.opacity(0.11),in:.rect(cornerRadius:PlayLogUI.segmentRadius)).frame(minHeight:44).onTapGesture{focused=true}
     }
     private var sorts:some View {
         ForEach(shelfColumns(site),id:\.self) { label in
@@ -225,7 +225,7 @@ struct ShelfGame: Identifiable {
     }
 }
 
-private struct ShelfWishes:View {
+struct ShelfWishes:View {
     let base:URL?
     let key:String
     let entries:[Session]
@@ -249,7 +249,7 @@ private struct ShelfWishes:View {
                     } label:{
                         HStack(spacing:10) {
                             GameCover(title:item.name,source:item.image,steam:item.appid)
-                                .frame(width:112,height:54).clipShape(.rect(cornerRadius:5))
+                                .frame(width:112,height:54).clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
                             VStack(alignment:.leading,spacing:5) {
                                 Text(item.name).font(.subheadline.bold()).lineLimit(2)
                                 Text((SteamStore.regions[item.region] ?? item.region)+"  "+(item.price?.label ?? "—"))
@@ -414,8 +414,8 @@ private struct ShelfFeature:View {
             ForEach(Array(games.enumerated()),id:\.element.id) { index,game in
                 let offset=Double(index)-Double(games.count-1)/2
                 Artwork(game:game,portrait:true).frame(width:49,height:68)
-                    .clipShape(.rect(cornerRadius:8))
-                    .overlay(RoundedRectangle(cornerRadius:8).stroke(.white.opacity(0.38),lineWidth:1))
+                    .clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
+                    .overlay(RoundedRectangle(cornerRadius:PlayLogUI.cardRadius).stroke(.white.opacity(0.38),lineWidth:1))
                     .shadow(color:.black.opacity(0.24),radius:5,y:4)
                     .rotationEffect(.degrees(offset*11))
                     .offset(x:CGFloat(offset*29),y:CGFloat(abs(offset)*5))
@@ -461,6 +461,7 @@ private struct ShelfFeature:View {
 
 
 struct GameShelf<History: View>: View {
+    @AppStorage("playlog.epic.showUncovered") private var includeMissing=true
     @State private var section = "数据"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
@@ -627,7 +628,7 @@ struct GameShelf<History: View>: View {
                         Artwork(game:game,portrait:false,fallback:metadataCover(game))
                             .frame(width:type.isAccessibilitySize ? 74:112,height:56)
                             .overlay(alignment:.topLeading){platformBadge(game)}
-                            .clipShape(.rect(cornerRadius:5))
+                            .clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
                         VStack(alignment:.leading,spacing:6) {
                             HStack(spacing:4) {
                                 Text(game.title).font(.subheadline.bold()).lineLimit(type.isAccessibilitySize ? nil:1)
@@ -668,7 +669,7 @@ struct GameShelf<History: View>: View {
                                 Text(name.isEmpty ? "其他":name).lineLimit(1)
                             }.font(.subheadline.weight(.semibold)).padding(.horizontal,10).frame(minHeight:34)
                                 .foregroundStyle(active ? Color.white:Color.primary)
-                                .background(active ? (LibrarySite(rawValue:name)?.ink ?? palette.hero[0]):Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:5))
+                                .background(active ? (LibrarySite(rawValue:name)?.ink ?? palette.hero[0]):Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:PlayLogUI.compactRadius))
                                 .frame(minHeight:44).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel(name)
                             .accessibilityIdentifier("library.platform."+name)
@@ -746,7 +747,7 @@ struct GameShelf<History: View>: View {
                         Text([progressFilter,collectionFilter].filter{!$0.isEmpty}.joined(separator:" · "))
                         Image(systemName:"xmark.circle.fill")
                     }.font(.caption.bold()).padding(.horizontal,12).padding(.vertical,7)
-                     .background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:6))
+                     .background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
                 }.accessibilityHint("清除筛选")
             }
             }
@@ -783,7 +784,10 @@ struct GameShelf<History: View>: View {
                              collectionFilter:collectionFilter,day:Calendar.current.startOfDay(for:.now),
                              catalogue:catalogueScope==scope ? catalogue:CatalogueVersionIndex([]),segment:segment)
         let ready=snapshot?.source==input ? snapshot : nil
-        let games=ready?.games ?? []
+        let unfiltered=ready?.games ?? []
+        let games=includeMissing ? unfiltered:unfiltered.filter { row in
+            row.platforms != "Epic" || row.record?.hasEpicCover==true || row.cover != nil || row.steamArtID != nil || row.providerArt != nil
+        }
         let columns = GameShelfDensity.columns(grid:grid,portrait:layout != .cinema,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
         ScrollView {
             VStack(spacing:6) {
@@ -1193,7 +1197,7 @@ struct ShelfCategories: View {
                     .frame(maxWidth:.infinity,minHeight:41)
                     .background {
                         if chosen {
-                            RoundedRectangle(cornerRadius:4).fill(Color(uiColor:.secondarySystemGroupedBackground))
+                            RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius).fill(Color(uiColor:.secondarySystemGroupedBackground))
                                 .shadow(color:.black.opacity(0.08),radius:2,y:1)
                                 .matchedGeometryEffect(id:"category",in:indicator)
                         }
@@ -1201,7 +1205,7 @@ struct ShelfCategories: View {
                 }.buttonStyle(.plain).accessibilityLabel(title)
                     .accessibilityAddTraits(chosen ? .isSelected:[])
             }
-        }.padding(3).background(Color.secondary.opacity(0.095),in:.rect(cornerRadius:6))
+        }.padding(3).background(Color.secondary.opacity(0.095),in:.rect(cornerRadius:PlayLogUI.controlRadius))
     }
 }
 
@@ -1225,23 +1229,25 @@ struct DashboardSwitch:View {
                         else {Text(labels[i]).font(.caption.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.74)}
                     }
                     .opacity(selected ? 1:0.62)
-                    .frame(maxWidth:.infinity,minHeight:32)
+                    .frame(maxWidth:.infinity,minHeight:30)
                     .background {
                         if selected {
-                            RoundedRectangle(cornerRadius:4).fill(.primary.opacity(0.17))
+                            RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius).fill(.primary.opacity(0.17))
                                 .matchedGeometryEffect(id:"thumb",in:slide)
                         }
                     }
-                    .frame(minHeight:42).contentShape(Rectangle())
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(labels[i])
                     .accessibilityIdentifier(name+"."+String(i))
                     .accessibilityAddTraits(selected ? .isSelected:[])
             }
-        }.padding(.horizontal,4).background(.primary.opacity(0.07),in:.rect(cornerRadius:6))
+        }.padding(4).frame(height:PlayLogUI.compactHeight)
+         .background(.primary.opacity(0.10),in:.rect(cornerRadius:PlayLogUI.controlRadius)).frame(minHeight:44)
     }
 }
 
 struct ProfileGames:View {
+    @AppStorage("playlog.epic.showUncovered") private var includeMissing=true
     let player:BrowserProfile
     let context:GameContext
     @EnvironmentObject private var personal:PlayerJournalModel
@@ -1318,13 +1324,13 @@ struct ProfileGames:View {
             if game.cover.isEmpty && game.artworkSteamID(player.site,source:game.cover)==nil {
                 Rectangle().fill(player.site.ink.gradient)
             } else {
-                game.artwork(player.site,.wide,resolution:.thumbnail)
+                game.artwork(player.site,.wide,resolution:.thumbnail,placeholderTitle:false)
             }
             LinearGradient(colors:[.black.opacity(0.28),.black.opacity(0.94)],startPoint:.top,endPoint:.bottom)
-        }.clipShape(.rect(cornerRadius:5))
+        }.clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
     }
     private var input:Input {
-        Input(site:player.site,games:player.library,profiles:personal.profiles,segment:segment,search:search,order:order,pinned:pinned)
+        Input(site:player.site,games:player.site == .epic && !includeMissing ? player.library.filter(\.hasEpicCover):player.library,profiles:personal.profiles,segment:segment,search:search,order:order,pinned:pinned)
     }
     var body:some View {
         let request=input

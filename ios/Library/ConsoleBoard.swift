@@ -128,6 +128,7 @@ enum ConsoleCatalog {
 }
 
 struct ConsoleBoard: View {
+    @State private var artRetry=Date.distantPast
     let site: LibrarySite
     let board: String
     let context: GameContext
@@ -168,7 +169,7 @@ struct ConsoleBoard: View {
                     ProgressView().frame(maxWidth: .infinity).accessibilityLabel("读取 \(site.rawValue)")
                     ForEach(0..<5, id: \.self) { _ in
                         HStack(spacing: 12) {
-                            RoundedRectangle(cornerRadius: 8).frame(width: 128, height: 64)
+                            RoundedRectangle(cornerRadius:PlayLogUI.cardRadius).frame(width: 128, height: 64)
                             VStack(alignment: .leading, spacing: 10) {
                                 Capsule().frame(height: 13)
                                 Capsule().frame(width: 85, height: 10)
@@ -211,7 +212,7 @@ struct ConsoleBoard: View {
             }
         }.id(source)
          .onChange(of: top) { _, _ in withAnimation { reader.scrollTo("discover.top", anchor: .top) } }
-         .refreshable { refresh += 1 }
+         .environment(\.artworkRetry,artRetry).refreshable {artRetry=Date();refresh += 1}
         }.task(id: source.absoluteString + String(refresh)) {
             let token = UUID(), current = source
             ticket = token
@@ -295,6 +296,6 @@ struct ConsolePrice: View {
             Spacer()
             CompactQuote(price: offer.cents.map { $0 == 0 ? "免费" : SteamStore.money($0, "USD") } ?? "暂无报价",
                          original: offer.original.map { SteamStore.money($0, "USD") }, discount: offer.discount)
-        }.padding(12).background(.quaternary, in: .rect(cornerRadius: 8))
+        }.padding(12).background(.quaternary, in: .rect(cornerRadius:PlayLogUI.cardRadius))
     }
 }

@@ -124,10 +124,13 @@ enum PlayLogUI {
     static let standard: CGFloat = 13
     static let section: CGFloat = 18
     static let pageMargin: CGFloat = 14
-    static let compactRadius: CGFloat = 6
-    static let cardRadius: CGFloat = 8
-    static let featureRadius: CGFloat = 10
-    static let coverRadius: CGFloat = 5
+    static let segmentRadius: CGFloat = 9
+    static let compactRadius: CGFloat = 10
+    static let controlRadius: CGFloat = 13
+    static let compactHeight: CGFloat = 38
+    static let cardRadius: CGFloat = 13
+    static let featureRadius: CGFloat = 16
+    static let coverRadius: CGFloat = 9
     static let touchTarget: CGFloat = 44
 
     /// Inset-grouped lists already supply the horizontal group margin.
@@ -391,8 +394,9 @@ struct PlayLogActionSurface: ViewModifier {
 
 struct PlayLogNativeTabs: ViewModifier {
     @AppStorage("playlogTabMinimize") private var minimize = true
+    @AppStorage("playlogTabLeading") private var leading = false
     func body(content: Content) -> some View {
-        content.tabBarMinimizeBehavior(minimize ? .onScrollDown : .never)
+        content.tabBarMinimizeBehavior(minimize && !(leading && UIDevice.current.userInterfaceIdiom == .phone) ? .onScrollDown : .never)
     }
 }
 
@@ -450,7 +454,7 @@ struct AppearanceSettings: View {
             LabeledContent { Text(current.title) } label: { Label("配色与显示",systemImage:"circle.lefthalf.filled") }
         }.accessibilityIdentifier("appearance.colors")
         NavigationLink { shelfSettings } label: { Label("游戏库布局",systemImage:"square.grid.2x2") }.accessibilityIdentifier("appearance.shelf")
-        NavigationLink { BottomBarSettings() } label: { Label("底部导航顺序",systemImage:"arrow.up.arrow.down") }.accessibilityIdentifier("appearance.tabs")
+        NavigationLink { BottomBarSettings() } label: { Label("底部导航",systemImage:"arrow.up.arrow.down") }.accessibilityIdentifier("appearance.tabs")
         if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone {
             // A single native list row keeps its label, control, hit
             // target and VoiceOver semantics together.

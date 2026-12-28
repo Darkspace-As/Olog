@@ -44,15 +44,10 @@ enum SaleOrder: String, CaseIterable {
 /// Only the vertical list drives the platform strip. Ignore horizontal pans,
 /// rubber-banding and re-layout when the header changes height.
 struct BoardScrollDirection {
-    private var delta: CGFloat = 0
-    mutating func update(from old: CGFloat, to new: CGFloat, hidden: Bool) -> Bool {
-        if new <= 2 { delta = 0; return false }
-        let step = new - old
-        if step * delta < 0 { delta = 0 }
-        delta += step
-        if !hidden && new >= 38 && delta >= 14 { delta = 0; return true }
-        if hidden && delta <= -10 { delta = 0; return false }
-        return hidden
+    mutating func update(from old:CGFloat,to new:CGFloat,hidden:Bool)->Bool {
+        // Finger reversal in the middle of the list must not reveal the strip.
+        if new<=1 {return false}
+        return hidden || (new>old && new>=8)
     }
 }
 
@@ -106,6 +101,7 @@ struct DiscoveryBoard: View {
     @State private var lowScope: [String]?
     @State private var top = 0
     @State private var platformsHidden = false
+    @State private var artRetry=Date.distantPast
 
     private var root: Bool { pageTitle == nil }
     private var boards: [String] {
@@ -160,14 +156,14 @@ struct DiscoveryBoard: View {
                         .frame(maxWidth: .infinity, minHeight: 35)
                         .background {
                             if platform == site {
-                                RoundedRectangle(cornerRadius:4).fill(Color.accentColor.opacity(0.14))
+                                RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius).fill(Color.accentColor.opacity(0.14))
                                     .matchedGeometryEffect(id: "platform", in: platformHighlight)
                             }
                         }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(platform == site ? .isSelected : [])
                     .accessibilityIdentifier("discover.platform."+site.rawValue)
             }
-        }.padding(4).glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
+        }.padding(4).glassEffect(.regular, in:RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
          .animation(reducedMotion ? nil : .snappy, value: platform)
     }
     private func categoryLabel(_ value: String) -> some View {
@@ -262,7 +258,19 @@ struct DiscoveryBoard: View {
                     if filter.status == "追踪史低" && lowFailure {
                         Button("追踪记录暂不可用 · 重试") { Task { await loadLows() } }.buttonStyle(.bordered)
                     }
-                    ForEach(rows) { item in gameRow(item) }
+                    ForEach(Array(rows.enumerated()),id:\.element.id) { i,item in
+                        gameRow(item).task(id:item.id) {
+                            guard i%4==0,i+4<rows.count else {return}
+                            do {try await Task.sleep(for:.milliseconds(90))}catch{return}
+                            for next in rows[(i+4)..<min(i+8,rows.count)] {
+                                guard !Task.isCancelled else {return}
+                                let paths=GameImages.sources(next.header,steam:next.id,shape:.wide)
+                                if let url=paths.first(where:PublicArtworkSession.allows) {
+                                    _=try? await ArtworkPool.shared.fetch(url,retry:artRetry,resolution:.thumbnail)
+                                }
+                            }
+                        }
+                    }
                     if loading { ProgressView().frame(maxWidth: .infinity, minHeight: 54) }
                     if !failure.isEmpty {
                         Button(failure + " · 重试") { Task { await load(more: retryMore) } }.buttonStyle(.bordered)
@@ -285,7 +293,7 @@ struct DiscoveryBoard: View {
                             }
                     }
                 }.padding(.bottom, 18)
-            }.refreshable { await load(refresh: true); await loadLows() }
+            }.environment(\.artworkRetry,artRetry).refreshable { artRetry=Date();await load(refresh: true); await loadLows() }
             .onChange(of: top) { _, _ in reader.scrollTo("discover.top", anchor: .top) }
         }
         .task(id: scope) { if loaded != scope || games.isEmpty { await load() } }

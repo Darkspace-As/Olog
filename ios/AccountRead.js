@@ -7,7 +7,7 @@ const consolePage=(platform==='PSN' && location.hostname==='psnprofiles.com' && 
 if(location.protocol!=='https:' || (location.port && location.port!=='443') || (!consolePage && !steamPage && !(path==='/account'||path.startsWith('/account/'))))throw Error('origin')
 const games = new Map()
 const progress=globalThis.playlogReadState={page:1,count:0}
-const deadline=Date.now()+90000
+const deadline=Date.now()+(steamPage?60000:90000)
 const checkCancelled=()=>{if(progress.cancelled)throw Error('playlog-cancelled')}
 const MAX_BYTES=4*1024*1024
 const add = (title,id,image) => {
@@ -238,6 +238,7 @@ if(consolePage){
     }
     if(validated.size===rows.length){
      for(const [id,row] of validated)if(!cards.has(id))cards.set(id,row)
+     progress.structured=validated.size
      return true
     }
  }
@@ -274,6 +275,16 @@ if(consolePage){
    }
   }
  }
+ // Do not repeatedly force layout on hundreds of unchanged rows. A virtual
+ // list may reuse its nodes. Invalidate when identity, text or artwork changes.
+ const visited=new WeakMap()
+ function unchanged(node,marker){
+  if(!node||!node.textContent)return false
+  const stamp=marker+'|'+node.textContent
+  if(visited.get(node)===stamp)return true
+  visited.set(node,stamp)
+  return false
+ }
  function collect(){
   checkCancelled()
   for(const link of document.querySelectorAll('a[href]')){
@@ -282,6 +293,7 @@ if(consolePage){
    const card=link.closest?.(rowSelector)
    // Community app links identify a game only inside a library row.
    if(!card && !link.href.startsWith('https://store.steampowered.com/'))continue
+   if(card&&unchanged(card,'card:'+id))continue
    capture(id,card,link)
   }
   for(const card of document.querySelectorAll(rowSelector)){
@@ -289,7 +301,7 @@ if(consolePage){
    const link=card.querySelector?.('a[href*="/app/"]')
    const image=card.querySelector?.(imageSelector)
    const id=card.getAttribute?.('data-appid')||appID(link||{})||imageID(image)
-   capture(id,card,link,image)
+   if(!unchanged(card,'card:'+id))capture(id,card,link,image)
    if(id&&cards.has(id))scrollSample=card
   }
   for(const image of document.querySelectorAll(imageSelector)){
@@ -299,11 +311,15 @@ if(consolePage){
    const known=image.closest?.(rowSelector)
    const card=known||inferredRow(image,id)
    if(!card)continue
+   if(unchanged(card,'card:'+id))continue
    const link=[...(card.querySelectorAll?.('a[href]')||[])].find(link=>appID(link)===id)
    capture(id,card,link,image,!known)
    if(cards.has(id))scrollSample=card
   }
   progress.count=cards.size
+  let scored=0,earned=0
+  for(const row of cards.values())if(row.earned!=null){scored++;earned+=row.earned}
+  progress.scored=scored;progress.earned=earned
  }
  structured()
  collect()
@@ -312,7 +328,9 @@ if(consolePage){
  const expectedText=document.body?.innerText||''
  const declared=expectedText.normalize('NFKC').match(/(?:所有游戏|全部游戏|所有遊戲|全部遊戲|All Games)\s*(?:[:(]\s*)?(\d[\d,]*)/i)
  const expected=declared?Number(declared[1].replaceAll(',','')):null
- if(Number.isInteger(expected)&&expected>0&&expected<=10000)progress.expected=expected
+ if(Number.isInteger(expected)&&expected>10000)throw Error('limit')
+ if(Number.isInteger(expected)&&expected>=0)progress.expected=expected
+ else if(progress.structured)progress.expected=progress.structured
  let scroll=document.scrollingElement
  // Some mobile layouts scroll inside the games panel, not the document.
  const sample=scrollSample||document.querySelector?.(rowSelector)
@@ -329,9 +347,14 @@ if(consolePage){
  const prior=globalThis.playlogSteamCheckpoint
  delete globalThis.playlogSteamCheckpoint
  const resume=prior&&prior.key===key&&prior.document===document&&prior.expected===progress.expected&&
-    Date.now()-prior.time<300000&&prior.scroll===scroll&&cards.size<prior.rows.size&&
+    Date.now()-prior.time<300000&&prior.scroll===scroll&&cards.size<=prior.rows.size&&
     Array.from(cards.keys()).some(id=>prior.rows.has(id))
- if(resume)for(const [id,row] of prior.rows)if(!cards.has(id))cards.set(id,row)
+ if(resume)for(const [id,row] of prior.rows){
+  const newer=cards.get(id)
+  if(!newer)cards.set(id,row)
+  else for(const k of ['duration','earned','total','fortnight'])if(newer[k]==null)newer[k]=row[k]
+ }
+ progress.count=cards.size
  const incomplete=()=>progress.expected==null||cards.size<progress.expected
  if(scroll&&incomplete()&&(progress.expected||scroll.scrollHeight>scroll.clientHeight+8)){
   const original=scroll.scrollTop
@@ -351,20 +374,28 @@ if(consolePage){
     position=scroll.scrollTop
     stalled=cards.size===before&&top===position&&height===scroll.scrollHeight?stalled+1:0
     noNew=cards.size===before?noNew+1:0
-    if(stalled>=6||noNew>=(cards.size===0?4:16))break
+    if(stalled>=7)break
+    // A repair pass may traverse many screens of already known games.
+    if(!resume&&noNew>=(cards.size===0?5:20))break
    }
    checkCancelled()
-   if(cards.size&&incomplete()&&(progress.expected||stalled<6)){
+   progress.bottom=stalled>=7&&position+scroll.clientHeight>=scroll.scrollHeight-8
+   if(cards.size&&incomplete()&&(progress.expected||!progress.bottom)){
+    progress.more=true
     // A short count at the bottom is a reason to rescan gaps from the top.
-    globalThis.playlogSteamCheckpoint={document,scroll,key,position:stalled>=6?0:position,
+    globalThis.playlogSteamCheckpoint={document,scroll,key,position:stalled>=7?0:position,
       time:Date.now(),expected:progress.expected,rows:cards}
    }
   }finally{scroll.scrollTop=original}
  }
  checkCancelled()
  if(cards.size===0)throw Error('playlog-no-readable-rows')
+ progress.complete=progress.expected!=null?cards.size===progress.expected:
+     !progress.more&&(progress.bottom===true||progress.structured===cards.size)
+ progress.scored=0;progress.earned=0
  for(const [id,card] of cards){
   add(card.name,id)
+  if(card.earned!=null){progress.scored++;progress.earned+=card.earned}
   Object.assign(games.get(id),{minutes:card.duration,earned:card.earned,total:card.total,fortnight:card.fortnight})
   games.get(id).cover='https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/'+id+'/library_600x900.jpg'
  }
