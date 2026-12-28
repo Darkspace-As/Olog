@@ -13,8 +13,17 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: caa89d5cc2096bcef6eadcb832fd90bc3d1843d5
+          ref: c4d1d612a782c6429e7ede7553d82e92664db714
           persist-credentials: false
+          fetch-depth: 2
+      - name: Verify simulator-only fixes against the device source
+        if: contains(github.event.head_commit.message, '[simulator only]')
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD^)" = caa89d5cc2096bcef6eadcb832fd90bc3d1843d5
+          git diff --exit-code HEAD^ HEAD -- . ':(exclude)ios-ui-tests/NavigationUITests.swift'
+          mkdir -p "$RUNNER_TEMP/screens"
+          git rev-parse HEAD^ > "$RUNNER_TEMP/screens/device-source.txt"
       - name: Record selected runner and Xcode
         run: |
           sw_vers
@@ -115,6 +124,7 @@ jobs:
                   selectRoot(app,"我的")
                   sleep(2)
                   if !app.buttons["player.Steam"].exists {tap(app,"Steam1")}
+                  sleep(3)
                   evidence(app,"profile-steam")
                   tap(app,"完美通关")
                   XCTAssertTrue(app.buttons["完美通关"].isSelected)
@@ -282,13 +292,14 @@ jobs:
           retention-days: 7
 
   device:
+    if: ${{ !contains(github.event.head_commit.message, '[simulator only]') }}
     # A device-only build can cross-compile for the same arm64 target on an Intel host.
     runs-on: ${{ contains(github.event.head_commit.message, '[intel host]') && 'macos-15-intel' || contains(github.event.head_commit.message, '[device only]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: caa89d5cc2096bcef6eadcb832fd90bc3d1843d5
+          ref: c4d1d612a782c6429e7ede7553d82e92664db714
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
