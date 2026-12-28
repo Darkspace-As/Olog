@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 struct HomeDashboard: View {
     let scope: String
@@ -53,7 +54,7 @@ struct HomeDashboard: View {
     @ViewBuilder private func widget(_ module: TodayModule, _ data: HomeSnapshot) -> some View {
         switch module {
         case .week: HomeHero(data: data, scope: scope, message: message)
-        case .resume: GameRail(title: module.title, games: data.library, context: context, empty: "游戏库暂无游戏", poster: true)
+        case .resume: GameRail(title: module.title, games: data.library, context: context, empty: "游戏库暂无游戏", poster: true,open:open)
         case .tools: ToolShelf(scope: scope, rows: context.rows, home: true)
         case .goal: GoalCard(seconds: data.today.seconds, scope: scope)
         case .recent: GameRail(title: module.title, games: data.recent, context: context)
@@ -173,36 +174,68 @@ struct HomeDashboard: View {
 }
 
 private struct LifetimeSummary: View {
-    let data: HomeSnapshot
-    @Environment(\.playlogAccent) private var accent
-    @Environment(\.dynamicTypeSize) private var size
-
-    private var ring: some View {
-        let share = Double(data.year.games.count) / Double(max(1, data.played))
-        return ZStack {
-            Circle().stroke(accent.opacity(0.12), lineWidth: 7)
-            Circle().trim(from: 0, to: min(1, max(0, share)))
-                .stroke(AngularGradient(colors: [accent, .mint], center: .center), style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            VStack(spacing: 1) {
-                Text(data.year.games.count.formatted()).font(.headline.monospacedDigit()).minimumScaleFactor(0.6).lineLimit(1)
-                Text("今年玩过").font(.caption2).foregroundStyle(.secondary)
-            }.padding(8)
-        }.frame(width: 84, height: 84)
+    let data:HomeSnapshot
+    @AppStorage("playlog.hero.total.chart") private var mode:HomeHero.Mode = .ring
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var values:[PlayBreakdown] {data.lifetimeHours}
+    private let tones:[Color]=[.mint,.cyan,.blue,.indigo,.purple,.orange]
+    private var chart:some View {
+        Chart {
+            ForEach(Array(values.enumerated()),id:\.offset) { index,part in
+                switch mode {
+                case .number,.vertical:
+                    BarMark(x:.value("时段",part.title),y:.value("分钟",Double(part.value)/60))
+                        .cornerRadius(4).foregroundStyle(tones[index].gradient)
+                case .horizontal:
+                    BarMark(x:.value("分钟",Double(part.value)/60),y:.value("时段",part.title))
+                        .cornerRadius(4).foregroundStyle(tones[index].gradient)
+                case .ring,.pie:
+                    if part.value>0 {
+                        SectorMark(angle:.value("秒",part.value),innerRadius:.ratio(mode == .ring ? 0.68:0),angularInset:1)
+                            .foregroundStyle(tones[index]).accessibilityLabel(Text(part.title)).accessibilityValue(Text(shortTime(part.value)))
+                    }
+                }
+            }
+        }.frame(height:mode == .horizontal ? 154:116)
     }
-
-    var body: some View {
-        let stack = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 12))
-        stack {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("总游玩时间", systemImage: "clock.fill").font(.subheadline.weight(.medium)).foregroundStyle(accent)
-                Text(shortTime(data.total)).font(.system(.title, design: .rounded, weight: .bold))
-                    .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
-                Text("玩过 \(data.played) 款  ·  最长连续 \(data.best) 天").font(.caption).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if size.isAccessibilitySize { Text("今年玩过 \(data.year.games.count) 款") }
-            else { ring }
-        }.padding(PlayLogUI.standard).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 10))
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Label("总游玩时间",systemImage:"clock.fill").font(.headline)
+                Spacer()
+                HomeChartMenu(mode:$mode,identifier:"home.total.chart")
+            }
+            Text(shortTime(data.total)).font(.system(.title,design:.rounded,weight:.bold))
+                .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+            if data.total>0 && mode != .number {
+                if mode == .pie || mode == .ring {
+                    HStack(spacing:20) {
+                        chart.frame(width:116)
+                        VStack(spacing:5) {
+                            ForEach(Array(values.enumerated()),id:\.offset) { index,part in
+                                if part.value>0 {
+                                    HStack {
+                                        RoundedRectangle(cornerRadius:2).fill(tones[index]).frame(width:9,height:9)
+                                        Text(part.title)
+                                        Spacer(minLength:1)
+                                        Text(shortTime(part.value))
+                                    }.font(.caption.monospacedDigit())
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    chart
+                    Text("各时段累计时长 · 分钟").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            Text("玩过 \(data.played) 款  ·  今年 \(data.year.games.count) 款  ·  最长连续 \(data.best) 天")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+         .background(LinearGradient(colors:[Color(red:0.055,green:0.11,blue:0.22),Color(red:0.09,green:0.25,blue:0.34)],
+                                   startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:PlayLogUI.featureRadius))
+         .environment(\.colorScheme,.dark).foregroundStyle(.white)
+         .animation(reduced ? nil:.easeInOut(duration:0.28),value:mode)
     }
 }
 

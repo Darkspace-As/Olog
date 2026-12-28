@@ -693,7 +693,10 @@ final class NavigationUITests: XCTestCase {
         XCTAssertTrue(pc.waitForNonExistence(timeout:5))
         XCTAssertTrue(app.buttons["榜单"].isHittable)
         evidence(app,"board-collapsed")
-        upper.press(forDuration:0.15,thenDragTo:lower)
+        let intermediate=app.coordinate(withNormalizedOffset:CGVector(dx:0.55,dy:0.50))
+        upper.press(forDuration:0.2,thenDragTo:intermediate,withVelocity:.slow,thenHoldForDuration:0.3)
+        XCTAssertFalse(pc.exists)
+        for _ in 0..<4 where !pc.exists {app.swipeDown()}
         XCTAssertTrue(pc.waitForExistence(timeout:5))
         evidence(app,"board-restored")
     }

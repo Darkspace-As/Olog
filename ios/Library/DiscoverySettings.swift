@@ -110,7 +110,7 @@ struct DiscoveryTabs: View {
                     }.frame(maxWidth: .infinity, minHeight: 36)
                     .background {
                         if selected {
-                            RoundedRectangle(cornerRadius:4).fill(Color.accentColor.opacity(0.15))
+                            RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius).fill(Color.accentColor.opacity(0.15))
                                 .matchedGeometryEffect(id: "active", in: highlight)
                         }
                     }
@@ -118,6 +118,6 @@ struct DiscoveryTabs: View {
                 }.buttonStyle(.plain).foregroundStyle(selected ? Color.primary : Color.secondary)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(4).glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
+        }.padding(4).glassEffect(.regular, in:RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
     }
 }

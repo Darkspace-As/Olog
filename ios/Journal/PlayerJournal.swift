@@ -662,6 +662,7 @@ struct PersonalAchievementCenter: View {
     @State private var refreshError=""
     @State private var loading=true
     private var scope: ActivityScope { ActivityScope(base:base,key:key,archive:archive) }
+    @State private var loadedProfiles:[BrowserProfile]?
     private var games: [CachedAchievement] { snapshotScope==scope ? snapshots:[] }
     private var visibleError: String { snapshotScope==scope ? refreshError:"" }
     private var titles:[PersonalIdentity:String] {
@@ -682,13 +683,37 @@ struct PersonalAchievementCenter: View {
         for r in rows where r.kind != "library" && r.end>0 && !(r.achievement ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
             items.append(Milestone(id:"record/"+r.id,title:r.achievement ?? "",detail:r.title+" · 手动记录（场次结束）",stamp:r.end))
         }
+        // Never use the sync time as an unlock date. Accounts with only a
+        // count still have a progress milestone, grouped after dated events.
+        var represented=Set<String>()
+        for profile in cachedAccounts {
+            let uid=profile.externalID?.replacingOccurrences(of:"profiles/",with:"") ?? ""
+            for game in profile.library where AccountLibraryOverview.included(game) {
+                guard let earned=game.earned,earned>0 else {continue}
+                let full=game.total==earned
+                let detail=profile.site.rawValue+" · "+profile.alias+" · "+(full ? "完美通关 ":"已解锁 ")+game.trophyLabel
+                items.append(Milestone(id:"library/"+profile.id.uuidString+"/"+game.id,title:game.displayTitle,detail:detail,stamp:0))
+                if profile.site == .steam {represented.insert(uid+"/"+game.id)}
+            }
+        }
+        for game in games {
+            for entry in game.recent where entry.time>0 {
+                items.append(Milestone(id:"steam/"+game.id+"/"+entry.id,title:entry.name,detail:game.title+" · Steam",stamp:entry.time))
+            }
+            if game.unlocked>0 && game.recent.isEmpty && !represented.contains(game.id) {
+                items.append(Milestone(id:"cached/"+game.id,title:game.title,detail:"Steam · 已解锁 \(game.unlocked)/\(game.total)",stamp:0))
+            }
+        }
         return items.sorted{$0.stamp == $1.stamp ? $0.id<$1.id : $0.stamp>$1.stamp}
     }
-    private var cachedAccounts:[BrowserProfile] {profiles.filter{!$0.library.isEmpty}}
+    private var cachedAccounts:[BrowserProfile] {
+        let source=snapshotScope==scope ? (loadedProfiles ?? profiles):profiles
+        return source.filter{!$0.library.isEmpty}
+    }
     @ViewBuilder private func milestoneRow(_ value:Milestone)->some View {
         VStack(alignment:.leading,spacing:4) {
             Text(value.title).font(.subheadline.bold())
-            Text(value.detail+" · "+Date(timeIntervalSince1970:Double(value.stamp)).formatted(date:.abbreviated,time:.omitted)).font(.caption).foregroundStyle(.secondary)
+            Text(value.stamp>0 ? value.detail+" · "+Date(timeIntervalSince1970:Double(value.stamp)).formatted(date:.abbreviated,time:.omitted):value.detail).font(.caption).foregroundStyle(.secondary)
         }
     }
     private func gameDetail(_ game:CachedAchievement)->some View {
@@ -709,13 +734,13 @@ struct PersonalAchievementCenter: View {
         Dictionary(grouping:games,by:\.uid)
     }
     private var unmatchedSteamIDs:[String] {
-        let paired=Set(cachedAccounts.filter{$0.site == .steam}.compactMap(\.externalID))
+        let paired=Set(cachedAccounts.filter{$0.site == .steam}.compactMap{$0.externalID?.replacingOccurrences(of:"profiles/",with:"")})
         return steamAccounts.keys.filter{!paired.contains($0)}.sorted()
     }
     private func accountDetail(_ profile:BrowserProfile)->some View {
         AccountAchievementList(profile:profile)
             .toolbar {
-                if profile.site == .steam,let uid=profile.externalID,steamAccounts[uid] != nil {
+                if profile.site == .steam,let uid=profile.externalID?.replacingOccurrences(of:"profiles/",with:""),steamAccounts[uid] != nil {
                     ToolbarItem(placement:.topBarTrailing) {
                         NavigationLink {steamList(uid)} label:{Label("Steam 解锁记录",systemImage:"trophy")}
                     }
@@ -776,7 +801,11 @@ struct PersonalAchievementCenter: View {
                             PlatformMark(site:profile.site,size:24)
                             VStack(alignment:.leading,spacing:4) {Text(profile.display).font(.subheadline.bold());Text(profile.site.rawValue+" · "+profile.alias).font(.caption).foregroundStyle(.secondary)}
                             Spacer()
-                            Text("\(overview.pairedCoverage)/\(overview.games.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            VStack(alignment:.trailing,spacing:4) {
+                                Text(overview.pairedTotal>0 ? "\(overview.pairedEarned) / \(overview.pairedTotal)":(overview.knownEarned?.formatted() ?? "—"))
+                                    .font(.subheadline.bold().monospacedDigit())
+                                Text("\(overview.games.count) 款 · 完美 \(overview.perfect) 款").font(.caption2).foregroundStyle(.secondary)
+                            }
                         }
                     }.accessibilityIdentifier("achievements.account."+profile.site.rawValue)
                 }
@@ -793,12 +822,13 @@ struct PersonalAchievementCenter: View {
                 }
                 if !visibleError.isEmpty {Text(visibleError).font(.caption).foregroundStyle(.secondary)}
             }
+            let events=timeline
             Section("个人里程碑") {
-                if timeline.isEmpty {Text("暂无里程碑").foregroundStyle(.secondary)}
-                ForEach(Array(timeline.prefix(3))){milestoneRow($0)}
-                if timeline.count>3 {
+                if events.isEmpty {Text("暂无里程碑").foregroundStyle(.secondary)}
+                ForEach(Array(events.prefix(3))){milestoneRow($0)}
+                if events.count>3 {
                     NavigationLink {
-                        List {ForEach(timeline){milestoneRow($0)}}.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"全部里程碑"))
+                        List {ForEach(events){milestoneRow($0)}}.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"全部里程碑"))
                     } label:{Label("全部里程碑",systemImage:"flag.checkered")}
                 }
             }
@@ -808,10 +838,16 @@ struct PersonalAchievementCenter: View {
     @MainActor private func load() async {
         let target=scope, ticket=UUID()
         refreshTicket=ticket
-        if snapshotScope != target {snapshots=[];snapshotScope=target;refreshError=""}
+        if snapshotScope != target {snapshots=[];loadedProfiles=nil;snapshotScope=target;refreshError=""}
         loading=true
         defer {if refreshTicket==ticket {loading=false}}
         do {
+            if let accountScope=base==nil ? "local":archive {
+                let ledger=AccountLedger(scope:accountScope)
+                let fresh=await Task.detached(priority:.userInitiated){try? ledger.read().accounts}.value
+                guard !Task.isCancelled,scope==target,refreshTicket==ticket else {return}
+                if let fresh {loadedProfiles=fresh}
+            }
             let next=try await model.achievementCenter(expected:target)
             guard !Task.isCancelled,scope==target,refreshTicket==ticket else {return}
             snapshots=next;refreshError=""

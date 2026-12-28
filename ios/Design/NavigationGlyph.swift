@@ -83,8 +83,30 @@ struct PlayLogTabVisibility: ViewModifier {
     }
 }
 
+private struct CompactTabKey: EnvironmentKey { static let defaultValue:NavigationGlyph?=nil }
+extension EnvironmentValues {
+    var compactTabGlyph:NavigationGlyph? {
+        get {self[CompactTabKey.self]}
+        set {self[CompactTabKey.self]=newValue}
+    }
+}
+
 struct PlayLogRootStack<Root: View>: View {
     @State private var path = NavigationPath()
+    @Environment(\.compactTabGlyph) private var glyph
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityVoiceOverEnabled) private var reader
+    @AppStorage("playlogTabMinimize") private var minimize=true
+    @AppStorage("playlogTabLeading") private var leading=false
+    @State private var folded=false
+    private var enabled:Bool {
+        leading && minimize && !reader && glyph != nil && UIDevice.current.userInterfaceIdiom == .phone
+    }
+    private var collapsed:Bool {enabled && path.isEmpty && folded}
+    private func fold(_ next:Bool) {
+        guard next != folded else {return}
+        withAnimation(reduced ? nil:.snappy(duration:0.26)) {folded=next}
+    }
     private let root: @MainActor (Binding<NavigationPath>) -> Root
 
     init(@ViewBuilder root: @escaping @MainActor (Binding<NavigationPath>) -> Root) { self.root = root }
@@ -92,6 +114,25 @@ struct PlayLogRootStack<Root: View>: View {
     var body: some View {
         NavigationStack(path: $path) {
             root($path)
+                .onScrollGeometryChange(for:Int.self) { geo in
+                    guard geo.contentSize.height>geo.containerSize.height+72 else {return 0}
+                    return Int(max(0,geo.contentOffset.y+geo.contentInsets.top)/24)
+                } action:{old,new in
+                    guard enabled,path.isEmpty else {return}
+                    if new==0 || new<old {fold(false)}
+                    else if new>=3 {fold(true)}
+                }
+                .overlay(alignment:.bottomLeading) {
+                    if collapsed,let glyph {
+                        Button {fold(false)} label:{
+                            Image(systemName:glyph.symbol).font(.title3.bold()).frame(width:48,height:48)
+                        }.buttonStyle(.glass).buttonBorderShape(.circle)
+                         .accessibilityLabel("展开底部导航").accessibilityIdentifier("tabs.expand")
+                         .padding(.leading,16).padding(.bottom,8)
+                         .transition(.scale(scale:0.7,anchor:.bottomLeading).combined(with:.opacity))
+                    }
+                }
+                .onDisappear {folded=false}
                 .navigationDestination(for: PlayLogRootRoute.self) { route in
                     route.makeView().modifier(PlayLogTabVisibility(hidden: true))
                 }
@@ -107,7 +148,9 @@ struct PlayLogRootStack<Root: View>: View {
         }
         // The nearest ancestor managing the tab bar is the system TabView.
         // An explicit visible root restores the bar after native back/swipe.
-        .modifier(PlayLogTabVisibility(hidden: PlayLogTabPolicy.hidesTabBar(rootDepth: path.count)))
+        .modifier(PlayLogTabVisibility(hidden: PlayLogTabPolicy.hidesTabBar(rootDepth: path.count) || collapsed))
+        .onChange(of:path.count) {_,_ in folded=false}
+        .onChange(of:enabled) {_,_ in folded=false}
     }
 }
 
@@ -130,9 +173,19 @@ struct PlayLogRootLink<Destination: View, LinkLabel: View>: View {
 }
 
 struct BottomBarSettings: View {
+    @AppStorage("playlogTabMinimize") private var minimize=true
+    @AppStorage("playlogTabLeading") private var leading=false
     @AppStorage("playlogTabOrder") private var raw = ""
     var body: some View {
         List {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Section("滚动时") {
+                    Toggle("收起到左下角",isOn:Binding(get:{leading && minimize},set:{ next in
+                        leading=next
+                        if next {minimize=true}
+                    })).accessibilityIdentifier("tabs.leading")
+                }
+            }
             Section {
                 let tabs=NavigationGlyph.ordered(raw)
                 ForEach(tabs,id:\.self) { glyph in

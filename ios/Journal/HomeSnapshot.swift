@@ -126,6 +126,7 @@ struct SeriesProgress: Identifiable {
 
 struct HomeSnapshot {
     let today, week, month, year: HomePeriod
+    let lifetimeHours:[PlayBreakdown]
     let days: [PlayDay]
     let library, recent, dormant, close, finished, dropped, memories, waiting: [HomeGame]
     let series: [SeriesProgress]
@@ -156,6 +157,7 @@ struct HomeSnapshot {
         month = period(.month, split: true)
         year = period(.year)
         total = playedSeconds(plays)
+        lifetimeHours = PlayBreakdown.times(plays,calendar:cal)
         played = Set(plays.map { id.key($0) }).count
         let first = plays.map(\.start).min().map { cal.startOfDay(for: Date(timeIntervalSince1970: Double($0))) } ?? day
         let count = max(91, (cal.dateComponents([.day], from: first, to: day).day ?? 0) + 1)

@@ -3,6 +3,28 @@ import UIKit
 @testable import PlayLog
 
 final class AccountDisplayTests: XCTestCase {
+    func testSteamPartialReadCannotReportSuccess() {
+        var state=SteamImportStatus()
+        state.total=602
+        state.read=197
+        XCTAssertEqual(state.fraction(.library) ?? 0,197.0/602,accuracy:0.0001)
+        state.failure=SteamReadFailure(received:state.read,expected:state.total).summary
+        XCTAssertTrue(state.terminal)
+        XCTAssertFalse(state.done)
+        XCTAssertTrue(state.failure?.contains("197 / 602") == true)
+        XCTAssertFalse(state.available(.wishlist))
+        state.wishes=0
+        XCTAssertTrue(state.available(.wishlist))
+        XCTAssertEqual(state.label(.wishlist),"0 款")
+    }
+
+    func testDiscoveryStripStaysHiddenUntilTheTop() {
+        var direction=BoardScrollDirection()
+        XCTAssertTrue(direction.update(from:0,to:40,hidden:false))
+        XCTAssertTrue(direction.update(from:300,to:90,hidden:true))
+        XCTAssertFalse(direction.update(from:90,to:0,hidden:true))
+    }
+
     func testCrossPlatformPreviewKeepsFirstOccurrenceWithoutMutatingTheList() {
         let source=["same","same","two","same","three","four"].enumerated().map { i,title in
             ShelfGame(String(i),[],0,title:title)

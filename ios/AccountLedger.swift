@@ -157,6 +157,8 @@ struct PublicPlayerCard: Codable {
 
 struct BrowserProfile: Codable, Identifiable {
     var playerCard:PublicPlayerCard?
+    var steamWishlistCount:Int?
+    var steamCartCount:Int?
     let site: LibrarySite
     let alias: String
     let id: UUID
@@ -413,6 +415,17 @@ struct BrowserProfile: Codable, Identifiable {
 
 // Keep the rows actually observed in this request separate from the durable
 // library. Missing games and missing fields must not roll back a newer import.
+struct SteamReadFailure: Error {
+    let received:Int
+    let expected:Int?
+    var summary:String {
+        if let expected {
+            return "游戏库只返回了 \(received) / \(expected) 项。自动续读未能核对全部游戏，原有记录已保留。"
+        }
+        return "已读 \(received) 项，页面未提供完整列表或可核对的总数。原有记录已保留。"
+    }
+}
+
 struct AccountReading {
     let profile:BrowserProfile
     let rows:[Candidate]

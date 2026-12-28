@@ -169,12 +169,7 @@ struct HomeHero: View {
             HStack {
                 DashboardSwitch(second:$weekly,labels:["今日","本周"],name:"home.period").frame(maxWidth:156)
                 Spacer()
-                Menu {
-                    Picker("表现形式", selection: $mode) {
-                        ForEach(Mode.allCases, id: \.self) { style in Text(style.rawValue).tag(style) }
-                    }
-                } label: { Label("表现形式", systemImage: "chart.bar.xaxis").labelStyle(.iconOnly).frame(width: 44, height: 44) }
-                .buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius:6))
+                HomeChartMenu(mode:$mode,identifier:"home.chart")
             }
             HStack(alignment:.bottom,spacing:10) {
                 VStack(alignment:.leading,spacing:4) {
@@ -285,5 +280,30 @@ private struct GoalEditor: View {
             }
         }.modifier(PlayLogPageChrome(title: "今日目标"))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("保存") { minutes = draft; dismiss() } } }
+    }
+}
+
+struct HomeChartMenu:View {
+    @Binding var mode:HomeHero.Mode
+    let identifier:String
+    private var symbol:String {
+        switch mode {
+        case .number:return "number"
+        case .vertical:return "chart.bar.fill"
+        case .horizontal:return "chart.bar.xaxis"
+        case .pie:return "chart.pie.fill"
+        case .ring:return "circle.dashed"
+        }
+    }
+    var body:some View {
+        Menu {
+            Picker("表现形式",selection:$mode) {
+                ForEach(HomeHero.Mode.allCases,id:\.self){item in Text(item.rawValue).tag(item)}
+            }
+        } label:{
+            Image(systemName:symbol).font(.subheadline.bold()).frame(width:44,height:PlayLogUI.compactHeight)
+                .glassEffect(.regular.interactive(),in:.rect(cornerRadius:PlayLogUI.controlRadius))
+                .frame(height:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("表现形式").accessibilityValue(mode.rawValue).accessibilityIdentifier(identifier)
     }
 }
