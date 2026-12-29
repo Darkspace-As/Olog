@@ -178,17 +178,13 @@ struct ConsoleBoard: View {
                     }
                 }
                 if !busy && games.isEmpty {
-                    ContentUnavailableView {
-                        Label(failed ? "暂时无法读取商品" : "没有匹配的商品", systemImage: "storefront")
-                    } description: { EmptyView() } actions: {
-                        Button("重试") { refresh += 1 }.buttonStyle(.glass)
-                    }
+                    GameStateView(failed ? "暂时无法读取商品":"没有匹配的商品",systemImage:"storefront"){refresh+=1}
                 } else if failed {
-                    Text("更新失败，已保留上次结果").font(.caption)
+                    Text("更新失败，已保留上次结果").font(PlayLogUI.secondaryFont)
                 }
                 if board == "特惠", sale == .newest || sale == .ending,
                    !games.isEmpty, !games.contains(where: { (sale == .newest ? $0.start : $0.end) != nil }) {
-                    Text("商店未提供促销时间，暂按商店顺序显示").font(.caption).foregroundStyle(.secondary)
+                    Text("商店未提供促销时间，暂按商店顺序显示").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 }
                 ForEach(games) { offer in
                     PlayLogRootLink {
@@ -200,10 +196,10 @@ struct ConsoleBoard: View {
                                     .aspectRatio(2, contentMode: .fit).frame(width: 128)
                                     .modifier(StoreCoverMarks(site: site, discount: offer.discount))
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(offer.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    Text(offer.title).font(PlayLogUI.itemTitle).lineLimit(1)
                                     CompactQuote(price: offer.cents.map { $0 == 0 ? "免费" : SteamStore.money($0, "USD") } ?? "查看报价",
                                                  original: offer.original.map { SteamStore.money($0, "USD") }, discount: nil)
-                                    Text(site.rawValue+" · 美区 USD").font(.caption2).foregroundStyle(.secondary)
+                                    Text(site.rawValue+" · 美区 USD").font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
                             }.contentShape(Rectangle())
@@ -261,11 +257,11 @@ private struct ConsoleGamePage: View {
                     VStack(alignment: .leading, spacing: 16) {
                         GameCover(title: offer.title, source: offer.image, steam: nil)
                             .aspectRatio(1.85, contentMode: .fit).clipShape(.rect(cornerRadius: 10))
-                        Text(offer.title).font(.title2.bold())
+                        Text(offer.title).font(PlayLogUI.pageTitle)
                         ConsolePrice(site: site.rawValue, offer: offer)
-                        if searching { ProgressView("匹配 Steam 资料") }
+                        if searching { GameLoadingLine("匹配 Steam 资料") }
                         else {
-                            Text("暂未找到唯一匹配的 Steam 游戏").font(.subheadline).foregroundStyle(.secondary)
+                            Text("暂未找到唯一匹配的 Steam 游戏").font(PlayLogUI.bodyFont).foregroundStyle(.secondary)
                             Button("重新匹配") { retry += 1 }.buttonStyle(.glass)
                         }
                         if let url = URL(string: offer.href) {
@@ -292,7 +288,7 @@ struct ConsolePrice: View {
     let offer: ConsoleCatalog.Offer
     var body: some View {
         HStack {
-            Text(site+" · 美区 USD").font(.subheadline.bold())
+            Text(site+" · 美区 USD").font(PlayLogUI.itemTitle)
             Spacer()
             CompactQuote(price: offer.cents.map { $0 == 0 ? "免费" : SteamStore.money($0, "USD") } ?? "暂无报价",
                          original: offer.original.map { SteamStore.money($0, "USD") }, discount: offer.discount)

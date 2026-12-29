@@ -86,6 +86,26 @@ final class NavigationUITests: XCTestCase {
         expectRoot(app,"我的")
     }
 
+    // Run with the saved synthetic account, not the empty import hero.
+    @MainActor private func verifyProfileRailAfterRoundTripScroll(_ app:XCUIApplication) {
+        tap(app,"profile.all")
+        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"profile.summary").firstMatch.waitForExistence(timeout:6))
+        let more=app.buttons["profile.accounts"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout:6))
+        app.swipeUp()
+        app.swipeUp()
+        for _ in 0..<6 {
+            app.swipeDown()
+            if more.isHittable {break}
+        }
+        XCTAssertTrue(more.isHittable)
+        XCTAssertTrue(app.buttons["profile.all"].isHittable)
+        XCTAssertTrue(app.buttons["library.platform.Switch"].isHittable)
+        evidence(app,"profile-after-round-trip")
+        more.tap()
+        expectPage(app,"导入来源")
+    }
+
     @MainActor func testV47SixLayoutEvidence() {
         for value in ["journal","arena","focus","stream","cinema","studio"] {
             let app=XCUIApplication()
@@ -1078,8 +1098,7 @@ final class NavigationUITests: XCTestCase {
         back(app)
         back(app)
         expectRoot(app,"我的")
-        tap(app,"profile.accounts")
-        expectPage(app,"导入来源")
+        verifyProfileRailAfterRoundTripScroll(app)
         XCTAssertFalse(app.buttons["accounts.layout"].exists)
         XCTAssertFalse(app.buttons["source.account.Switch"].exists)
         tap(app,"source.Switch")

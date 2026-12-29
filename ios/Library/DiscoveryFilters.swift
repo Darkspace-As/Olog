@@ -140,7 +140,7 @@ private struct DiscoveryFilterSheet: View {
 
     private func choices(_ title: String, _ options: [String], _ value: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(PlayLogUI.itemTitle).foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 9)], spacing: 9) {
                 ForEach(options, id: \.self) { option in
                     let chosen = value.wrappedValue == option
@@ -156,7 +156,7 @@ private struct DiscoveryFilterSheet: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            Text("全部筛选").font(.headline).padding()
+            Text("全部筛选").font(PlayLogUI.sectionTitle).padding()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     DiscoveryRange(title: "价格 · " + (SteamStore.regions[region] ?? region), range: $draft.price, maximum: 100, step: 1) {
@@ -172,7 +172,7 @@ private struct DiscoveryFilterSheet: View {
                         choices("发布时间", DiscoveryFilter.years, $draft.release)
                     }
                     choices("价格状态", statuses, $draft.status)
-                    if draft.status == "追踪史低" { Text("仅统计该地区已收藏游戏的同币种追踪记录。").font(.caption).foregroundStyle(.secondary) }
+                    if draft.status == "追踪史低" { Text("仅统计该地区已收藏游戏的同币种追踪记录。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary) }
                     if !console {
                         choices("游戏类型", DiscoveryFilter.genres, $draft.genre)
                         Toggle("支持简体中文", isOn: $draft.chinese)
@@ -202,7 +202,7 @@ private struct DiscoveryRange: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(PlayLogUI.itemTitle).foregroundStyle(.secondary)
             HStack {
                 Text(label(range.lowerBound))
                 Spacer()

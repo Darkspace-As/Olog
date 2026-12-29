@@ -29,9 +29,9 @@ struct CompactQuote: View {
     let discount: Int?
     var body: some View {
         HStack(spacing: 4) {
-            Text(price).font(.subheadline.bold()).layoutPriority(2)
+            Text(price).font(PlayLogUI.itemTitle).layoutPriority(2)
             if let original, original != price {
-                Text(original).font(.caption2).strikethrough().foregroundStyle(.secondary).layoutPriority(-1)
+                Text(original).font(PlayLogUI.noteFont).strikethrough().foregroundStyle(.secondary).layoutPriority(-1)
             }
             if let discount { StoreBadge(text: "−\(discount)%", color: Color(red: 0.03, green: 0.45, blue: 0.32)).layoutPriority(1) }
         }.lineLimit(1).minimumScaleFactor(0.78).monospacedDigit()
@@ -78,7 +78,7 @@ struct DiscoverTile: View {
                 }
                 HStack(spacing: 4) {
                     Text(item.name).font(row ? PlayLogUI.itemTitle : .footnote.weight(.semibold)).lineLimit(1)
-                    if isOwned { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).font(.caption2).accessibilityLabel("已入库") }
+                    if isOwned { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).font(PlayLogUI.noteFont).accessibilityLabel("已入库") }
                 }
                 HStack(spacing: 4) {
                     CompactQuote(price: item.quoteLabel, original: item.original, discount:item.displayDiscount)
@@ -92,7 +92,7 @@ struct DiscoverTile: View {
                 }
                 if !chart {
                     HStack(spacing: 5) {
-                        Text(item.tagLine).font(.caption2).foregroundStyle(.secondary)
+                        Text(item.tagLine).font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         if let positive = item.searchPositivePercent {
                             Text("好评 \(positive)%").font(.caption2.weight(.medium)).foregroundStyle(.secondary).layoutPriority(1)
@@ -110,7 +110,7 @@ struct DiscoverTile: View {
 struct DiscoverBanner: View {
     let item:StoreItem
     @Environment(\.artworkRetry) private var retry
-    @Environment(\.playlogPalette) private var palette
+    @Environment(\.playlogLayout) private var layout
     @Environment(\.dynamicTypeSize) private var type
     @State private var picture:(id:Int,image:UIImage,wide:Bool)?
 
@@ -139,30 +139,28 @@ struct DiscoverBanner: View {
     }
     var body:some View {
         let paths=sources
-        LinearGradient(colors:[palette.accent.opacity(0.18),Color(uiColor:.secondarySystemGroupedBackground)],startPoint:.topLeading,endPoint:.bottomTrailing)
-            .overlay {
-                if let picture,picture.id==item.id {
-                    Image(uiImage:picture.image).resizable().scaledToFill()
-                } else {
-                    Image(systemName:"gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
-                }
-            }.clipped()
-            .overlay(alignment:.bottom) {
-                LinearGradient(colors:[.clear,.black.opacity(0.22),.black.opacity(0.79)],startPoint:.top,endPoint:.bottom)
-                    .frame(height:type.isAccessibilitySize ? 126:96).allowsHitTesting(false)
-            }
-            .overlay(alignment:.topTrailing) {
-                if let remaining=item.remaining {StoreBadge(text:remaining).padding(12)}
-            }.overlay(alignment:.bottomLeading) {
-                VStack(alignment:.leading,spacing:5) {
-                    Text(item.name).font(.headline.bold()).lineLimit(type.isAccessibilitySize ? 2:1)
-                    HStack {
-                        Text(item.tagLine).font(.caption).lineLimit(1)
-                        Spacer(minLength:4)
-                        CompactQuote(price:item.quoteLabel,original:item.original,discount:item.displayDiscount).layoutPriority(1)
+        VStack(alignment:.leading,spacing:0) {
+            Color(uiColor:.tertiarySystemGroupedBackground)
+                .overlay {
+                    if let picture,picture.id==item.id {
+                        Image(uiImage:picture.image).resizable().scaledToFill()
+                    } else {
+                        Image(systemName:"gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
                     }
-                }.foregroundStyle(.white).padding(PlayLogUI.standard)
-            }.clipShape(.rect(cornerRadius:PlayLogUI.featureRadius))
+                }.clipped()
+                .overlay(alignment:.topTrailing) {
+                    if let remaining=item.remaining {StoreBadge(text:remaining).padding(10)}
+                }
+            let axis=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)):AnyLayout(HStackLayout(spacing:8))
+            axis {
+                VStack(alignment:.leading,spacing:4) {
+                    Text(item.name).font(PlayLogUI.sectionTitle).lineLimit(type.isAccessibilitySize ? 2:1)
+                    Text(item.tagLine).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).lineLimit(1)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                CompactQuote(price:item.quoteLabel,original:item.original,discount:item.displayDiscount).layoutPriority(1)
+            }.foregroundStyle(.primary).padding(.horizontal,PlayLogUI.standard).padding(.vertical,10)
+        }.background(Color(uiColor:.secondarySystemGroupedBackground))
+            .clipShape(.rect(cornerRadius:layout.radius))
              .accessibilityElement(children:.combine)
              .task(id:paths.map(\.absoluteString)+[String(retry.timeIntervalSinceReferenceDate)]) {await load(paths)}
     }
@@ -178,7 +176,7 @@ struct DiscoveryOpinion: View {
             GameCover(title: item.name, source: item.header, steam: item.id)
                 .aspectRatio(2.14, contentMode: .fit).clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
             HStack {
-                Text(item.name).font(.subheadline.bold()).lineLimit(1)
+                Text(item.name).font(PlayLogUI.itemTitle).lineLimit(1)
                 Spacer()
                 if let rate = item.searchPositivePercent { Text("好评 \(rate)%").font(.caption.bold()).foregroundStyle(Color.accentColor) }
             }
@@ -189,8 +187,8 @@ struct DiscoveryOpinion: View {
                 }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 Text(opinion.text).font(.footnote).lineLimit(3, reservesSpace: true).multilineTextAlignment(.leading)
             } else if done {
-                Text("暂无可显示的 Steam 中文评测").font(.caption).foregroundStyle(.secondary)
-            } else { ProgressView("读取 Steam 评测").font(.caption) }
+                Text("暂无可显示的 Steam 中文评测").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
+            } else { GameLoadingLine("读取 Steam 评测").font(PlayLogUI.secondaryFont) }
         }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 10))
         .task(id: item.id) {
             guard !done else { return }

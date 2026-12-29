@@ -121,7 +121,7 @@ private struct GameRelayExportControl:View {
                             .disabled(password.isEmpty || repeated.isEmpty)
                             .accessibilityIdentifier("games.relay.confirm")
                     } else {
-                        ProgressView("正在加密")
+                        GameLoadingLine("正在加密")
                         Button("取消加密",role:.cancel){clear()}
                     }
                 } else {
@@ -194,7 +194,7 @@ private struct GameRelayUnlock:View {
                     .accessibilityIdentifier("games.relay.unlock.password")
                 Button("解锁并核对"){start()}.disabled(password.isEmpty)
                     .accessibilityIdentifier("games.relay.unlock")
-            } else {ProgressView("正在解锁")}
+            } else {GameLoadingLine("正在解锁")}
             if failure {Text("密码不正确或文件无法核对。请重试或向对方索取原包。").font(.callout)}
             Button("取消",role:.cancel) {clear();finish(nil)}
         }
@@ -455,7 +455,7 @@ struct MobileSyncPanel:View {
             .disabled(fileReader.active || sync.needsRecovery || sync.working)
             if fileReader.active {
                 HStack {
-                    ProgressView("正在核对快照")
+                    GameLoadingLine("正在核对快照")
                     Spacer()
                     Button("停止") {fileReader.cancel();notice="已停止读取，未合并。"}
                         .accessibilityIdentifier("games.snapshot.stop")
@@ -749,7 +749,7 @@ private struct GameRelayPanel:View {
             } else if fileReader.active {
                 Section {
                     HStack {
-                        ProgressView("正在核对交换文件")
+                        GameLoadingLine("正在核对交换文件")
                         Spacer()
                         Button("停止") {stopReading();message="已停止读取，交换轮次未变。"}
                             .accessibilityIdentifier("games.relay.stopReading")

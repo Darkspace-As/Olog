@@ -70,7 +70,7 @@ struct GameStatistics:View {
                 if all.count>1 {
                     Picker("选择账号",selection:Binding(get:{account},set:{selection=$0})) {
                         ForEach(all,id:\.self){name in Text(label(name)).tag(name)}
-                    }.pickerStyle(.menu).padding(.horizontal,8)
+                    }.pickerStyle(.menu).padding(.horizontal,PlayLogUI.tight)
                         .glassEffect(.regular, in:RoundedRectangle(cornerRadius:6))
                 }
                 GamePlayerPanel(game:game,context:context,region:region,platform:platform,account:account,
@@ -132,7 +132,8 @@ private struct GamePlayerPanel:View {
 
     private var candidate:Candidate? {
         if let sourceProduct {return sourceProduct}
-        guard let id=version?.appId else {return nil}
+        guard version != nil || !sessions.isEmpty else {return nil}
+        let id=version?.appId ?? String(game.id)
         return profile?.library.first{$0.appId==id}
     }
     private var canReadSteam:Bool {
@@ -171,18 +172,24 @@ private struct GamePlayerPanel:View {
     @MainActor private func read() async {
         let scope=context.base==nil ? "local":context.archive
         if let sourceAccount {profile=sourceAccount}
-        else if let scope,!account.isEmpty {
-            let owner=account,site=platform
+        else if let scope,hasPersonal {
+            let owner=account,site=platform,product=String(game.id)
             let match=await Task.detached(priority:.utility) {
-                (try? AccountLedger(scope:scope).read().accounts)?.first{$0.site.rawValue==site && $0.alias==owner}
+                let candidates=((try? AccountLedger(scope:scope).read().accounts) ?? []).filter {
+                    $0.site.rawValue==site && (owner.isEmpty ? $0.library.contains(where:{$0.id==product}):$0.alias==owner)
+                }
+                return candidates.count==1 ? candidates.first:nil
             }.value
             guard !Task.isCancelled else {return}
             profile=match
         }
-        if context.base==nil,platform=="Steam",let owner=AchievementCatalogue.owner(profile,appID:game.id) {
-            if let rows=try? await StoreSearch.playerAchievements(game.id,owner:owner,earned:progress.earned,total:progress.total),!Task.isCancelled {
-                localProgress=rows
-            }
+        if context.base==nil,platform=="Steam",let profile,let owner=AchievementCatalogue.owner(profile,appID:game.id) {
+            loading=true;unavailable=false
+            defer {if !Task.isCancelled {loading=false}}
+            let rows=try? await profile.personalAchievements(game.id,owner:owner,earned:progress.earned,total:progress.total)
+            guard !Task.isCancelled else {return}
+            if let rows,rows.contains(where:{$0.unlocked != nil}) {localProgress=rows}
+            unavailable=progress.earned.map{$0>0 && (rows?.filter{$0.unlocked==true}.count ?? 0)<$0} ?? (rows==nil)
             return
         }
         guard canReadSteam,let base=context.base,let number=UInt32(exactly:game.id) else {return}
@@ -216,8 +223,8 @@ private struct GamePlayerPanel:View {
                     if let profile {AccountBadge(profile:profile,preferPlatform:true).overlay(Circle().stroke(.white.opacity(0.7),lineWidth:2))}
                     else {Image(systemName:"person.fill").frame(width:44,height:44).background(.white.opacity(0.15),in:Circle())}
                     VStack(alignment:.leading,spacing:4) {
-                        Text(profile?.platformName ?? accountLabel).font(.headline).lineLimit(1)
-                        Text(platform+" · "+game.name).font(.caption).lineLimit(1)
+                        Text(profile?.platformName ?? accountLabel).font(PlayLogUI.sectionTitle).lineLimit(1)
+                        Text(platform+" · "+game.name).font(PlayLogUI.secondaryFont).lineLimit(1)
                     }.foregroundStyle(.white)
                 }.padding(14)
             }
@@ -235,7 +242,7 @@ private struct GamePlayerPanel:View {
     private func metric(_ value:String,_ title:String)->some View {
         VStack(spacing:6) {
             Text(value).font(.subheadline.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
-            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(title).font(PlayLogUI.noteFont).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
     }
     private func allAchievements(wall:Bool=false)->some View {
@@ -247,17 +254,18 @@ private struct GamePlayerPanel:View {
                                     personalRows:individual,startOnWall:wall)
     }
     private var achievements:some View {
-        let list=AchievementCatalogue.combined(availableCatalogue,personal:individual)
+        let list=StoreSearch.verifiedProgress(AchievementCatalogue.combined(availableCatalogue,personal:individual),
+                                              earned:platform=="Steam" ? progress.earned:nil,total:progress.total)
         let ordered=AchievementCatalogue.select(list,mode:"全部",query:"",order:.recent,rate:.all,showHidden:true)
         return VStack(alignment:.leading,spacing:10) {
             HStack(spacing:14) {
                 Text(hasPersonal ? "成就进度":"成就").font(.title3.bold())
                 Spacer()
                 NavigationLink {allAchievements(wall:true)} label:{
-                    Label("成就墙",systemImage:"square.grid.3x3.fill").font(.subheadline)
+                    Label("成就墙",systemImage:"square.grid.3x3.fill").font(PlayLogUI.bodyFont)
                 }.accessibilityIdentifier("stats.wall")
                 NavigationLink {allAchievements()} label:{
-                    Text("全部 ›").font(.subheadline.bold())
+                    Text("全部 ›").font(PlayLogUI.itemTitle)
                 }.accessibilityIdentifier("stats.achievements")
             }.frame(minHeight:44)
             NavigationLink {allAchievements()} label:{
@@ -265,7 +273,7 @@ private struct GamePlayerPanel:View {
                     GameCover(title:game.name,source:game.header,steam:game.id,resolution:.thumbnail)
                         .frame(width:88,height:54).clipShape(.rect(cornerRadius:9))
                     VStack(alignment:.leading,spacing:6) {
-                        Text(game.name).font(.headline).lineLimit(2)
+                        Text(game.name).font(PlayLogUI.sectionTitle).lineLimit(2)
                         HStack {
                             if let durationLabel {Text(durationLabel).foregroundStyle(.secondary)}
                             Spacer()
@@ -282,9 +290,9 @@ private struct GamePlayerPanel:View {
             if loading || loadingCatalogue {ProgressView().controlSize(.small)}
             if unavailable || catalogueFailed || snapshot?.stale==true {
                 HStack {
-                    Text(unavailable || snapshot?.stale==true ? "个人进度未更新":"成就资料未更新").font(.caption).foregroundStyle(.secondary)
+                    Text(unavailable || snapshot?.stale==true ? "个人进度未更新":"成就资料未更新").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     Spacer()
-                    Button("重试"){retry+=1}.font(.caption).buttonStyle(.bordered)
+                    Button("重试"){retry+=1}.font(PlayLogUI.secondaryFont).buttonStyle(.bordered)
                 }
             } else if list.isEmpty && !loading && !loadingCatalogue {
                 Text("暂无成就").foregroundStyle(.secondary)
@@ -314,9 +322,9 @@ private struct GamePlayerPanel:View {
                         Text("首次记录 "+Date(timeIntervalSince1970:Double(first)).formatted(.dateTime.year().month().day()))
                         Spacer()
                         Text("\(info.plays) 场 · \(info.days) 天").monospacedDigit()
-                    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
+                    }.font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).padding(.horizontal,4)
                 }
-                if failed {Text("平台活动未刷新，显示已有记录").font(.caption).foregroundStyle(.secondary)}
+                if failed {Text("平台活动未刷新，显示已有记录").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
                 if !sessions.isEmpty || !completionDates.isEmpty {
                     GameHistoryStrip(sessions:sessions,completions:completionDates,info:info)
                 }
@@ -356,10 +364,10 @@ private struct GameHistoryStrip:View {
             if let end=item.end {
                 Label(DetailPlaySummary.duration(end-item.stamp),systemImage:"play.fill").font(.footnote.bold())
                 Text("游玩至 "+Date(timeIntervalSince1970:Double(end)).formatted(date:.omitted,time:.shortened))
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(PlayLogUI.noteFont).foregroundStyle(.secondary)
             } else {
                 Label("通关",systemImage:"flag.checkered").font(.footnote.bold()).foregroundStyle(.orange)
-                Text("游戏档案").font(.caption2).foregroundStyle(.secondary)
+                Text("游戏档案").font(PlayLogUI.noteFont).foregroundStyle(.secondary)
             }
         }.frame(width:128,alignment:.leading).padding(.leading,3)
     }
@@ -370,14 +378,14 @@ private struct GameHistoryStrip:View {
                     NavigationLink {
                         List(timeline) { item in
                             VStack(alignment:.leading,spacing:6) {
-                                Text(item.date.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+                                Text(item.date.formatted(date:.abbreviated,time:.shortened)).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                 if let end=item.end {
                                     Text("游玩 "+DetailPlaySummary.duration(end-item.stamp)+" · 至 "+Date(timeIntervalSince1970:Double(end)).formatted(date:.abbreviated,time:.shortened))
                                 } else {Label("通关",systemImage:"flag.checkered")}
                             }
                         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"游玩时间轴"))
                     } label:{
-                        HStack {Text("游玩时间轴").font(.title3.bold());Spacer();Text("全部 ›").font(.subheadline).foregroundStyle(.tint)}
+                        HStack {Text("游玩时间轴").font(.title3.bold());Spacer();Text("全部 ›").font(PlayLogUI.bodyFont).foregroundStyle(.tint)}
                             .frame(minHeight:44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
             }
@@ -438,15 +446,15 @@ private struct DetailCollectibles:View {
     private func row(_ title:String,_ symbol:String,_ value:String?=nil)->some View {
         HStack(spacing:8) {
             Image(systemName:symbol).foregroundStyle(.tint).frame(width:22)
-            Text(title).font(.headline)
-            if let value,value != "—" {Text(value).font(.caption).foregroundStyle(.secondary)}
+            Text(title).font(PlayLogUI.sectionTitle)
+            if let value,value != "—" {Text(value).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
             Spacer(minLength:4)
-            Text("全部").font(.subheadline)
+            Text("全部").font(PlayLogUI.bodyFont)
             Image(systemName:"chevron.right").font(.caption.bold())
         }.frame(minHeight:44).contentShape(Rectangle())
     }
     private func entry(_ title:String,_ symbol:String,_ url:URL)->some View {
-        SteamCollectibleShelf(title:title,appID:game.id,official:url,owner:AchievementCatalogue.owner(profile,appID:game.id)) {
+        SteamCollectibleShelf(title:title,appID:game.id,official:url,owner:AchievementCatalogue.owner(profile,appID:game.id),profile:profile) {
             row(title,symbol,saved[title].map{"\($0) 件"})
         }
     }
@@ -474,7 +482,7 @@ private struct DetailCollectibles:View {
                                             Image(systemName:"checkmark.circle.fill").foregroundStyle(.white,.green).padding(4)
                                         }
                                     }
-                                Text(product.name).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(width:144,alignment:.leading)
+                                Text(product.name).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).lineLimit(1).frame(width:144,alignment:.leading)
                                 }
                             }.buttonStyle(.plain).accessibilityLabel(product.name+(owned.contains(id) ? "，已拥有":""))
                         }
@@ -490,7 +498,8 @@ private struct DetailCollectibles:View {
         }.task(id:scopeKey) {
             saved=scopeKey.flatMap{UserDefaults.standard.dictionary(forKey:$0) as? [String:Int]} ?? [:]
         }
-        entry("游戏徽章","medal",URL(string:"https://steamcommunity.com/my/gamecards/\(game.id)/")!)
+        let cardsOwner=AchievementCatalogue.owner(profile,appID:game.id) ?? "my"
+        entry("游戏徽章","medal",URL(string:"https://steamcommunity.com/\(cardsOwner)/gamecards/\(game.id)/")!)
             .accessibilityIdentifier("stats.badges")
         entry("Steam 点数物品","sparkles",URL(string:"https://store.steampowered.com/points/shop/app/\(game.id)")!)
             .accessibilityIdentifier("stats.points")
@@ -502,6 +511,8 @@ private struct SteamCollectibleShelf<Heading:View>:View {
     let appID:Int
     let official:URL
     let owner:String?
+    let profile:BrowserProfile?
+    @State private var retry=0
     @ViewBuilder let heading:()->Heading
     @State private var items=[StoreSearch.Collectible]()
     @State private var loading=true
@@ -511,8 +522,13 @@ private struct SteamCollectibleShelf<Heading:View>:View {
             PublicArtwork(url:item.icon,fallback:backup,fit:true,resolution:.thumbnail) {
                 Image(systemName:"photo").foregroundStyle(.secondary)
             }.frame(width:68,height:68)
-            Text(item.name).font(.caption).lineLimit(2)
-            if let points=item.points {Text("\(points) 点").font(.caption2).foregroundStyle(.secondary)}
+                .overlay(alignment:.bottomTrailing) {
+                    if item.earned==true {
+                        Image(systemName:"checkmark.circle.fill").foregroundStyle(.white,.green).accessibilityLabel("已获得")
+                    }
+                }
+            Text(item.name).font(PlayLogUI.secondaryFont).lineLimit(2)
+            if let points=item.points {Text("\(points) 点").font(PlayLogUI.noteFont).foregroundStyle(.secondary)}
         }.frame(width:88)
     }
     @ViewBuilder private var catalogue:some View {
@@ -532,6 +548,13 @@ private struct SteamCollectibleShelf<Heading:View>:View {
         VStack(alignment:.leading,spacing:8) {
             NavigationLink {catalogue} label:{heading()}.buttonStyle(.plain)
             if loading {ProgressView().controlSize(.small)}
+            else if items.isEmpty {
+                HStack {
+                    Text("暂未读到图鉴").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("重试"){retry+=1}.font(.caption.bold())
+                }
+            }
             if !items.isEmpty {
                 ScrollView(.horizontal,showsIndicators:false) {
                     LazyHStack(alignment:.top,spacing:6) {
@@ -542,10 +565,20 @@ private struct SteamCollectibleShelf<Heading:View>:View {
                 }
             }
         }.modifier(PlayLogCard(inset:12))
-        .task(id:[String(appID),owner ?? "",title]) {
+        .task(id:[String(appID),owner ?? "",profile?.id.uuidString ?? "",title,String(retry)]) {
             items=[];loading=true
-            let page=try? await StoreSearch.shop(appID,badges:title=="游戏徽章",owner:owner)
-            if !Task.isCancelled {items=page ?? [];loading=false}
+            let badges=title=="游戏徽章"
+            async let definitions=try? await StoreSearch.shop(appID,badges:badges,owner:owner)
+            var observed=[StoreSearch.Collectible]()
+            if badges,let profile,let owner,
+               let html=try? await profile.communityRows(appID,owner:owner,badges:true),
+               let rows=try? StoreSearch.gameBadges(html,appID:appID),!Task.isCancelled {
+                observed=rows;items=rows
+            }
+            let page=await definitions
+            guard !Task.isCancelled else {return}
+            items=StoreSearch.badgeProgress(page ?? [],observed:observed)
+            loading=false
         }
     }
 }

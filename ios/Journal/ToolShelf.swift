@@ -98,7 +98,7 @@ enum BundledTools {
     private func icon(_ app:ToolManifest)->some View {
         let background:Color=app.permissions.count==3 ? .purple : app.permissions.contains("library.backlog") ? .teal:.indigo
         let symbol=app.permissions.count==3 ? "square.grid.2x2.fill":app.permissions.contains("library.backlog") ? "bookmark.fill":"chart.bar.fill"
-        return Image(systemName:symbol).font(.subheadline.bold()).foregroundStyle(.white)
+        return Image(systemName:symbol).font(PlayLogUI.itemTitle).foregroundStyle(.white)
             .frame(width:30,height:30).background(background.gradient,in:.rect(cornerRadius:9))
     }
     private func tiles(_ apps:[ToolInstall])->some View {
@@ -110,10 +110,10 @@ enum BundledTools {
                         HStack {
                             icon(row.app)
                             Spacer()
-                            if ids(favorites).contains(row.id) {Image(systemName:"star.fill").font(.caption).foregroundStyle(.orange)}
+                            if ids(favorites).contains(row.id) {Image(systemName:"star.fill").font(PlayLogUI.secondaryFont).foregroundStyle(.orange)}
                         }
                         Text(row.app.name).font(.caption.bold()).lineLimit(fontSize.isAccessibilitySize ? nil:2).minimumScaleFactor(0.8)
-                        Text(row.ready ? (row.pinned ? "已固定":"已开启"):(row.enabled ? "待授权":"已停用")).font(.caption2).foregroundStyle(.secondary)
+                        Text(row.ready ? (row.pinned ? "已固定":"已开启"):(row.enabled ? "待授权":"已停用")).font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                     }.padding(8).frame(maxWidth:.infinity,alignment:.leading).glassEffect(.regular.interactive(),in:.rect(cornerRadius:8))
                 }.buttonStyle(.plain).accessibilityIdentifier("tool.installed."+row.id).contextMenu {Button(ids(favorites).contains(row.id) ? "取消收藏":"收藏"){favorite(row.id)}}
             }
@@ -130,12 +130,12 @@ enum BundledTools {
             HStack(spacing:9) {
                 icon(app)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(app.name).font(.subheadline.bold())
-                    Text(app.permissionText).font(.caption).foregroundStyle(.secondary)
+                    Text(app.name).font(PlayLogUI.itemTitle)
+                    Text(app.permissionText).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text(installed == nil ? "预览" : (installed?.ready == true ? "打开" : "管理"))
-                    .font(.subheadline.bold()).foregroundStyle(Color.accentColor)
+                    .font(PlayLogUI.itemTitle).foregroundStyle(Color.accentColor)
                 Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
             }.frame(minHeight:PlayLogUI.touchTarget).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("tool."+app.id)
@@ -156,7 +156,7 @@ enum BundledTools {
             }
         }
         if bundled.count != BundledTools.files.count {
-            Text("部分内置清单未能读取，已安装的小程序仍然保留。").font(.caption).foregroundStyle(.orange)
+            Text("部分内置清单未能读取，已安装的小程序仍然保留。").font(PlayLogUI.secondaryFont).foregroundStyle(.orange)
         }
         if !saved.isEmpty {Section("收藏的小程序"){tiles(saved)}}
         if !recents.isEmpty && search.isEmpty {Section("最近打开"){tiles(recents)}}
@@ -228,7 +228,7 @@ enum BundledTools {
     @ViewBuilder private func importer(_ db: ToolRegistry) -> some View {
         if let item = preview {
             Section("安装预览 · 示例数据") {
-                Text(item.source).font(.caption)
+                Text(item.source).font(PlayLogUI.secondaryFont)
                 Text("\(item.app.name) · \(item.app.id) · v\(item.app.version)")
                 ToolNumbers(app: item.app, minutes: 285, active: 4, backlog: 12)
                 if let old = db.entries.first(where: { $0.id == item.app.id }) {
@@ -238,8 +238,8 @@ enum BundledTools {
                     }
                 }
                 Text("申请读取 " + item.app.permissionText)
-                Text("上方为示例。安装后还需启用并允许读取，才显示你的档案数据。").font(.caption).foregroundStyle(.secondary)
-                Text("请核对来源。相同 ID 不能证明作者身份。").font(.caption)
+                Text("上方为示例。安装后还需启用并允许读取，才显示你的档案数据。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
+                Text("请核对来源。相同 ID 不能证明作者身份。").font(PlayLogUI.secondaryFont)
                 Button(db.entries.contains(where: { $0.id == item.app.id }) ? "确认更新" : "确认安装") { install(item) }.accessibilityIdentifier("tool.install")
                 Button("取消", role: .cancel) { showingDetail = false }
             }
@@ -261,8 +261,8 @@ enum BundledTools {
                     Button("选择 JSON 文件") { selecting = true }.disabled(request != nil)
                 }
                 if importSource != nil {Button("重新选择来源"){importSource=nil;link=""}.disabled(request != nil)}
-                if request != nil { ProgressView("正在读取") }
-                Text("仅支持 API 1，最多 8192 字节。不要粘贴令牌。私有仓库请下载后选择文件。").font(.caption)
+                if request != nil { GameLoadingLine("正在读取") }
+                Text("仅支持 API 1，最多 8192 字节。不要粘贴令牌。私有仓库请下载后选择文件。").font(PlayLogUI.secondaryFont)
             }
         }
     }
@@ -280,10 +280,10 @@ enum BundledTools {
                                 active: days.filter { $0.seconds > 0 }.count, backlog: row.grant.contains("library.backlog") ? backlog : nil)
                 }
                 if !home {
-                    Text("\(row.id) · v\(row.app.version)").font(.caption)
+                    Text("\(row.id) · v\(row.app.version)").font(PlayLogUI.secondaryFont)
                     if !row.ready {
                         Label(row.enabled ? "允许读取后显示你的数据" : "先启用，再允许读取所列指标",systemImage:"info.circle")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(PlayLogUI.bodyFont).foregroundStyle(.secondary)
                     }
                     Text("只读 · " + row.app.permissionText)
                     Button(ids(favorites).contains(row.id) ? "取消收藏":"收藏小程序"){favorite(row.id)}

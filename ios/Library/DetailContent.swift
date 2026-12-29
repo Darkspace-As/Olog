@@ -50,7 +50,7 @@ struct GameArticle:View {
             }
             NavigationLink {
                 DetailBrowser(title:"Steam 商店",url:game.link)
-            } label:{Label("Steam 原文与预告片",systemImage:"play.rectangle").font(.subheadline.bold())}
+            } label:{Label("Steam 原文与预告片",systemImage:"play.rectangle").font(PlayLogUI.itemTitle)}
                 .buttonStyle(.plain)
         }
     }
@@ -87,15 +87,14 @@ struct DetailMetricGrid:View {
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:size.isAccessibilitySize ? 1:max(1,min(values.count,4))),spacing:5) {
             ForEach(Array(values.enumerated()),id:\.offset) { _, metric in
                 VStack(spacing:4) {
-                    Text(metric.0).font(.subheadline.bold().monospacedDigit())
+                    Text(metric.0).font(PlayLogUI.valueFont)
                         .lineLimit(1).minimumScaleFactor(0.68)
-                    Text(metric.1).font(.caption2).foregroundStyle(.secondary)
+                    Text(metric.1).font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                         .lineLimit(size.isAccessibilitySize ? 2:1).minimumScaleFactor(0.74)
-                }.padding(.vertical,10).padding(.horizontal,3).frame(maxWidth:.infinity)
-                    .background(Color.secondary.opacity(0.07),in:.rect(cornerRadius:10))
+                }.padding(.vertical,PlayLogUI.tiny).padding(.horizontal,3).frame(maxWidth:.infinity)
                     .accessibilityElement(children:.combine)
             }
-        }
+        }.modifier(PlayLogCard(inset:6))
     }
 }
 
@@ -138,7 +137,7 @@ struct PressScores:View {
                     VStack(alignment:.leading,spacing:4) {
                         Text("Metacritic").font(.title3.bold())
                         Text(game.metacritic==nil ? "商店未提供综合分":"媒体综合评分 · 满分 100")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     }
                 }.modifier(PlayLogCard())
                 NavigationLink {
@@ -147,19 +146,19 @@ struct PressScores:View {
                     HStack {
                         Text(game.criticURL==nil ? "在 Metacritic 搜索游戏":"查看各家媒体评分与原文")
                         Spacer()
-                        Image(systemName:"chevron.right").font(.caption)
-                    }.font(.subheadline.bold()).modifier(PlayLogCard())
+                        Image(systemName:"chevron.right").font(PlayLogUI.secondaryFont)
+                    }.font(PlayLogUI.itemTitle).modifier(PlayLogCard())
                 }.buttonStyle(.plain)
                 if !excerpts.isEmpty {
-                    Text("媒体评语").font(.headline)
+                    Text("媒体评语").font(PlayLogUI.sectionTitle)
                     ForEach(Array(excerpts.enumerated()),id:\.offset) { _,excerpt in
                         let lines=excerpt.components(separatedBy:"\n").compactMap(StoreSearch.nonemptyQuery)
                         VStack(alignment:.leading,spacing:8) {
                             if lines.count>1,let byline=lines.last,byline.count<100 {
-                                Text(verbatim:byline).font(.subheadline.bold())
-                                Text(verbatim:lines.dropLast().joined(separator:"\n")).font(.subheadline).lineSpacing(4)
+                                Text(verbatim:byline).font(PlayLogUI.itemTitle)
+                                Text(verbatim:lines.dropLast().joined(separator:"\n")).font(PlayLogUI.bodyFont).lineSpacing(4)
                             } else {
-                                Text(verbatim:excerpt).font(.subheadline).lineSpacing(4)
+                                Text(verbatim:excerpt).font(PlayLogUI.bodyFont).lineSpacing(4)
                             }
                         }.textSelection(.enabled).modifier(PlayLogCard())
                     }
@@ -183,7 +182,7 @@ struct RelatedGamesStrip:View {
         let ids=Set(entries.compactMap(\.ownedSteamID))
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text("相似游戏").font(.headline)
+                Text("相似游戏").font(PlayLogUI.sectionTitle)
                 Spacer()
                 NavigationLink {
                     StoreCollectionScreen(parent:game,expansion:false,entries:entries,base:base,key:key,region:region)
@@ -192,7 +191,7 @@ struct RelatedGamesStrip:View {
             if items.isEmpty {
                 if loading {ProgressView().frame(maxWidth:.infinity)}
                 else if failed {Button("重新加载相似游戏"){attempt+=1}.buttonStyle(.bordered)}
-                else {Text("暂无同类游戏").font(.caption).foregroundStyle(.secondary)}
+                else {Text("暂无同类游戏").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
             } else {
                 ScrollView(.horizontal,showsIndicators:false) {
                     LazyHStack(alignment:.top,spacing:10) {

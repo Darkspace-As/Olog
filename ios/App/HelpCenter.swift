@@ -132,7 +132,7 @@ struct PlayLogHelpCenter: View {
                     }
                 }
                 if GameHelpTopic.all.allSatisfy({$0.matches(term).isEmpty}) {
-                    ContentUnavailableView.search(text:term)
+                    GameStateView.search(text:term)
                 }
             }
         }.searchable(text:$query,prompt:"搜索问题或答案")
@@ -167,7 +167,7 @@ struct GameHelpDestination: View {
                     }
                 }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:topic.title))
             } else {
-                ContentUnavailableView("未找到此分类",systemImage:"questionmark.circle")
+                GameStateView("未找到此分类",systemImage:"questionmark.circle")
             }
         }
     }
@@ -225,7 +225,7 @@ struct GameDiagnosticLog {
         List {
             Section {
                 if diagnostics.log.entries.isEmpty {
-                    ContentUnavailableView("暂无诊断记录", systemImage: "checkmark.circle")
+                    GameStateView("暂无诊断记录", systemImage: "checkmark.circle")
                 } else {
                     ForEach(diagnostics.log.entries) { item in
                         VStack(alignment: .leading, spacing: PlayLogUI.tiny) {

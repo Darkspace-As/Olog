@@ -100,6 +100,7 @@ struct ShelfNumbers:View {
     let minutes,recent:Int?
     let game:Candidate?
     let site:LibrarySite?
+    @Environment(\.dynamicTypeSize) private var type
     var timeColumns=false
     private var mid:String {
         if timeColumns {return shelfHours(recent)}
@@ -117,13 +118,19 @@ struct ShelfNumbers:View {
     }
     var body:some View {
         let middle=mid,last=trailing
-        HStack(spacing:5) {
+        let columns=type.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment:.leading,spacing:PlayLogUI.tiny))
+            : AnyLayout(HStackLayout(spacing:PlayLogUI.tight))
+        columns {
             Text(shelfHours(minutes)).frame(maxWidth:.infinity,alignment:.leading)
+                .accessibilityLabel("总时长 "+shelfHours(minutes))
             if middle != "未知" || last != "未知" {
-                Text(middle).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.trailing)
-                Text(last).frame(maxWidth:.infinity,alignment:.trailing)
+                Text(middle).foregroundStyle(.secondary)
+                    .frame(maxWidth:.infinity,alignment:type.isAccessibilitySize ? .leading:.center)
+                Text(last).frame(maxWidth:.infinity,alignment:type.isAccessibilitySize ? .leading:.trailing)
             }
-        }.font(PlayLogUI.columnFont).lineLimit(1).minimumScaleFactor(0.78)
+        }.font(PlayLogUI.columnFont).lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.78)
+         .accessibilityElement(children:.combine)
     }
 }
 
@@ -145,7 +152,7 @@ struct ShelfMetricControls:View {
             if !search.isEmpty {
                 Button {search=""} label:{Image(systemName:"xmark.circle.fill")}.accessibilityLabel("清空搜索")
             }
-        }.font(.caption).padding(.horizontal,7).frame(minHeight:30)
+        }.font(PlayLogUI.secondaryFont).padding(.horizontal,7).frame(minHeight:30)
             .background(Color.secondary.opacity(0.11),in:.rect(cornerRadius:PlayLogUI.segmentRadius)).frame(minHeight:44).onTapGesture{focused=true}
     }
     private var accountSorts:some View {
@@ -216,7 +223,7 @@ struct ShelfMetricControls:View {
         } else {
             HStack(spacing:2) {
                 field.frame(maxWidth:focused ? .infinity:(shelf ? 74:119))
-                if focused {Button("完成"){focused=false}.font(.subheadline)}
+                if focused {Button("完成"){focused=false}.font(PlayLogUI.bodyFont)}
                 else {sorts}
             }
         }
@@ -390,6 +397,31 @@ enum WishSelection {
     }
 }
 
+private struct SteamWishList:View {
+    let ids:[Int]
+    let base:URL?
+    let key:String
+    let entries:[Session]
+    @State private var titles=[Int:String]()
+    var body:some View {
+        List(ids,id:\.self) { id in
+            let name=titles[id] ?? "Steam · \(id)"
+            NavigationLink {
+                SteamDetail(seed:StoreItem(id:id,name:name),entries:entries,base:base,key:key)
+            } label:{
+                HStack(spacing:10) {
+                    GameCover(title:name,steam:id)
+                        .frame(width:108,height:52).clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
+                    Text(name).font(PlayLogUI.itemTitle).lineLimit(2)
+                }
+            }.task(id:id) {
+                guard titles[id]==nil else {return}
+                if let game=try? await SteamStore.details(id),!Task.isCancelled {titles[id]=game.name}
+            }
+        }.modifier(PlayLogPageChrome(title:"Steam 心愿单"))
+    }
+}
+
 struct ShelfWishes:View {
     let order,filter:String
     let base:URL?
@@ -407,17 +439,30 @@ struct ShelfWishes:View {
     var body:some View {
         LazyVStack(spacing:10) {
             if let steam,let count=steam.steamWishlistCount {
-                HStack {
-                    Text("Steam 心愿单").lineLimit(1)
-                    Spacer()
-                    Text("\(count) 款 · 仅同步数量")
-                }.font(.caption).foregroundStyle(.secondary)
+                if let ids=steam.steamWishlistIDs,!ids.isEmpty {
+                    PlayLogRootLink {
+                        SteamWishList(ids:ids,base:base,key:key,entries:entries)
+                    } label:{
+                        HStack {
+                            Label("Steam 心愿单",systemImage:"heart")
+                            Spacer()
+                            Text("\(count) 款").monospacedDigit()
+                            Image(systemName:"chevron.right").font(.caption.bold())
+                        }.font(.subheadline.weight(.medium)).frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).modifier(PlayLogCard(inset:10))
+                } else {
+                    HStack {
+                        Text("Steam 心愿单")
+                        Spacer()
+                        Text(count==0 ? "0 款":"\(count) 款 · 仅同步数量")
+                    }.font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
+                }
             }
-            Text("OneLog 心愿单").font(.subheadline.bold()).frame(maxWidth:.infinity,alignment:.leading)
+            Text("OneLog 心愿单").font(PlayLogUI.itemTitle).frame(maxWidth:.infinity,alignment:.leading)
             if failed && loaded==scope {Button("读取心愿单失败，重试"){retry+=1}}
             else if let items,loaded==scope {
                 let matches=WishSelection.apply(items,query:query,filter:filter,order:order)
-                if matches.isEmpty {ContentUnavailableView(items.isEmpty ? "心愿单为空":"没有匹配的游戏",systemImage:"bookmark")}
+                if matches.isEmpty {GameStateView(items.isEmpty ? "心愿单为空":"没有匹配的游戏",systemImage:"bookmark")}
                 ForEach(matches) {item in
                     PlayLogRootLink {
                         SteamDetail(seed:StoreItem(id:item.appid,name:item.name,image:item.image),entries:entries,base:base,key:key,shopRegion:item.region)
@@ -426,7 +471,7 @@ struct ShelfWishes:View {
                             GameCover(title:item.name,source:item.image,steam:item.appid)
                                 .frame(width:112,height:54).clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
                             VStack(alignment:.leading,spacing:5) {
-                                Text(item.name).font(.subheadline.bold()).lineLimit(2)
+                                Text(item.name).font(PlayLogUI.itemTitle).lineLimit(2)
                                 Text((SteamStore.regions[item.region] ?? item.region)+"  "+(item.price?.label ?? "—"))
                                     .font(.caption.bold()).foregroundStyle(.secondary)
                             }
@@ -641,8 +686,37 @@ struct ShelfOverview {
     let priced:Int
     let cents:Int?
     let art:ShelfGame?
+    struct Share:Identifiable {
+        let id:String
+        let minutes:Int
+    }
+    let shares:[Share]
+    // Attribute exactly the minutes used by the shelf total. An explicitly
+    // merged work contributes its longest version once, even on tied accounts.
+    static func breakdown(_ result:ShelfResult)->[Share] {
+        var sums=[String:Int]()
+        for game in result.games {
+            guard let time=game.fullTime,time>0 else {continue}
+            let name:String
+            if game.platformMinutes != nil {
+                let platforms=game.versions.compactMap { row -> String? in
+                    let value=game.activity[row.id]?.game.minutes ?? row.minutes ?? result.source.catalogue.record(row)?.minutes
+                    return value==time ? row.platform:nil
+                }
+                name=platforms.min() ?? "其他"
+            } else {
+                let sites=Set(game.sessions.filter(\.countsAsPlay).map(\.platform))
+                name=sites.count==1 ? sites.first ?? "记录":"跨平台记录"
+            }
+            sums[name.isEmpty ? "其他":name,default:0]+=time
+        }
+        return sums.map{Share(id:$0.key,minutes:$0.value)}.sorted {
+            $0.minutes==$1.minutes ? $0.id<$1.id:$0.minutes>$1.minutes
+        }
+    }
     init(_ result:ShelfResult,quotes:[String:Int]) {
         platform=result.source.platform
+        shares=platform=="全部" ? Self.breakdown(result):[]
         games=result.games.count
         let times=result.games.compactMap(\.fullTime)
         timed=times.count
@@ -658,6 +732,42 @@ struct ShelfOverview {
     }
 }
 
+private struct ShelfDurationStrip:View {
+    let parts:[ShelfOverview.Share]
+    let total:Int
+    private func tint(_ name:String)->Color {
+        if let site=LibrarySite(rawValue:name) {return site.ink}
+        return .gray
+    }
+    var body:some View {
+        VStack(spacing:6) {
+            GeometryReader { area in
+                HStack(spacing:0) {
+                    ForEach(parts) { part in
+                        tint(part.id).overlay(.white.opacity(0.2))
+                            .frame(width:area.size.width*CGFloat(part.minutes)/CGFloat(max(1,total)))
+                    }
+                }.clipShape(Capsule())
+            }.frame(height:5).accessibilityHidden(true)
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:PlayLogUI.standard) {
+                    ForEach(parts) { part in
+                        let percent=(Double(part.minutes)/Double(max(1,total))).formatted(.percent.precision(.fractionLength(0...1)))
+                        HStack(spacing:4) {
+                            if let site=LibrarySite(rawValue:part.id) {
+                                PlatformMark(site:site,size:13).padding(3).background(tint(part.id),in:.rect(cornerRadius:4))
+                            } else {Text(part.id)}
+                            Text(shelfHours(part.minutes))
+                            Text(percent).opacity(0.8)
+                        }.font(PlayLogUI.noteFont.monospacedDigit()).fixedSize()
+                         .accessibilityElement(children:.ignore).accessibilityLabel(part.id+" "+shelfHours(part.minutes)+" "+percent)
+                    }
+                }
+            }
+        }.accessibilityIdentifier("profile.durationShares")
+    }
+}
+
 private struct ShelfFeature:View {
     let result:ShelfOverview?
     @Environment(\.dynamicTypeSize) private var size
@@ -666,28 +776,34 @@ private struct ShelfFeature:View {
         VStack(alignment:.leading,spacing:2) {
             Text(value).font(PlayLogUI.valueFont)
                 .monospacedDigit().lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
-            Text(title).font(.caption2).opacity(0.8)
+            Text(title).font(PlayLogUI.noteFont).opacity(0.8)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
     var body:some View {
         let count=result?.games ?? 0
         let cost=result?.cents.map{(Double($0)/100).formatted(.number.precision(.fractionLength(0...2)))}
         let time=result?.minutes.map{(Double($0)/60).formatted(.number.precision(.fractionLength(0...1)))}
+        VStack(spacing:PlayLogUI.small) {
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:size.isAccessibilitySize ? 2:3),alignment:.leading,spacing:8) {
             metric(cost ?? "未知",cost != nil && result?.priced != count ? "部分估值 ¥":"游戏价值 ¥")
             metric(time ?? "未知",time != nil && result?.timed != count ? "已知时长 h":"游玩时长 h")
             metric(result?.games.formatted() ?? "未知","游戏数量")
-        }.padding(.horizontal,12).padding(.vertical,14)
+        }
+        if let result,let minutes=result.minutes,minutes>0,!result.shares.isEmpty {
+            ShelfDurationStrip(parts:result.shares,total:minutes)
+        }
+        }.padding(PlayLogUI.standard)
          .frame(minHeight:size.isAccessibilitySize ? nil:PlayLogUI.bannerHeight)
          .foregroundStyle(.white)
          .background {
-             ZStack {
-                 palette.hero[0]
+             // A scaled-to-fill poster must never dictate the size of the
+             // background or overdraw the account controls after reuse.
+             palette.hero[0].overlay {
                  if let art=result?.art {
-                     Artwork(game:art,portrait:false,hero:true).scaledToFill().opacity(0.37)
+                     GameCover(title:art.title,source:art.cover?.absoluteString ?? "",steam:art.steamArtID,
+                               shape:.hero,extra:art.providerArt).opacity(0.37)
                  }
-                 Color.black.opacity(0.28)
-             }.clipped()
+             }.overlay(Color.black.opacity(0.28)).clipped().allowsHitTesting(false)
          }
     }
 }
@@ -894,7 +1010,7 @@ struct GameShelf<Header: View, Settings: View>: View {
                         PlatformCaption(name:game.platforms).lineLimit(1)
                     }.padding(PlayLogUI.tiny).frame(maxWidth:.infinity,alignment:.leading)
                 } else {
-                    HStack(spacing:10) {
+                    HStack(alignment:.center,spacing:PlayLogUI.small) {
                         Artwork(game:game,portrait:false,fallback:metadataCover(game))
                             .frame(width:type.isAccessibilitySize ? 74:PlayLogUI.rowCoverWidth,height:PlayLogUI.rowCoverHeight)
                             .overlay(alignment:.topLeading){platformBadge(game)}
@@ -912,10 +1028,10 @@ struct GameShelf<Header: View, Settings: View>: View {
                                 Text(Date(timeIntervalSince1970:Double(game.last)),format:.dateTime.year().month().day().hour().minute())
                                     .font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                             } else {
-                                ShelfProgress(order:order,value:game.metric(order),peak:snapshot?.longest ?? 0,game:game.record)
+                                ShelfProgress(order:order,value:game.metric(order),peak:snapshot?.longest ?? 0,game:game.record).frame(height:4)
                             }
                         }
-                    }.padding(.vertical,3).frame(maxWidth:.infinity,alignment:.leading)
+                    }.padding(.vertical,PlayLogUI.tiny).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }
             }.buttonStyle(.plain)
              .contextMenu {
@@ -981,12 +1097,14 @@ struct GameShelf<Header: View, Settings: View>: View {
             VStack(spacing:0) {
                 AccountDeck(sites:platforms,platform:platform,hasPlayers:hasPlayers,
                             select:selectPrimary,more:{openAccount(nil)})
+                    .zIndex(1)
                 if let player=activeAccount {
                     playerBanner(player)
                 } else if !entries.isEmpty {
                     ShelfFeature(result:overview?.platform==platform ? overview:nil).accessibilityIdentifier("profile.summary")
                 }
             }.background(palette.hero[0]).clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
+             .gameSelection(selection)
              .padding(.horizontal,PlayLogUI.pageMargin)
             if let player=activeAccount {
                 PlayerHighlights(player:player,context:GameContext(rows:entries,base:base,key:key,archive:archive),pins:$pins)
@@ -1090,11 +1208,13 @@ struct GameShelf<Header: View, Settings: View>: View {
         }
         let columns = GameShelfDensity.columns(grid:grid,portrait:layout != .cinema,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
         ScrollView {
-            LazyVStack(spacing:PlayLogUI.tight) {
+            VStack(spacing:PlayLogUI.tight) {
                 accountHeader()
                 header()
                 controls
-                shelfContent(games:games,ready:ready,columns:columns)
+                LazyVStack(spacing:PlayLogUI.tight) {
+                    shelfContent(games:games,ready:ready,columns:columns)
+                }
             }
         }
          .scrollPosition($position)
@@ -1177,29 +1297,25 @@ struct GameShelf<Header: View, Settings: View>: View {
     @ViewBuilder private func shelfContent(games:[ShelfGame],ready:ShelfResult?,columns:Int)->some View {
             if observationScope == scope && observationError {
                 Text("平台活动暂时无法刷新，保留最近已读取的数据。")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
+                    .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).padding(.horizontal,PlayLogUI.pageMargin)
             }
             if segment=="心愿单" {
                 ShelfWishes(order:wishOrder,filter:wishFilter,base:base,key:key,entries:entries,query:wishSearch,steam:activeAccount?.site == .steam ? activeAccount:nil)
             } else if ready == nil {
-                ProgressView("正在整理游戏库").padding()
+                GameLoadingLine("正在整理游戏库").padding()
             } else if games.isEmpty {
                 if !search.isEmpty || !progressFilter.isEmpty || !collectionFilter.isEmpty {
-                    ContentUnavailableView {
-                        Label("没有匹配的游戏",systemImage:"magnifyingglass")
-                    } description:{EmptyView()} actions:{
-                        Button("清除搜索与筛选") {search="";progressFilter=""}
-                    }
+                    GameStateView("没有匹配的游戏",systemImage:"magnifyingglass",action:"清除搜索与筛选"){search="";progressFilter=""}
                 } else if segment != "拥有游戏" {
-                    ContentUnavailableView(segment=="我的评分" ? "暂无评分":"暂无全成就游戏",systemImage:segment=="我的评分" ? "star":"trophy")
+                    GameStateView(segment=="我的评分" ? "暂无评分":"暂无全成就游戏",systemImage:segment=="我的评分" ? "star":"trophy")
                 } else if let player=activeAccount, !player.library.isEmpty,
                           !entries.contains(where:{$0.platform==platform && $0.account==account}) {
                     Button("查看未入库游戏"){openAccount(player.id)}.buttonStyle(.glass)
                 } else if entries.isEmpty {
-                    ContentUnavailableView("游戏库为空",systemImage:"books.vertical")
+                    GameStateView("游戏库为空",systemImage:"books.vertical")
                 } else {
                     VStack(spacing:8) {
-                        ContentUnavailableView("暂无匹配游戏",systemImage:"magnifyingglass",description:Text("试试切换平台、进度或收藏夹。"))
+                        GameStateView("暂无匹配游戏",systemImage:"magnifyingglass",description:Text("试试切换平台或进度。"))
                         Button("清除搜索与筛选") {
                             search="";selectPlatform("全部");progressFilter=""
                         }.buttonStyle(.bordered)
@@ -1214,7 +1330,7 @@ struct GameShelf<Header: View, Settings: View>: View {
                         DisclosureGroup {
                             ForEach(grouped[name] ?? []) {game in gameLink(game)}
                         } label:{
-                            HStack {Text(name.isEmpty ? "未记录平台":name).font(.headline);Spacer();Text(String(grouped[name]?.count ?? 0)).monospacedDigit().foregroundStyle(.secondary)}
+                            HStack {Text(name.isEmpty ? "未记录平台":name).font(PlayLogUI.sectionTitle);Spacer();Text(String(grouped[name]?.count ?? 0)).monospacedDigit().foregroundStyle(.secondary)}
                         }.modifier(PlayLogCard(inset:PlayLogUI.small))
                     }
                 }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom)
@@ -1231,7 +1347,7 @@ struct GameShelf<Header: View, Settings: View>: View {
 private func metric(_ number:String,_ label:String,secondary:Color = .secondary) -> some View {
     VStack(spacing:4) {
         Text(number).font(.title3.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-        Text(label).font(.caption).foregroundStyle(secondary)
+        Text(label).font(PlayLogUI.secondaryFont).foregroundStyle(secondary)
     }.frame(maxWidth:.infinity)
 }
 
@@ -1243,9 +1359,9 @@ struct SteamPlatformActivityCard: View {
         let currentTotal = observation != nil ? observation?.game.minutes : row.minutes
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text(row.platform).font(.headline)
+                Text(row.platform).font(PlayLogUI.sectionTitle)
                 Spacer()
-                Text((row.account ?? "").isEmpty ? "默认档案" : row.account ?? "").font(.caption).foregroundStyle(.secondary)
+                Text((row.account ?? "").isEmpty ? "默认档案" : row.account ?? "").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             }
             HStack {
                 metric(currentTotal.map{hours($0*60)} ?? "未提供","累计时长")
@@ -1254,13 +1370,13 @@ struct SteamPlatformActivityCard: View {
             Divider()
             LabeledContent("平台最后游玩",value:observation?.game.lastPlayed.map {
                 Date(timeIntervalSince1970:Double($0)).formatted(date:.abbreviated,time:.omitted)
-            } ?? "未提供").font(.subheadline)
+            } ?? "未提供").font(PlayLogUI.bodyFont)
             if let observation {
                 Text("截至 "+Date(timeIntervalSince1970:Double(observation.synced)).formatted()
                      + (observation.failed == 1 ? " · 最近同步失败" : observation.automatic == 0 ? " · 自动同步暂停" : ""))
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(PlayLogUI.noteFont).foregroundStyle(.secondary)
             } else {
-                Text("暂无平台活动快照，累计为已保存的历史数据。").font(.caption2).foregroundStyle(.secondary)
+                Text("暂无平台活动快照，累计为已保存的历史数据。").font(PlayLogUI.noteFont).foregroundStyle(.secondary)
             }
         }.modifier(PlayLogCard(inset:14))
     }
@@ -1299,7 +1415,7 @@ private struct AccountProgressList:View {
                 if values.isEmpty && manualCount==0 {Text("账号未提供进度，也没有手动记录。").foregroundStyle(.secondary)}
                 ForEach(values) {item in
                     VStack(alignment:.leading,spacing:9) {
-                        Label(item.platform+" · "+item.alias,systemImage:"trophy.fill").font(.subheadline.bold())
+                        Label(item.platform+" · "+item.alias,systemImage:"trophy.fill").font(PlayLogUI.itemTitle)
                         let unit=item.platform=="PSN" ? "奖杯" : "成就"
                         let total=item.total.map{String($0)} ?? "—"
                         LabeledContent(unit,value:"\(item.earned) / "+total).monospacedDigit()
@@ -1308,9 +1424,9 @@ private struct AccountProgressList:View {
                         }
                     }.modifier(PlayLogCard(inset:14))
                 }
-                if !values.isEmpty {Text("来自本机保存的账号预览。").font(.caption).foregroundStyle(.secondary)}
-            } else {ProgressView("读取账号进度")}
-            if manualCount>0 {Text("手动记录的成就").font(.headline)}
+                if !values.isEmpty {Text("来自本机保存的账号预览。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
+            } else {GameLoadingLine("读取账号进度")}
+            if manualCount>0 {Text("手动记录的成就").font(PlayLogUI.sectionTitle)}
         }.task(id:versions) {
             guard !versions.isEmpty else {values=[];return}
             let input=versions
@@ -1386,7 +1502,7 @@ private struct GameProfile: View {
                             SteamDetail(seed:StoreItem(id:id,name:game.title),entries:allEntries,base:base,key:key,
                                 catalogPlatform:game.versions.first?.platform ?? "Steam",catalogVersions:game.versions)
                         } label:{
-                            HStack {PlatformMark(site:.steam,size:20);Text("游戏资料 · DLC、截图与评测");Spacer();Image(systemName:"chevron.right").font(.caption)}
+                            HStack {PlatformMark(site:.steam,size:20);Text("游戏资料 · DLC、截图与评测");Spacer();Image(systemName:"chevron.right").font(PlayLogUI.secondaryFont)}
                         }.buttonStyle(.plain)
                     }
                     NavigationLink {
@@ -1418,7 +1534,7 @@ private struct GameProfile: View {
                     }
                     if tab == "成就",let base,!steam.isEmpty {
                         SteamAchievements(base:base,key:key,versions:steam)
-                        if !game.medals.isEmpty { Text("手动记录的成就").font(.headline) }
+                        if !game.medals.isEmpty { Text("手动记录的成就").font(PlayLogUI.sectionTitle) }
                     }
                     let items = tab == "成就" ? game.medals : game.sessions
                     if items.isEmpty && !(tab == "成就" && (base == nil || !steam.isEmpty)) { Text(tab == "成就" ? "尚未记录成就" : "还没有游玩记录").foregroundStyle(.secondary) }
@@ -1428,7 +1544,7 @@ private struct GameProfile: View {
                                 Image(systemName:tab == "成就" ? "trophy.fill" : "clock").foregroundStyle(tab == "成就" ? Color.orange : Color.teal)
                                 VStack(alignment:.leading) {
                                     Text(tab == "成就" ? row.achievement ?? "" : duration([row])).bold()
-                                    Text(row.platform+" · "+row.date.formatted()).font(.caption).foregroundStyle(.secondary)
+                                    Text(row.platform+" · "+row.date.formatted()).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Image(systemName:"chevron.right").foregroundStyle(.secondary)
@@ -1515,7 +1631,7 @@ private struct GamePlatformVersions:View {
                     NavigationLink {
                         SteamDetail(seed:StoreItem(id:id,name:title),entries:allEntries.filter{$0.platform==active},base:base,key:key,catalogPlatform:active,catalogVersions:own)
                     } label:{Label("查看 Steam 资料",systemImage:"book")}
-                    Text("匹配只共享公共资料；各平台拥有状态、时长与成就独立。").font(.caption).foregroundStyle(.secondary)
+                    Text("匹配只共享公共资料；各平台拥有状态、时长与成就独立。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 }
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"平台与账号版本"))
@@ -1550,7 +1666,7 @@ struct DashboardSwitch:View {
                     withAnimation(reduced ? nil:.spring(duration:0.32,bounce:0.16)) {second = i==1}
                 } label:{
                     Group {
-                        if icons.indices.contains(i) { Image(systemName:icons[i]).font(.subheadline.weight(.semibold)) }
+                        if icons.indices.contains(i) { Image(systemName:icons[i]).font(PlayLogUI.itemTitle) }
                         else {Text(labels[i]).font(.caption.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.74)}
                     }
                     .opacity(selected ? 1:0.62)
@@ -1618,7 +1734,7 @@ private struct PlayerHighlights:View {
             Text(game.displayTitle).font(.caption.bold()).lineLimit(1)
             if large || type.isAccessibilitySize {
                 Text(progress).font(.title3.bold().monospacedDigit())
-                Text(game.earned == nil ? "游玩时长":(player.site == .psn ? "奖杯":"已解锁成就")).font(.caption2).opacity(0.85)
+                Text(game.earned == nil ? "游玩时长":(player.site == .psn ? "奖杯":"已解锁成就")).font(PlayLogUI.noteFont).opacity(0.85)
             } else {
                 Label(progress,systemImage:game.earned == nil ? "clock":"trophy.fill")
                     .font(.caption2.monospacedDigit()).opacity(0.9)

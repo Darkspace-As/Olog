@@ -29,7 +29,7 @@ struct EntryEditor: View {
             LabeledContent(field.rawValue) {
                 HStack(spacing:6) {
                     Text(Date(timeIntervalSince1970:Double(value)).formatted(date:.abbreviated,time:.shortened))
-                    Image(systemName:"chevron.right").font(.caption)
+                    Image(systemName:"chevron.right").font(PlayLogUI.secondaryFont)
                 }.foregroundStyle(.secondary)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier(field == .start ? "record.start":"record.end")
@@ -187,9 +187,9 @@ private struct RecordingLabel: View {
             GameCover(title:row.title,source:row.cover ?? "",steam:row.platform == "Steam" ? Int(row.appId ?? "") : nil)
                 .frame(width:68,height:42).clipShape(.rect(cornerRadius:6))
             VStack(alignment:.leading,spacing:4) {
-                Text(row.title).font(.headline).lineLimit(2)
+                Text(row.title).font(PlayLogUI.sectionTitle).lineLimit(2)
                 let details = [row.platform,row.account ?? "",row.appId ?? ""].filter { !$0.isEmpty }
-                Text(details.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(details.joined(separator:" · ")).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).lineLimit(2)
             }
         }
     }
@@ -260,22 +260,22 @@ private struct RecordingPicker: View {
                 (alias != query && $0.game.title.localizedCaseInsensitiveContains(alias))
             }
             if matches.isEmpty {
-                ContentUnavailableView("没有匹配的游戏",systemImage:"magnifyingglass",
+                GameStateView("没有匹配的游戏",systemImage:"magnifyingglass",
                     description:Text("可搜索 Steam 商店，或返回手动输入。"))
                 Button("搜索 Steam 商店") {search="";online=true}
             }
             ForEach(matches) {choice in choiceRow(choice)}
         }else if localReadIssue {
             Button("本机游戏库暂不可读 · 重试") {retryLibrary += 1}
-        }else{ProgressView("正在整理游戏库")}
+        }else{GameLoadingLine("正在整理游戏库")}
     }
     @ViewBuilder private var publicResults:some View {
         Section {
             Text("仅搜索 Steam 公共商品。选择后用于记录，不会自动添加拥有权或关联账号。")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }
         if query.isEmpty {
-            ContentUnavailableView("搜索 Steam 游戏",systemImage:"magnifyingglass",
+            GameStateView("搜索 Steam 游戏",systemImage:"magnifyingglass",
                                    description:Text("输入游戏名称或常用别名"))
         }else{
             if activeScope==scope {
@@ -285,7 +285,7 @@ private struct RecordingPicker: View {
                     }
                 }
             }
-            if loading {ProgressView("正在搜索")}
+            if loading {GameLoadingLine("正在搜索")}
             else if !issue.isEmpty {Button(issue+" · 重试"){Task{await fetch(more:retryMore)}}}
             else if activeScope==scope {
                 if let next=pages.next {

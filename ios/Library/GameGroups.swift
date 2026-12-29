@@ -250,17 +250,17 @@ struct GroupSnapshotCache {
                             GameCover(title:item.title,source:first.cover,steam:first.steam,resolution:.thumbnail)
                                 .frame(width:62,height:36).clipShape(.rect(cornerRadius:6))
                             VStack(alignment:.leading,spacing:4) {
-                                Text(item.title).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(2)
-                                Text(item.platforms).font(.caption).foregroundStyle(.secondary)
+                                Text(item.title).font(PlayLogUI.itemTitle).foregroundStyle(.primary).lineLimit(2)
+                                Text(item.platforms).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text("合并").font(.subheadline)
+                            Text("合并").font(PlayLogUI.bodyFont)
                         }.contentShape(Rectangle())
                     }.accessibilityIdentifier("versions.match."+item.id)
                 }
             }
         } else if model.snapshot.groups.isEmpty {
-            ContentUnavailableView("暂无可合并的版本",systemImage:"square.stack")
+            GameStateView("暂无可合并的版本",systemImage:"square.stack")
         }
     }
 
@@ -277,18 +277,18 @@ struct GroupSnapshotCache {
             }
             if refreshFailed {Text("游戏库暂不可读取").foregroundStyle(.secondary)}
             if let index, index.source == input, !refreshing { matches(index).disabled(model.needsReload || refreshFailed) }
-            else { ProgressView("正在匹配游戏版本") }
+            else { GameLoadingLine("正在匹配游戏版本") }
             if !searching && !model.snapshot.groups.isEmpty {
                 Section("已合并") {
                     ForEach(model.snapshot.groups) { group in
                         HStack {
                             VStack(alignment:.leading,spacing:4) {
-                                Text(group.title).font(.headline)
+                                Text(group.title).font(PlayLogUI.sectionTitle)
                                 Text("\(group.members.count) 个版本 · "+Set(group.members.map(\.platform)).sorted().joined(separator:" / "))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("解除合并") { undoRevision = model.snapshot.revision;undo = group }.font(.caption).buttonStyle(.borderless).disabled(model.needsReload)
+                            Button("解除合并") { undoRevision = model.snapshot.revision;undo = group }.font(PlayLogUI.secondaryFont).buttonStyle(.borderless).disabled(model.needsReload)
                         }
                     }
                 }
@@ -341,8 +341,8 @@ struct GroupSnapshotCache {
                 GameCover(title:item.title,source:item.cover,steam:item.steam,resolution:.thumbnail)
                     .frame(width:62,height:36).clipShape(.rect(cornerRadius:6))
                 VStack(alignment:.leading,spacing:4) {
-                    Text(item.title).font(.subheadline.bold()).foregroundStyle(.primary)
-                    Text(item.platforms).font(.caption).foregroundStyle(.secondary)
+                    Text(item.title).font(PlayLogUI.itemTitle).foregroundStyle(.primary)
+                    Text(item.platforms).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName:selection.contains(item.id) ? "checkmark.circle.fill":"circle")

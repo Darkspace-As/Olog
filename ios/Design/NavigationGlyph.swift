@@ -184,6 +184,26 @@ struct PlayLogRootLink<Destination: View, LinkLabel: View>: View {
     }
 }
 
+/// Nested destinations do not install the root router. Each tile gets its
+/// own namespace so an identical cover in a different rail cannot be reused.
+struct GameArtworkLink<Destination:View,Tile:View>:View {
+    @Namespace private var transition
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @ViewBuilder let destination:()->Destination
+    @ViewBuilder let label:()->Tile
+    var body:some View {
+        if reduced {
+            NavigationLink(destination:destination,label:label)
+        } else {
+            NavigationLink {
+                destination().navigationTransition(.zoom(sourceID:"cover",in:transition))
+            } label:{
+                label().matchedTransitionSource(id:"cover",in:transition)
+            }
+        }
+    }
+}
+
 struct BottomBarSettings: View {
     @AppStorage("playlogTabMinimize") private var minimize=true
     @AppStorage("playlogTabLeading") private var leading=false

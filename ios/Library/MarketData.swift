@@ -90,21 +90,21 @@ struct MarketTrend: View {
     private func metric(_ value:Int?,_ title:String) -> some View {
         VStack(alignment:.leading,spacing:5) {
             Text(value.map{$0.formatted()} ?? "—").font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(Color.secondary.opacity(0.08),in:.rect(cornerRadius:8))
     }
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Steam 在线人数").font(.headline)
+            Text("Steam 在线人数").font(PlayLogUI.sectionTitle)
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
                 metric(activity?.players,"当前在线")
                 metric(activity?.peak24,"24小时采样峰值")
                 metric(activity?.peak7,"7天采样峰值")
                 metric(activity?.history.count,"小时采样点")
             }
-            Text(activity?.freshness ?? "正在读取").font(.caption).foregroundStyle(.secondary)
+            Text(activity?.freshness ?? "正在读取").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             if points.isEmpty {
-                Text(base == nil ? "连接个人服务器后可持续记录在线趋势。" : "暂无有效历史采样，打开详情或收藏后开始记录。").font(.caption).foregroundStyle(.secondary)
+                Text(base == nil ? "连接个人服务器后可持续记录在线趋势。" : "暂无有效历史采样，打开详情或收藏后开始记录。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             } else {
                 Chart {
                     ForEach(Array(segments.enumerated()),id:\.offset) { offset,segment in
@@ -148,22 +148,22 @@ struct GameNewsView: View {
     var body: some View {
         List {
             if let value=page?.checked {
-                Text("读取于 "+Date(timeIntervalSince1970:Double(value)).formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+                Text("读取于 "+Date(timeIntervalSince1970:Double(value)).formatted(date:.abbreviated,time:.shortened)).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             }
-            if error { Button("公告暂时无法读取 · 重试") { Task { await load() } } }
+            if error { GameStateView("公告暂时无法读取"){Task{await load()}} }
             if busy { ProgressView() }
             ForEach(page?.entries ?? []) { entry in
                 if let link=URL(string:entry.url),link.scheme=="https",link.host != nil {
                     Link(destination:link) {
                         VStack(alignment:.leading,spacing:6) {
-                            Text(entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            Text(entry.source+" · "+Date(timeIntervalSince1970:Double(entry.date)).formatted(date:.abbreviated,time:.omitted)).font(.caption).foregroundStyle(.secondary)
-                            if !entry.excerpt.isEmpty { Text(entry.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                            Text(entry.title).font(PlayLogUI.itemTitle).foregroundStyle(.primary)
+                            Text(entry.source+" · "+Date(timeIntervalSince1970:Double(entry.date)).formatted(date:.abbreviated,time:.omitted)).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
+                            if !entry.excerpt.isEmpty { Text(entry.excerpt).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).lineLimit(3) }
                         }.padding(.vertical,5)
                     }
                 }
             }
-            if page?.entries.isEmpty == true { ContentUnavailableView("暂无公告",systemImage:"newspaper") }
+            if page?.entries.isEmpty == true { GameStateView("暂无公告",systemImage:"newspaper") }
         }.navigationTitle("游戏公告").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
          .task { await load() }.refreshable { await load() }
     }

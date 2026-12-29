@@ -15,7 +15,7 @@ struct DiscoveryChart<Row: View>: View {
             if !data.isEmpty {
                 ForEach(Array(data.prefix(6))) { item in row(item) }
             } else if failed {
-                Button("榜单暂不可用 · 重试") { retry += 1 }.buttonStyle(.bordered)
+                GameStateView("榜单暂不可用"){retry+=1}
             } else { ProgressView().frame(maxWidth: .infinity) }
         }.task(id: key + String(retry)) {
             failed = false
@@ -173,7 +173,7 @@ struct DiscoveryBoard: View {
         let name = value == "特惠" ? (selected ? sale.rawValue : "折扣精选") : value == "热销" ? "商城热销" : value
         return HStack(spacing: 4) {
             Text(name)
-            if value == "特惠" { Image(systemName: "chevron.down").font(.caption2) }
+            if value == "特惠" { Image(systemName: "chevron.down").font(PlayLogUI.noteFont) }
         }.font(.subheadline.weight(selected ? .bold : .regular))
             .foregroundStyle(selected ? Color.primary : .secondary).padding(.vertical, 10)
             .overlay(alignment: .bottom) { if selected { Capsule().fill(Color.accentColor).frame(height: 3) } }
@@ -248,7 +248,7 @@ struct DiscoveryBoard: View {
         if root {
             PlayLogRootLink(coverZoom:true) { detail(item) } label: { tile }.buttonStyle(.plain)
         } else {
-            NavigationLink { detail(item) } label: { tile }.buttonStyle(.plain)
+            GameArtworkLink { detail(item) } label: { tile }.buttonStyle(.plain)
         }
     }
     private func detail(_ item: StoreItem) -> some View {
@@ -263,10 +263,10 @@ struct DiscoveryBoard: View {
                     if board == "特惠", sale == .newest || sale == .ending {
                         let hasDates = rows.contains { (sale == .newest ? $0.saleStart : $0.saleEnd) != nil }
                         Text(hasDates ? "按已公布的促销时间排序，未知时间排在后面" : "暂无促销时间，沿用商店顺序")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     }
                     if filter.status == "追踪史低" && lowFailure {
-                        Button("追踪记录暂不可用 · 重试") { Task { await loadLows() } }.buttonStyle(.bordered)
+                        GameStateView("追踪记录暂不可用"){Task{await loadLows()}}
                     }
                     ForEach(Array(rows.enumerated()),id:\.element.id) { i,item in
                         gameRow(item).task(id:item.id) {
@@ -283,15 +283,13 @@ struct DiscoveryBoard: View {
                     }
                     if loading { ProgressView().frame(maxWidth: .infinity, minHeight: 54) }
                     if !failure.isEmpty {
-                        Button(failure + " · 重试") { Task { await load(more: retryMore) } }.buttonStyle(.bordered)
+                        GameStateView(failure){Task{await load(more:retryMore)}}
                     }
                     if loaded == scope && !loading && rows.isEmpty && failure.isEmpty && (pages.next == nil || pages.paused) {
-                        ContentUnavailableView {
-                            Label("暂无匹配的游戏", systemImage: "line.3.horizontal.decrease.circle")
-                        } description: {
-                            Text(filter == DiscoveryFilter() ? "该地区暂未返回内容。" : "可以调整筛选条件或继续查看下一页。")
-                        } actions: {
-                            if filter != DiscoveryFilter() { Button("清除筛选") { filter = DiscoveryFilter() } }
+                        if filter == DiscoveryFilter() {
+                            GameStateView("暂无匹配的游戏",systemImage:"line.3.horizontal.decrease.circle",description:Text("该地区暂未返回内容。"))
+                        } else {
+                            GameStateView("暂无匹配的游戏",systemImage:"line.3.horizontal.decrease.circle",action:"清除筛选"){filter=DiscoveryFilter()}
                         }
                     }
                     if loaded == scope, let next = pages.next, failure.isEmpty {

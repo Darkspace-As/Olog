@@ -181,6 +181,7 @@ struct HomeSnapshot {
     let lifetimeHours:[PlayBreakdown]
     let libraryPlaytime:LibraryPlaytime?
     let days: [PlayDay]
+    let recentDays:[Date:[HomeGame]]
     let library, recent, dormant, close, finished, dropped, memories, waiting: [HomeGame]
     let series: [SeriesProgress]
     let total, played, streak, best, monthActive: Int
@@ -218,6 +219,15 @@ struct HomeSnapshot {
         let count = max(91, (cal.dateComponents([.day], from: first, to: day).day ?? 0) + 1)
         let history = daily(plays, count: count, ending: day, calendar: cal)
         days = Array(history.suffix(91))
+        let weekDays=history.suffix(7)
+        let since=Int((weekDays.first?.id ?? day).timeIntervalSince1970)
+        let recentPlays=plays.filter{$0.end>since}
+        var byDay=[Date:[HomeGame]]()
+        for date in weekDays {
+            guard let span=cal.dateInterval(of:.day,for:date.id) else {continue}
+            byDay[date.id]=date.seconds>0 ? HomePeriod(recentPlays,interval:span,identity:id,calendar:cal).games:[]
+        }
+        recentDays=byDay
         let weekStart=cal.dateInterval(of:.weekOfYear,for:day)?.start ?? day
         let a=cal.date(byAdding:.day,value:-7,to:weekStart) ?? weekStart
         let b=cal.date(byAdding:.day,value:-7,to:end) ?? end

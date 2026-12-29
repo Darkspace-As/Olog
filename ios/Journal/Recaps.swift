@@ -58,8 +58,8 @@ struct MonthlyRecapPage: View {
                         NavigationLink {
                             List(snapshot.sessions(on:day.id)) {row in
                                 VStack(alignment:.leading,spacing:PlayLogUI.tiny) {
-                                    Text(row.title).font(.headline)
-                                    Text(row.platform+" · "+duration([row])).font(.caption).foregroundStyle(.secondary)
+                                    Text(row.title).font(PlayLogUI.sectionTitle)
+                                    Text(row.platform+" · "+duration([row])).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                 }
                             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:day.id.formatted(date:.abbreviated,time:.omitted)))
                         }label:{LabeledContent(day.id.formatted(date:.abbreviated,time:.omitted),value:shortTime(day.seconds))}
@@ -81,7 +81,7 @@ struct MonthlyRecapPage: View {
                 }label:{
                     VStack(alignment:.leading,spacing:PlayLogUI.tiny) {
                         LabeledContent(rank.title,value:shortTime(rank.seconds))
-                        Text(rank.platforms).font(.caption).foregroundStyle(.secondary)
+                        Text(rank.platforms).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                         ProgressView(value:Double(rank.seconds),total:Double(max(1,ranking.first?.seconds ?? 0))).tint(accent)
                     }
                 }
@@ -124,12 +124,12 @@ struct MonthlyRecapPage: View {
             Text("PLAYLOG  /  "+String(year)).font(.title3.bold()).foregroundStyle(.mint)
             Text(shortTime(months.reduce(0,+))).font(.system(size:44,weight:.bold)).lineLimit(1).minimumScaleFactor(0.55)
             Text("\(active) 天活跃  ·  \(games) 款游戏")
-            Text("通关 \(completions) 款  ·  最长连续 \(streak) 天").font(.subheadline)
+            Text("通关 \(completions) 款  ·  最长连续 \(streak) 天").font(PlayLogUI.bodyFont)
             HStack(alignment:.bottom,spacing:5) {
                 ForEach(0..<12,id:\.self) { i in
                     VStack {
                         Capsule().fill(Color.mint).frame(height:3+110*CGFloat(months[i])/CGFloat(max(1,months.max() ?? 0)))
-                        Text(String(i+1)).font(.caption2)
+                        Text(String(i+1)).font(PlayLogUI.noteFont)
                     }
                 }
             }
@@ -149,7 +149,7 @@ struct MonthlyRecapPage: View {
                         }
                     }
             } else if failed {
-                ContentUnavailableView("分享卡生成失败", systemImage: "photo")
+                GameStateView("分享卡生成失败", systemImage: "photo")
             } else { ProgressView() }
         }.modifier(PlayLogPageChrome(title:pageTitle))
             .task {
@@ -307,9 +307,9 @@ struct RunJournal: View {
                     Section("当前周目") {
                         VStack(alignment:.leading,spacing:PlayLogUI.tight) {
                             Label("进行中",systemImage:"play.circle.fill").foregroundStyle(accent).font(.caption.weight(.semibold))
-                            Text(current.goal).font(.headline)
+                            Text(current.goal).font(PlayLogUI.sectionTitle)
                             if !current.hint.isEmpty {Text(current.hint).foregroundStyle(.secondary)}
-                            Text(current.started.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+                            Text(current.started.formatted(date:.abbreviated,time:.shortened)).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                         }
                         NavigationLink {
                             RunGoalEditor(run:current) { g,h in
@@ -397,8 +397,8 @@ private struct RunHistoryPage: View {
                     }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"周目详情"))
                 } label:{
                     VStack(alignment:.leading,spacing:PlayLogUI.tiny) {
-                        Text(run.goal).font(.headline)
-                        if let finish=run.finished {Text(finish.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)}
+                        Text(run.goal).font(PlayLogUI.sectionTitle)
+                        if let finish=run.finished {Text(finish.formatted(date:.abbreviated,time:.shortened)).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
                     }
                 }
             }

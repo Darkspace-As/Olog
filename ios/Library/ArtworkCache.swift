@@ -250,7 +250,7 @@ struct GamePrint:View {
                 context.fill(ridge,with:.color(.black.opacity(0.19+Double(depth)*0.12)))
             }
         }.overlay {
-            Text(title).multilineTextAlignment(.center).font(.subheadline.bold()).foregroundStyle(.white)
+            Text(title).multilineTextAlignment(.center).font(PlayLogUI.itemTitle).foregroundStyle(.white)
                 .lineLimit(3).minimumScaleFactor(0.72).shadow(radius:3).padding(6)
         }
     }

@@ -10,7 +10,7 @@ struct StatGrid: View {
                                  count: size.isAccessibilitySize ? 1 : columns), alignment: .leading, spacing: 14) {
             ForEach(Array(metrics.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(item.0).font(.caption).opacity(0.72)
+                    Text(item.0).font(PlayLogUI.secondaryFont).opacity(0.72)
                     Text(item.1).font(.headline.monospacedDigit()).minimumScaleFactor(0.76)
                 }.accessibilityElement(children: .combine)
             }
@@ -32,7 +32,7 @@ struct PlayBars: View {
                         Text(item.title)
                         Spacer()
                         Text(time ? shortTime(item.value) : "\(item.value) 款").monospacedDigit()
-                    }.font(.caption)
+                    }.font(PlayLogUI.secondaryFont)
                     ProgressView(value: Double(item.value), total: Double(peak))
                     if selected==i {
                         let total=values.reduce(0){$0+$1.value}
@@ -92,7 +92,7 @@ struct ActivityHeatmap: View {
                     RoundedRectangle(cornerRadius: 2).fill(accent.opacity(Double(i) / 4)).frame(width: 10, height: 10)
                 }
                 Text("多")
-            }.font(.caption2).foregroundStyle(.secondary)
+            }.font(PlayLogUI.noteFont).foregroundStyle(.secondary)
         }
     }
 }
@@ -108,10 +108,9 @@ struct PlayWheel: View {
         return density=="大号" ? 154:128
     }
     @State private var angle:Int?
-    @Environment(\.playlogLayout) private var layout
     @Environment(\.playlogAccent) private var accent
     @Environment(\.dynamicTypeSize) private var size
-    private var colors:[Color] { [layout.neutralHero ? accent : .mint,.orange,.cyan,.pink,.indigo,.purple] }
+    private var colors:[Color] { [accent,.orange,.cyan,.pink,.indigo,.purple] }
     private var total:Int {parts.reduce(0){$0 + $1.value}}
     private var selected:Int? {PlayBreakdown.selectedIndex(angle,in:parts)}
     private func share(_ part:PlayBreakdown)->String {
@@ -121,7 +120,7 @@ struct PlayWheel: View {
     private var dial:some View {
         ZStack {
             if total == 0 {
-                Circle().strokeBorder(layout.heroInk.opacity(0.18),lineWidth:14)
+                Circle().strokeBorder(Color.primary.opacity(0.18),lineWidth:14)
             } else {
                 Chart {
                     ForEach(Array(parts.enumerated()),id:\.offset) { i,part in
@@ -147,7 +146,7 @@ struct PlayWheel: View {
     }
     private var legend:some View {
         VStack(spacing:2) {
-            if total == 0 {Text("暂无游玩记录").font(.caption)}
+            if total == 0 {Text("暂无游玩记录").font(PlayLogUI.secondaryFont)}
             ForEach(Array(parts.enumerated()),id:\.offset) { i,part in
                 if part.value>0 {
                     Button {
@@ -175,16 +174,55 @@ struct PlayWheel: View {
     }
 }
 
-/// Both cards resolve their material and foreground in the same color scheme.
+/// The chart belongs to the content surface. Only its controls use glass.
 struct HomeChartSurface:ViewModifier {
-    @Environment(\.playlogLayout) private var layout
-    @Environment(\.playlogPalette) private var palette
-    @Environment(\.colorScheme) private var scheme
     func body(content:Content)->some View {
-        content.padding(16).frame(maxWidth:.infinity,alignment:.leading)
-            .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
-            .foregroundStyle(layout.heroInk)
-            .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
+        content.foregroundStyle(.primary).modifier(PlayLogCard())
+    }
+}
+
+private struct HomeDayStrip:View {
+    let days:[PlayDay]
+    @Binding var focus:Date?
+    @Environment(\.playlogAccent) private var accent
+    var body:some View {
+        let maximum=max(1,days.map(\.seconds).max() ?? 0)
+        let selected=days.first{$0.id==focus}
+        VStack(spacing:PlayLogUI.tiny) {
+            HStack {
+                Text("近七天").font(PlayLogUI.itemTitle)
+                Spacer()
+                if let selected {
+                    Button {focus=nil} label:{
+                        HStack(spacing:4) {
+                            Text(selected.id,format:.dateTime.month().day())
+                            Text(shortTime(selected.seconds)).monospacedDigit()
+                            Image(systemName:"xmark.circle.fill")
+                        }.font(PlayLogUI.secondaryFont)
+                    }.buttonStyle(.plain).foregroundStyle(accent).accessibilityLabel("取消日期筛选")
+                } else {
+                    Text(shortTime(days.reduce(0){$0+$1.seconds})).font(PlayLogUI.columnFont).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing:0) {
+                ForEach(days) { day in
+                    let active=focus==day.id
+                    Button {focus=active ? nil:day.id} label:{
+                        VStack(spacing:3) {
+                            Capsule().fill(day.seconds==0 ? Color.secondary.opacity(0.24):accent)
+                                .frame(width:14,height:3+21*CGFloat(day.seconds)/CGFloat(maximum))
+                                .frame(height:24,alignment:.bottom)
+                            Text(day.id,format:.dateTime.day()).font(PlayLogUI.columnFont)
+                        }.frame(maxWidth:.infinity,minHeight:PlayLogUI.touchTarget)
+                         .background(active ? accent.opacity(0.15):.clear,in:.rect(cornerRadius:PlayLogUI.segmentRadius))
+                         .opacity(active || focus==nil ? 1:0.53).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                     .accessibilityLabel(day.id.formatted(date:.abbreviated,time:.omitted)+" "+shortTime(day.seconds))
+                     .accessibilityIdentifier(day.id==days.last?.id ? "home.trend.today":"home.trend.day")
+                     .accessibilityAddTraits(active ? .isSelected:[])
+                }
+            }
+        }.gameSelection(focus)
     }
 }
 
@@ -193,12 +231,13 @@ struct HomeHero: View {
     enum Mode: String, CaseIterable { case number = "数字", vertical = "柱形图", horizontal = "条形图", pie = "饼图", ring = "环形图" }
     @AppStorage private var mode: Mode
     @AppStorage private var weekly: Bool
-    @Environment(\.playlogLayout) private var layout
     @Environment(\.playlogAccent) private var accent
     let data: HomeSnapshot
     let message: String
     let showReport:(@MainActor ()->Void)?
-    init(data: HomeSnapshot, scope: String, message: String, showReport:(@MainActor ()->Void)?=nil) {
+    @Binding var focus:Date?
+    init(data: HomeSnapshot, scope: String, message: String, focus:Binding<Date?>, showReport:(@MainActor ()->Void)?=nil) {
+        self._focus=focus
         self.showReport=showReport
         self.data = data
         self.message = message == "本机档案" ? "":message
@@ -226,7 +265,7 @@ struct HomeHero: View {
     @Environment(\.gameWidgetSize) private var density
     @State private var selection:String?
     @State private var chartWidth:CGFloat=1
-    private var bright: Color { layout.neutralHero ? accent : .mint }
+    private var bright: Color { accent }
     private var vertical: some View {
         let bars = buckets
         let peak = CGFloat(max(1, bars.map(\.value).max() ?? 0))
@@ -236,7 +275,7 @@ struct HomeHero: View {
                 VStack(spacing: 5) {
                     Text(bar.value>0 ? (bar.value<60 ? "<1分":"\(bar.value / 60)分"):"")
                         .font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.62)
-                    RoundedRectangle(cornerRadius:2).fill((bar.value == 0 ? layout.heroInk.opacity(0.22) : bright).gradient)
+                    RoundedRectangle(cornerRadius:2).fill((bar.value == 0 ? Color.primary.opacity(0.22) : bright).gradient)
                         .frame(maxWidth:28).frame(height: 3 + CGFloat(density=="大号" ? 94:(density=="紧凑" ? 36:55)) * CGFloat(bar.value) / peak)
                     Text(weekly ? bar.title:String(bar.title.prefix(2))).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
                 }.frame(maxWidth:.infinity,minHeight:44,alignment:.bottom).contentShape(Rectangle())
@@ -266,10 +305,10 @@ struct HomeHero: View {
             HStack(alignment:.bottom,spacing:10) {
                 VStack(alignment:.leading,spacing:4) {
                     Text(shortTime(period.seconds)).gameNumber(period.seconds)
-                        .font(.system(.title2,design:.rounded,weight:.semibold))
+                        .font(PlayLogUI.largeValue)
                         .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
                     Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场"+(message.isEmpty ? "":"  ·  "+message))
-                        .font(.caption).foregroundStyle(layout.heroSecondary)
+                        .font(PlayLogUI.secondaryFont).foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength:0)
                 if mode == .vertical && type < .xxLarge {vertical.frame(maxWidth:215)} else {
@@ -305,8 +344,10 @@ struct HomeHero: View {
                     Text(shortTime(leader.seconds)).monospacedDigit()
                 }.font(.caption.bold())
             }
+            Divider()
+            HomeDayStrip(days:Array(data.days.suffix(7)),focus:$focus)
             if data.played>0 && density != "紧凑" {
-                Divider().overlay(layout.heroSecondary.opacity(0.34))
+                Divider().overlay(Color.secondary.opacity(0.34))
                 HStack(spacing:6) {
                     Label("\(data.monthActive) 天活跃",systemImage:"calendar")
                     Spacer(minLength:2)
@@ -319,8 +360,8 @@ struct HomeHero: View {
         .gameSelection(selection).gameSelection(weekly)
         .onChange(of:weekly){_,_ in selection=nil}
         .onChange(of:mode){_,_ in selection=nil}
-        .animation(reduceMotion ? nil:.snappy,value:weekly)
-        .animation(reduceMotion ? nil:.snappy,value:mode)
+        .animation(reduceMotion ? nil:GameMotion.selection,value:weekly)
+        .animation(reduceMotion ? nil:GameMotion.selection,value:mode)
     }
 }
 
@@ -340,7 +381,7 @@ struct GoalCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("今日目标", systemImage: "target").font(.headline)
+                    Label("今日目标", systemImage: "target").font(PlayLogUI.sectionTitle)
                     Spacer()
                     Text(seconds >= target ? "已达成" : "\(seconds * 100 / target)%").foregroundStyle(Color.accentColor)
                     Image(systemName: "pencil").foregroundStyle(.secondary)

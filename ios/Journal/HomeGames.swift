@@ -61,11 +61,11 @@ struct CataloguePage<Personal: View>: View {
                                 if let row = versions.first { journal.rememberGenres(names, for: row, expected: context.scope) }
                             })
             } else if loading {
-                ProgressView("正在打开游戏详情")
+                GameLoadingLine("正在打开游戏详情")
             } else {
                 List {
                     Section {
-                        Text(versions.first?.title ?? "游戏详情").font(.title2.bold())
+                        Text(versions.first?.title ?? "游戏详情").font(PlayLogUI.pageTitle)
                         Text(failed ? "暂时无法读取 Steam 资料" : "没有唯一匹配的 Steam 条目")
                             .foregroundStyle(.secondary)
                         if failed { Button("重试") { retry += 1 } }
@@ -166,14 +166,14 @@ struct HomeGameList: View {
                     HStack(spacing: 12) {
                         HomeCover(row: game.row).frame(width: 98).clipShape(.rect(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(game.row.title).font(.headline)
-                            Text(game.subtitle).font(.caption).foregroundStyle(.secondary)
+                            Text(game.row.title).font(PlayLogUI.sectionTitle)
+                            Text(game.subtitle).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                         }
                     }
                 }
             }
         }.searchable(text: $query, prompt: "搜索游戏")
-            .overlay { if matches.isEmpty { ContentUnavailableView("暂无游戏", systemImage: "gamecontroller") } }
+            .overlay { if matches.isEmpty { GameStateView("暂无游戏", systemImage: "gamecontroller") } }
             .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title: title))
     }
 }
@@ -208,8 +208,8 @@ struct GameRail: View {
                               steam: game.row.platform == "Steam" ? Int(game.row.appId ?? "") : nil, shape: .poster)
                         .aspectRatio(2.0 / 3.0, contentMode: .fit)
                         .clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
-                    Text(game.row.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(game.row.platform).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(game.row.title).font(PlayLogUI.itemTitle).lineLimit(1)
+                    Text(game.row.platform).font(PlayLogUI.noteFont).foregroundStyle(.secondary).lineLimit(1)
                 }.frame(width: size.isAccessibilitySize ? 156 : (density=="大号" ? 136:(density=="紧凑" ? 86:106)))
                  .contentShape(Rectangle())
                  .accessibilityElement(children: .combine)
@@ -265,8 +265,8 @@ struct GameRail: View {
                 HStack(spacing:12) {
                     HomeCover(row:sample.row).frame(width:86,height:48).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                     VStack(alignment:.leading,spacing:4) {
-                        Text(sample.row.title).font(.subheadline.bold()).lineLimit(2)
-                        Text(sample.subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(sample.row.title).font(PlayLogUI.itemTitle).lineLimit(2)
+                        Text(sample.subtitle).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     }
                     Spacer(minLength:0)
                 }.contentShape(Rectangle())
@@ -303,12 +303,12 @@ struct GameRail: View {
                 if games.count > 1 {
                     PlayLogRootLink {
                         HomeGameList(title: title, games: games, context: context)
-                    } label: { Text("更多").font(.subheadline.bold()).frame(minHeight: 44) }
+                    } label: { Text("更多").font(PlayLogUI.itemTitle).frame(minHeight: 44) }
                     .buttonStyle(.borderless)
                 }
             }
             if games.isEmpty {
-                Text(empty).foregroundStyle(.secondary).font(.subheadline).modifier(PlayLogCard())
+                GameStateView(empty,systemImage:"gamecontroller").modifier(PlayLogCard(inset:0))
             } else if title==TodayModule.recent.title && density != "紧凑" {
                 hero(RecentPlayPreview.spotlight(games))
             } else {
@@ -335,7 +335,7 @@ struct NewReleaseRail: View {
     @State private var attempt = 0
     var body: some View {
         Group {
-            if loading { ProgressView("正在读取 Steam 新品") }
+            if loading { GameLoadingLine("正在读取 Steam 新品") }
             else if failed { Button("新游上架 · 重新加载") { attempt += 1 } }
             else { GameRail(title: "新游上架", games: games, context: context, empty: "当前地区暂无新品") }
         }.task(id: region + String(attempt)) {

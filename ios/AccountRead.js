@@ -1,4 +1,117 @@
 // Executed only in an explicitly opened login sheet, on an approved account page.
+// Read the separate store origin only for a requested interactive sync.
+// The profile's isolated web view keeps its own session. Export neither page
+// state nor credentials. A visible count of zero is distinct from no result.
+if(platform==='SteamStore'){
+ if(location.origin!=='https://store.steampowered.com'||!/^\/(?:cart\/?)?$/.test(location.pathname)||
+    !/^(?:id\/[\w-]{1,64}|profiles\/\d{17})$/.test(owner))return null
+ const viewer=()=>{
+  const ids=new Set(),aliases=new Set()
+  const remember=value=>{
+   if(typeof value!=='string'||!value)return
+   try{
+    const url=new URL(value)
+    if(url.origin!=='https://steamcommunity.com'||url.username||url.password)return
+    const m=url.pathname.match(/^\/(id\/[\w-]{1,64}|profiles\/\d{17})\/?$/)
+    if(m)(m[1].startsWith('profiles/')?ids:aliases).add(m[1])
+   }catch{}
+  }
+  for(const a of document.querySelectorAll('#global_actions a.user_avatar, #global_actions a[href*="steamcommunity.com/profiles/"], #global_actions a[href*="steamcommunity.com/id/"], .responsive_header a.user_avatar'))remember(a.href)
+  try{
+   const user=JSON.parse(document.querySelector('#application_config')?.getAttribute('data-userinfo')||'{}')
+   if(user.logged_in===false)return 'login'
+   if(typeof user.steamid==='string'&&/^\d{17}$/.test(user.steamid))ids.add('profiles/'+user.steamid)
+   remember(user.profile_url)
+  }catch{}
+  if(ids.size>1||aliases.size>1)return 'mismatch'
+  if(!ids.size&&!aliases.size)return document.querySelector('#global_action_menu .global_action_link[href*="login"],#global_actions a[href*="/login/"]')?'login':'unknown'
+  const numeric=owner.startsWith('profiles/')?owner:(typeof canonical==='string'&&/^profiles\/\d{17}$/.test(canonical)?canonical:null)
+  if(numeric&&ids.size)return ids.has(numeric)?'matched':'mismatch'
+  if(aliases.has(owner))return 'matched'
+  return owner.startsWith('id/')&&!aliases.size?'unknown':'mismatch'
+ }
+ const match=viewer()
+ if(match!=='matched')return JSON.stringify({state:match})
+ const ids=list=>{
+  if(!Array.isArray(list)||list.length>50000)return
+  const output=new Set()
+  for(const value of list){
+   if(!/^[1-9]\d{0,9}$/.test(String(value))||Number(value)>4294967295)return
+   output.add(Number(value))
+  }
+  return Array.from(output)
+ }
+ const count=value=>{
+   const text=String(value??'').normalize('NFKC').trim()
+   const m=text.match(/^(?:\D{0,40})(\d{1,6}|\d{1,3},\d{3})(?:\D{0,24})$/)
+   if(m)return Number(m[1].replace(',',''))
+ }
+ const label=q=>{
+  for(const el of document.querySelectorAll(q)){
+   if(el.hidden||el.closest?.('[hidden],[aria-hidden="true"]'))continue
+   for(const raw of [el.getAttribute('data-count'),el.getAttribute('aria-label'),el.textContent]){
+    const value=count(raw)
+    // A dormant cart widget often starts out with a hidden zero.
+    if(value===0&&el.getClientRects&&el.getClientRects().length===0)continue
+    if(value!=null)return value
+   }
+  }
+ }
+ const result={state:'matched'}
+ if(typeof requestData!=='undefined'&&requestData){
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4500)
+  try{
+   const response=await fetch('/dynamicstore/userdata/',{credentials:'same-origin',mode:'same-origin',cache:'no-store',redirect:'error',signal:abort.signal})
+   if(response.ok&&Number(response.headers?.get('content-length')||0)<=4194304){
+    const raw=await response.text()
+    if(raw.length<=4194304){
+     const data=JSON.parse(raw)
+     if(data.bLoggedIn===false||data.logged_in===false)return JSON.stringify({state:'login'})
+     const uid=owner.startsWith('profiles/')?owner:canonical
+     if(uid&&data.steamid!=null&&'profiles/'+data.steamid!==uid)return JSON.stringify({state:'mismatch'})
+     const owned=ids(data.rgOwnedApps),wishes=ids(data.rgWishlist)
+     if(owned?.length)result.owned=owned
+     if(wishes && (wishes.length||owned?.length||data.bLoggedIn===true))result.wishes=wishes
+     result.cart=count(data.nCartItemCount??data.cart_item_count)
+    }
+   }
+  }catch{}finally{clearTimeout(timer)}
+ }
+ if(viewer()!=='matched')return null
+ result.wishCount=result.wishes?.length??label('#wishlist_link_count,#wishlist_item_count_value,#wishlist_link,a[href*="/wishlist/"][aria-label]')
+ result.cart=result.cart??label('#cart_item_count_value,#cart_item_count,#cart_link,#cart_status_data,[data-testid="cart-count"],a[href*="/cart/"][aria-label]')
+ if(/^\/cart\/?$/.test(location.pathname)){
+  const saveTitles=values=>{
+   if(!values.length||values.length>500||values.length!==result.cart)return
+   const titles=values.map(name=>typeof name==='string'?name.trim():'')
+   if(titles.every(name=>name.length>0&&name.length<=300&&!/[\x00-\x1f]/.test(name)))result.cartTitles=titles
+  }
+  for(const node of document.querySelectorAll('[data-cart],[data-accountcart],[data-account-cart]')){
+   try{
+    const value=JSON.parse(node.getAttribute('data-accountcart')||node.getAttribute('data-account-cart')||node.getAttribute('data-cart'))
+    const lines=(value?.cart??value)?.line_items
+    if(Array.isArray(lines)&&lines.length<=5000&&lines.every(it=>it&&(it.line_item_id||it.packageid||it.bundleid))){
+     result.cart=lines.length
+     saveTitles(lines.map(it=>it.store_item?.name??it.package?.name??it.bundle?.name??it.name))
+     break
+    }
+   }catch{}
+  }
+  const selector='[data-testid="cart-item"],.cart_item[id^="cart_row_"],[data-line-item-id],[data-featuretarget="cart-line-item"]'
+  const lines=Array.from(document.querySelectorAll(selector)).filter(el=>!el.parentElement?.closest(selector)&&!el.closest?.('[hidden],[aria-hidden="true"]'))
+  const busy=document.querySelector('[aria-busy="true"]')
+  if(lines.length&&!busy){
+   result.cart=result.cart??lines.length
+   saveTitles(lines.map(line=>line.querySelector?.('[data-testid="cart-item-name"],.cart_item_desc a,.cart_item_name,a[href*="/app/"],a[href*="/sub/"],a[href*="/bundle/"]')?.textContent))
+  }else if(!busy&&!lines.length&&!result.cart){
+   const empty=document.querySelector('[data-testid="empty-cart"],.cart_empty')||
+     Array.from(document.querySelectorAll('h1,h2,h3,[role="heading"],[role="status"]')).some(el=>
+      /^(?:您的购物车为空|您的购物车是空的|购物车中没有物品|your (?:shopping )?cart is empty)[.。!！]?$/i.test(el.textContent.trim()))
+   if(empty)result.cart=0
+  }
+ }
+ return JSON.stringify(result)
+}
 const path=location.pathname.replace(/^\/[a-z]{2}(-[A-Za-z]{2})?\//,'/')
 const steamPage=platform==='Steam' && location.hostname==='steamcommunity.com' && /^\/(profiles|id)\/[^/]+\/games\/?$/.test(location.pathname)
 const consolePage=(platform==='PSN' && location.hostname==='psnprofiles.com' && /^\/[^/]+\/?$/.test(location.pathname)) ||
@@ -283,7 +396,7 @@ if(consolePage){
     if(!Array.isArray(rows)||!rows.length||rows.length>10000)return false
     const validated=new Map()
     for(const row of rows){
-     const id=String(row?.appid??row?.nAppID??'')
+     const id=String(row?.appid??row?.nAppID??row?.appID??'')
      const name=typeof (row?.name??row?.strName)==='string'?plausibleTitle(row.name??row.strName):''
      if(!/^[1-9]\d{0,9}$/.test(id)||Number(id)>4294967295||!name||validated.has(id)){validated.clear();break}
      // playtime_forever is explicitly minutes; formatted hours require units.
@@ -303,12 +416,12 @@ if(consolePage){
  function structured(){
   // The community page may hydrate from a serialized game list. Accept
   // only explicitly named game fields, never any generic app recommendations.
-  for(const node of Array.from(document.querySelectorAll('[data-profile-games], #application_config[data-profile-gameslist], #games_list_root[data-games], #gameslist[data-games]')).slice(0,4)){
-   const json=node.getAttribute?.('data-profile-games')||node.getAttribute?.('data-profile-gameslist')||node.getAttribute?.('data-games')
+  for(const node of Array.from(document.querySelectorAll('[data-profile-games], [data-profile-gameslist], [data-profile-games-list], #games_list_root[data-games], #gameslist[data-games]')).slice(0,4)){
+   const json=node.getAttribute?.('data-profile-games')||node.getAttribute?.('data-profile-gameslist')||node.getAttribute?.('data-profile-games-list')||node.getAttribute?.('data-games')
    if(typeof json!=='string'||json.length>MAX_BYTES)continue
    let data
    try{data=JSON.parse(json)}catch{continue}
-   if(acceptRows(Array.isArray(data)?data:data?.rgGames??data?.games))return
+   if(acceptRows(Array.isArray(data)?data:data?.rgGames??data?.games??data?.rgOwnedGames??data?.response?.games))return
   }
   for(const node of Array.from(document.querySelectorAll('script:not([src])')).slice(0,128)){
    const script=node.textContent
@@ -388,10 +501,34 @@ if(consolePage){
    const known=image.closest?.(rowSelector)
    const card=known||inferredRow(image,id,sharedAncestors)
    if(!card)continue
+   observeIndex(card,id)
    if(unchanged(card,'card:'+id))continue
    const link=[...(card.querySelectorAll?.('a[href]')||[])].find(link=>appID(link)===id)
    capture(id,card,link,image,!known)
-   if(cards.has(id))scrollSample=card
+   if(cards.has(id)){scrollSample=card;observeIndex(card,id)}
+  }
+  // Virtual rows can be rendered entirely as a background or a play
+  // button. Require a single game, a title and an indexed library row.
+  if(progress.expected && cards.size<progress.expected){
+   for(const row of document.querySelectorAll('[aria-rowindex],[aria-posinset],[data-index]')){
+    if(hidden(row)||row.closest?.('aside,nav,footer,[role="complementary"],[data-testid="recommendations"]'))continue
+    const ids=new Set()
+    for(const child of row.querySelectorAll?.('a[href],img,[style*="/apps/"]')||[]){
+     const id=appID(child)||imageID(child)||child.href?.match(/^steam:\/\/(?:run|rungameid)\/([1-9]\d{0,9})\/?$/)?.[1]
+     if(id)ids.add(id)
+     const bg=child.style?.backgroundImage?.match(/url\(["']?([^"')]+)/)?.[1]
+     const bgID=bg&&imageID({src:bg})
+     if(bgID)ids.add(bgID)
+    }
+    const stat=statsID(row)
+    if(stat)ids.add(stat)
+    if(ids.size!==1)continue
+    const [id]=ids
+    const label=row.querySelector?.(titleSelector+',h2,h3,h4')
+    if(!plausibleTitle(label?.textContent))continue
+    if(!cards.has(id))capture(id,row,null,row.querySelector?.(imageSelector),true)
+    if(cards.has(id)){scrollSample=row;observeIndex(row,id)}
+   }
   }
   progress.count=cards.size
   let scored=0,earned=0
@@ -513,6 +650,35 @@ if(consolePage){
   }finally{scroll.scrollTop=original}
  }
  checkCancelled()
+ // On a short read, use the same community profile's full games feed
+ // when available. A sign-in page, generic XML or a different owner is ignored.
+ if(progress.bottom&&progress.expected>cards.size&&typeof DOMParser==='function'&&
+    typeof foregroundSteam!=='undefined'&&foregroundSteam&&Date.now()+5000<deadline){
+  progress.rechecking=true
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4100)
+  try{
+   const owner=location.pathname.replace(/\/games\/?$/,'').slice(1)
+   const response=await fetch('/'+owner+'/games/?tab=all&xml=1',{mode:'same-origin',credentials:'same-origin',
+       redirect:'error',cache:'no-store',signal:abort.signal})
+   if(response.ok && Number(response.headers.get('content-length')||0)<=MAX_BYTES){
+    const body=await response.text()
+    if(body.length<=MAX_BYTES&&/^\s*(?:<\?xml[^>]*>\s*)?<gamesList[\s>]/.test(body)&&!body.includes('<!DOCTYPE')){
+     const doc=new DOMParser().parseFromString(body,'application/xml')
+     const value=(n,t)=>n.querySelector(t)?.textContent?.trim()
+     const id=value(doc,'gamesList > steamID64'),alias=value(doc,'gamesList > customURL')
+     if(!doc.querySelector('parsererror')&&((/^\d{17}$/.test(id)&&owner==='profiles/'+id)||(alias&&owner==='id/'+alias))){
+      const rows=Array.from(doc.querySelectorAll('gamesList > games > game'),n=>({
+       appid:value(n,'appID'),name:value(n,'name'),hours_forever:value(n,'hoursOnRecord')?.replaceAll(',','')
+      }))
+      const ids=new Set(rows.map(r=>r.appid))
+      if(ids.size===rows.length&&rows.length===progress.expected&&[...cards.keys()].every(key=>ids.has(key)))acceptRows(rows)
+     }
+    }
+   }
+  }catch{}finally{clearTimeout(timer)}
+  checkCancelled()
+  if(cards.size===progress.expected){progress.more=false;delete globalThis.playlogSteamCheckpoint}
+ }
  progress.rechecking=false
  if(cards.size===0)throw Error('playlog-no-readable-rows')
  progress.complete=progress.expected!=null?cards.size===progress.expected:

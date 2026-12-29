@@ -123,7 +123,7 @@ struct AgentArchivePanel:View {
                 Button {Task{await scan(bookmark)}} label:{Label("检查新交换包",systemImage:"arrow.clockwise.icloud")}
                 Button("取消目录授权",role:.destructive){bookmark=Data();items=[];pendingMarkers=0}
             }
-            if busy {ProgressView("校验文件…")}
+            if busy {GameLoadingLine("校验文件…")}
             if !notice.isEmpty {Text(notice).font(.footnote)}
         } header:{Text("接收数据")} footer:{
             Text("支持 PlayLog Agent v1 ZIP 或仅索引的 JSON。可从“文件”选择 iCloud、坚果云或其他文件提供器中的包。同步目录只读取完成标记和对应 ZIP；不会上传、覆盖或删除电脑文件。导入前须确认预览。")
@@ -145,7 +145,7 @@ struct AgentArchivePanel:View {
 
     @ViewBuilder private var archiveSections:some View {
         Section("电脑档案") {
-            if index.devices.isEmpty {ContentUnavailableView("暂无电脑记录",systemImage:"desktopcomputer")}
+            if index.devices.isEmpty {GameStateView("暂无电脑记录",systemImage:"desktopcomputer")}
             ForEach(index.devices.keys.sorted(),id:\.self){device in
                 if let archive=index.devices[device] {
                     NavigationLink {
@@ -427,7 +427,7 @@ private struct AgentBackupPage:View {
                     }
                 }header:{Text("备份校验结果")}footer:{Text("仅相同索引可补回缺失对象；只有本机尚无 PC 索引时可恢复整个档案。不会覆盖现有记录。兼容场次回执请在上一级单独备份；其他手机业务数据不包含在此备份。")}
             }
-            if busy {ProgressView("正在校验或复制…")}
+            if busy {GameLoadingLine("正在校验或复制…")}
             if !message.isEmpty {Text(message).font(.footnote).foregroundStyle(.secondary)}
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"档案备份与校验"))
         .disabled(busy)

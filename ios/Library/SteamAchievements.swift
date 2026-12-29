@@ -112,7 +112,7 @@ struct AchievementBands:View {
             Label(name,systemImage:"trophy.fill").font(.caption.bold())
             HStack(alignment:.firstTextBaseline) {
                 Text(String(count)).font(.title3.bold())
-                Text(range).font(.caption2).foregroundStyle(.secondary)
+                Text(range).font(PlayLogUI.noteFont).foregroundStyle(.secondary)
             }
             ProgressView(value:Double(count),total:Double(max(1,rates.count))).tint(color)
         }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
@@ -191,7 +191,7 @@ struct SteamAchievements: View {
                 }
             }
             HStack {
-                Text("Steam 成就").font(.headline)
+                Text("Steam 成就").font(PlayLogUI.sectionTitle)
                 Spacer()
                 Button { Task { await load() } } label: { Image(systemName:"arrow.clockwise") }
                     .accessibilityLabel("刷新 Steam 成就").disabled(loading)
@@ -200,15 +200,15 @@ struct SteamAchievements: View {
                 let count = snapshot.entries.count
                 let unlocked = snapshot.entries.filter(\.unlocked).count
                 HStack(alignment:.firstTextBaseline) {
-                    Text("\(unlocked)/\(count)").font(.title2.bold()).monospacedDigit()
+                    Text("\(unlocked)/\(count)").font(PlayLogUI.pageTitle).monospacedDigit()
                     Spacer()
-                    if count > 0 { Text((Double(unlocked)/Double(count)).formatted(.percent.precision(.fractionLength(1)))).font(.headline).foregroundStyle(.teal) }
+                    if count > 0 { Text((Double(unlocked)/Double(count)).formatted(.percent.precision(.fractionLength(1)))).font(PlayLogUI.sectionTitle).foregroundStyle(.teal) }
                 }
                 if count > 0 { ProgressView(value:Double(unlocked)/Double(count)).tint(.teal) }
                 let rates=snapshot.entries.compactMap(\.rarity)
                 if !rates.isEmpty {AchievementBands(rates:rates)}
                 Text((snapshot.stale || !failure.isEmpty ? "上次成功 · " : "同步于 ")+Date(timeIntervalSince1970:Double(snapshot.updated)).formatted(date:.abbreviated,time:.shortened))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 Picker("成就筛选",selection:$mode) {
                     ForEach(["全部","已完成","未完成"],id:\.self) { Text($0).tag($0) }
                 }.pickerStyle(.segmented)
@@ -229,10 +229,10 @@ struct SteamAchievements: View {
                 let items = SteamAchievementQuery.select(snapshot.entries, mode: mode, query: query, order: order,rate:rate)
                 HStack {
                     Text("\(items.count) 项 · "+order.rawValue+(rate == .all ? "" : " · "+rate.rawValue))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     Spacer()
                     if rate != .all || !query.isEmpty || mode != "全部" {
-                        Button("清除筛选"){mode="全部";rate = .all;query=""}.font(.caption)
+                        Button("清除筛选"){mode="全部";rate = .all;query=""}.font(PlayLogUI.secondaryFont)
                     }
                 }
                 if items.isEmpty { Text(count==0 ? "此游戏暂无可读取的成就":"暂无匹配成就").foregroundStyle(.secondary) }
@@ -246,21 +246,21 @@ struct SteamAchievements: View {
                                 .background(Color.secondary.opacity(0.12),in:.rect(cornerRadius:8))
                                 .clipShape(.rect(cornerRadius:8)).saturation(row.unlocked ? 1:0).opacity(row.unlocked ? 1:0.5)
                             VStack(alignment:.leading,spacing:4) {
-                                Text(row.name).font(.subheadline.bold())
-                                if !row.description.isEmpty { Text(row.description).font(.caption).foregroundStyle(.secondary) }
+                                Text(row.name).font(PlayLogUI.itemTitle)
+                                if !row.description.isEmpty { Text(row.description).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary) }
                                 HStack {
                                     Text(row.unlocked ? "已完成":"未完成")
                                     if row.unlocked,let time=row.unlockTime,time>0 {
                                         Text(Date(timeIntervalSince1970:Double(time)),style:.date)
                                     }
-                                }.font(.caption2).foregroundStyle(.secondary)
+                                }.font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                                 challenge(row)
                             }
                             Spacer()
                             if let rare = row.rarity {
                                 VStack(alignment:.trailing,spacing:4) {
                                     Text(String(format:"%.1f%%",rare)).font(.caption.bold()).monospacedDigit()
-                                    Text("全球解锁率").font(.caption2).foregroundStyle(.secondary)
+                                    Text("全球解锁率").font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -277,7 +277,7 @@ struct SteamAchievements: View {
                 }
             }
             if loading { ProgressView().frame(maxWidth:.infinity) }
-            if !failure.isEmpty && snapshotScope==scope { Text(failure).font(.caption).foregroundStyle(.secondary) }
+            if !failure.isEmpty && snapshotScope==scope { Text(failure).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary) }
         }.onChange(of: mode) { _,_ in visibleLimit=50 }
          .onChange(of: query) { _,_ in visibleLimit=50 }
          .onChange(of: rate) { _,_ in visibleLimit=50 }
@@ -303,32 +303,43 @@ enum AchievementCatalogue {
         let id:Int
         let x,y,span:Int
     }
-    /// One independently renderable page. Each unlocked rare badge occupies
-    /// four cells. The rarest unlocked badge may fill nine. Each appears once.
+    // Reserve the largest square for the rarest confirmed unlock. A public
+    // wall keeps the same rhythm in monochrome, without inventing progress.
     static func mosaic(_ rows:[AchievementItem],columns:Int)->[Tile] {
-        guard columns>0 else {return []}
-        var cells=Set<Int>(), cursor=0, large=0
-        let maximum=max(1,rows.count/7)
-        let hero=rows.indices.filter{rows[$0].unlocked==true && (rows[$0].percent ?? 101)<1}
-            .min{(rows[$0].percent ?? 101)<(rows[$1].percent ?? 101)}
-        return rows.enumerated().map { i,item in
+        guard columns>0,!rows.isEmpty else {return []}
+        let sorted=rows.indices.sorted { a,b in
+            if (rows[a].unlocked==true) != (rows[b].unlocked==true) {return rows[a].unlocked==true}
+            let x=rows[a].percent ?? 101,y=rows[b].percent ?? 101
+            return x==y ? a<b:x<y
+        }
+        let count=rows.count<4 ? 0:max(1,rows.count/7)
+        let highlights=Array(sorted.prefix(count))
+        let accentIDs=Set(highlights)
+        var small=rows.indices.filter{!accentIDs.contains($0)}.makeIterator()
+        var featured=highlights.makeIterator()
+        var cells=Set<Int>(),cursor=0,tiles=[Tile]()
+        // Place feature tiles first at suitable positions and use small ones
+        // to fill the remaining holes. Tile ids always index the original rows.
+        var next=featured.next()
+        while tiles.count<rows.count {
             while cells.contains(cursor) {cursor+=1}
             let x=cursor%columns,y=cursor/columns
-            let reserve=hero.map{$0>i && columns>=6 && rows.count>=12} ?? false
-            let rare=item.unlocked==true && (grade(item.percent) ?? 5)<2
-            let desired=(hero==i && columns>=6 && rows.count>=12) ? 3:2
+            let desired=(next==highlights.first && columns>=6 && rows.count>=12) ? 3:2
             var span=1
-            if rare && large < maximum-(reserve ? 1:0) && columns>=3 {
+            if next != nil,columns>=2,tiles.isEmpty || tiles.count%5==0 || rows.count-tiles.count<=highlights.count {
                 for width in stride(from:desired,through:2,by:-1) where x+width<=columns {
                     let block=(0..<width).flatMap{dy in (0..<width).map{dx in cursor+dy*columns+dx}}
                     if cells.isDisjoint(with:block) {
-                        cells.formUnion(block);span=width;large+=1;break
+                        cells.formUnion(block);span=width;break
                     }
                 }
             }
+            if span==1,let i=small.next() {tiles.append(Tile(id:i,x:x,y:y,span:1))}
+            else if let i=next {tiles.append(Tile(id:i,x:x,y:y,span:span));next=featured.next()}
+            else {break}
             cursor+=1
-            return Tile(id:i,x:x,y:y,span:span)
         }
+        return tiles
     }
     static func dated(_ items:[AchievementItem])->[AchievementItem] {
         items.filter{$0.unlocked==true && ($0.stamp ?? 0)>0}.sorted {
@@ -362,6 +373,12 @@ enum AchievementCatalogue {
             let code=row.apiName ?? (row.apiOnly ? row.name:"")
             return code.isEmpty ? nil:code.lowercased()
         }
+        func image(_ row:AchievementItem)->String? {
+            guard let icon=row.icon,let path=URL(string:icon)?.path,path.contains("/apps/") else {return nil}
+            return path.components(separatedBy:"/apps/").last
+        }
+        let personalIcons=Dictionary(grouping:personal,by:image)
+        let icons=Dictionary(grouping:catalogue,by:image)
         let keyed=Dictionary(grouping:personal,by:key)
         let codes=Dictionary(grouping:catalogue,by:key)
         let personalNames=Dictionary(grouping:personal,by:{$0.name.lowercased()})
@@ -373,6 +390,9 @@ enum AchievementCatalogue {
                 entry=match
             } else if !item.hidden,names[name]?.count==1,let matches=personalNames[name],matches.count==1,let match=matches.first,
                       key(item)==nil || key(match)==nil || key(item)==key(match) {
+                entry=match
+            } else if let icon=image(item),icons[icon]?.count==1,let matches=personalIcons[icon],matches.count==1,
+                      let match=matches.first,key(item)==nil || key(match)==nil || key(item)==key(match) {
                 entry=match
             } else {return item}
             var result=item
@@ -436,7 +456,7 @@ enum AchievementCatalogue {
         try Task.checkCancellation()
         guard !data.isEmpty else {throw SteamStore.Failure.invalid}
         let rows=StoreSearch.enriched(data,from:initial)
-        if data.allSatisfy(\.apiOnly),initial.contains(where:{$0.icon != nil}) {
+        if initial.count>=data.count,data.allSatisfy(\.apiOnly),initial.contains(where:{$0.icon != nil}) {
             return StoreSearch.enriched(initial,from:data)
         }
         return rows
@@ -484,6 +504,15 @@ private struct AchievementMosaic<Cell:View>:View {
                                     .allowsHitTesting(false)
                             }
                         }
+                        .overlay(alignment:.bottomTrailing) {
+                            if item.unlocked==true,let rate=item.percent,rate<10,tile.span>1,side>=56 {
+                                Text(String(format:"%.1f%%",rate)).font(PlayLogUI.noteFont.bold().monospacedDigit())
+                                    .foregroundStyle(.white).padding(.horizontal,5).padding(.vertical,2)
+                                    .background(.black.opacity(0.78),in:.capsule)
+                                    .overlay(Capsule().strokeBorder(awardTint(rate)))
+                                    .padding(4).allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }
                         .offset(x:step*CGFloat(tile.x),y:step*CGFloat(tile.y))
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
@@ -495,23 +524,25 @@ struct AchievementIcon:View {
     let row:AchievementItem
     let appID:Int
     var side:CGFloat=48
+    static func sources(_ row:AchievementItem,appID:Int)->[URL] {
+        guard let url=StoreSearch.achievementIcon(row.icon,appID:appID) else {return []}
+        guard let suffix=url.path.components(separatedBy:"/apps/").last,
+              !suffix.isEmpty,!suffix.contains("..") else {return [url]}
+        let candidates=["https://shared.fastly.steamstatic.com/community_assets/images/apps/",
+                        "https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/",
+                        "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/"]
+        return [url]+candidates.compactMap{StoreSearch.achievementIcon($0+suffix,appID:appID)}.filter{$0 != url}
+    }
     var body:some View {
-        let source=StoreSearch.achievementIcon(row.icon,appID:appID)
-        let mirrors:[URL]=source.flatMap { url -> [URL]? in
-            guard let suffix=url.path.components(separatedBy:"/apps/").last,
-                  !suffix.isEmpty,!suffix.contains("..") else {return nil}
-            return ["https://shared.fastly.steamstatic.com/community_assets/images/apps/",
-                    "https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/",
-                    "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/"]
-                .compactMap{StoreSearch.achievementIcon($0+suffix,appID:appID)}.filter{$0 != url}
-        } ?? []
+        let urls=Self.sources(row,appID:appID)
+        let source=urls.first,mirrors=Array(urls.dropFirst())
         PublicArtwork(url:source,alternatives:mirrors,resolution:.thumbnail) {
             Image(systemName:row.unlocked==false ? "lock.fill":"trophy.fill")
                 .font(.system(size:side*0.42)).foregroundStyle(row.unlocked==true ? Color.orange:.secondary)
         }.frame(width:side,height:side)
          .background(Color.secondary.opacity(0.11))
          .clipShape(.rect(cornerRadius:side*0.18))
-         .saturation(row.unlocked==false ? 0:1).opacity(row.unlocked==false ? 0.52:1)
+         .saturation(row.unlocked==true ? 1:0).opacity(row.unlocked==true ? 1:0.46)
          .accessibilityHidden(true)
     }
 }
@@ -526,7 +557,7 @@ struct AchievementLine:View {
         axis {
             AchievementIcon(row:row,appID:appID)
             VStack(alignment:.leading,spacing:4) {
-                Text(row.displayName).font(.subheadline.bold()).foregroundStyle(row.unlocked==false ? Color.secondary:.primary)
+                Text(row.displayName).font(PlayLogUI.itemTitle).foregroundStyle(row.unlocked==true ? Color.primary:.secondary)
                 HStack(spacing:5) {
                     if let unlocked=row.unlocked {
                         Text(unlocked ? "已完成":"未完成").foregroundStyle(unlocked ? accent:.secondary)
@@ -534,9 +565,9 @@ struct AchievementLine:View {
                     if let time=row.stamp {
                         Text(Date(timeIntervalSince1970:Double(time)),format:.dateTime.year().month().day().hour().minute())
                     } else if let text=row.dateText {Text(text)}
-                }.font(.caption2).foregroundStyle(.secondary)
+                }.font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                 if !row.description.isEmpty {
-                    Text(row.description).font(.caption).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil:2)
+                    Text(row.description).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil:2)
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
             if let rate=row.percent {
@@ -546,7 +577,7 @@ struct AchievementLine:View {
                         Text(String(format:"%.1f%%",rate)).monospacedDigit()
                     }.font(.caption.bold())
                     ProgressView(value:rate,total:100).tint(rate<10 ? Color.orange:accent)
-                    Text(gradeName(rate)).font(.caption2).foregroundStyle(.secondary)
+                    Text(gradeName(rate)).font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                 }.frame(width:type.isAccessibilitySize ? 120:70)
                  .accessibilityElement(children:.combine).accessibilityLabel("全球解锁率")
                  .accessibilityValue(gradeName(rate)+"，"+String(format:"%.1f%%",rate))
@@ -559,13 +590,28 @@ struct AchievementDetails:View {
     let row:AchievementItem
     let appID:Int
     let version:Session?
+    @State private var expanded=false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @EnvironmentObject private var personal:PlayerJournalModel
     var body:some View {
         ScrollView {
             VStack(spacing:16) {
-                AchievementIcon(row:row,appID:appID,side:96)
-                Text(row.displayName).font(.title2.bold())
-                if let unlocked=row.unlocked {Text(unlocked ? "已完成":"未完成").font(.headline)}
+                Button {
+                    withAnimation(reduced ? nil:GameMotion.selection){expanded.toggle()}
+                } label:{
+                    let side:CGFloat=expanded ? 244:128
+                    AchievementIcon(row:row,appID:appID,side:side)
+                        .overlay {
+                            if row.unlocked==true,let rate=row.percent,rate<10 {
+                                RoundedRectangle(cornerRadius:side*0.18).strokeBorder(awardTint(rate),lineWidth:3)
+                            }
+                        }
+                }.buttonStyle(.plain).accessibilityLabel(expanded ? "缩小成就图标":"放大成就图标")
+                if row.unlocked==true,let rate=row.percent,rate<10 {
+                    Label(gradeName(rate),systemImage:"sparkles").font(PlayLogUI.itemTitle).foregroundStyle(awardTint(rate))
+                }
+                Text(row.displayName).font(PlayLogUI.pageTitle)
+                if let unlocked=row.unlocked {Text(unlocked ? "已完成":"未完成").font(PlayLogUI.sectionTitle)}
                 if let stamp=row.stamp {Text(Date(timeIntervalSince1970:Double(stamp)).formatted())}
                 else if let text=row.dateText {Text(text)}
                 if !row.description.isEmpty {Text(row.description)}
@@ -628,6 +674,10 @@ struct SteamPublicAchievementsPage:View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     private var official:URL {URL(string:"https://steamcommunity.com/stats/\(appID)/achievements/")!}
+    private var playerPage:URL {
+        if let owner {return URL(string:"https://steamcommunity.com/\(owner)/stats/\(appID)/?tab=achievements")!}
+        return official
+    }
     private var owner:String? {
         guard gateway==nil else {return nil}
         return AchievementCatalogue.owner(account,appID:appID)
@@ -654,13 +704,16 @@ struct SteamPublicAchievementsPage:View {
            let latest=try? await AchievementSnapshot.fetch(base:gateway.base,key:gateway.key,archive:gateway.archive,
                                                            proof:gateway.proof,account:uid,number:number) {
             observed=AchievementCatalogue.personal(latest,appID:appID)
-        } else if let owner,let items=try? await StoreSearch.playerAchievements(appID,owner:owner,earned:earned,total:total) {
+        } else if let owner,let account,let items=try? await account.personalAchievements(appID,owner:owner,earned:earned,total:total) {
             observed=items
         }
         let fresh=await artwork
         guard ticket==active,!Task.isCancelled else {return}
         if let fresh {catalogue=fresh}
-        if !observed.isEmpty {progress=observed}
+        let current=progress.isEmpty ? personalRows:progress
+        if !observed.isEmpty,observed.filter({$0.unlocked==true}).count>=current.filter({$0.unlocked==true}).count {
+            progress=observed
+        }
 
         failed=fresh==nil && observed.isEmpty
     }
@@ -683,8 +736,8 @@ struct SteamPublicAchievementsPage:View {
                         .frame(width:88,height:48).clipShape(.rect(cornerRadius:8))
                 }
                 VStack(alignment:.leading,spacing:4) {
-                    if wall,let account {Text(account.platformName).font(.headline)}
-                    Text(title.isEmpty ? "游戏成就":title).font(.headline).lineLimit(2)
+                    if wall,let account {Text(account.platformName).font(PlayLogUI.sectionTitle)}
+                    Text(title.isEmpty ? "游戏成就":title).font(PlayLogUI.sectionTitle).lineLimit(2)
                     if !wall {
                         HStack(spacing:10) {
                             if !rare.isEmpty {band(rare,color:.orange,known:allKnown)}
@@ -710,7 +763,7 @@ struct SteamPublicAchievementsPage:View {
                         Text("已点亮「"+best.displayName+"」").lineLimit(2)
                         Spacer()
                         Text(String(format:"%.1f%%",rate)).bold()
-                    }.font(.subheadline)
+                    }.font(PlayLogUI.bodyFont)
                 }
             } else if let count,number>0 {
                 ProgressView(value:Double(min(number,count)),total:Double(number)).tint(accent)
@@ -720,15 +773,23 @@ struct SteamPublicAchievementsPage:View {
     private func stat(_ text:String,_ label:String)->some View {
         VStack(spacing:4) {
             Text(text).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }.frame(maxWidth:.infinity)
     }
     private func band(_ items:[AchievementItem],color:Color,known:Bool)->some View {
         let prefix=known ? String(items.filter{$0.unlocked==true}.count)+"/":""
-        return Label(prefix+String(items.count),systemImage:"trophy.fill").font(.caption).foregroundStyle(color)
+        return Label(prefix+String(items.count),systemImage:"trophy.fill").font(PlayLogUI.secondaryFont).foregroundStyle(color)
+    }
+    private var completionFilter:some View {
+        Picker("解锁状态",selection:$mode) {
+            Text("全部").tag("全部")
+            Text("已解锁").tag("已完成")
+            Text("未解锁").tag("未完成")
+        }
     }
     private var filters:some View {
         Menu {
+            completionFilter
             AchievementRatePicker(selection:$rate)
             Picker("排序",selection:$order) {
                 ForEach(SteamAchievementQuery.Order.allCases) { option in Text(option.rawValue).tag(option) }
@@ -737,24 +798,21 @@ struct SteamPublicAchievementsPage:View {
         } label:{Image(systemName:"line.3.horizontal.decrease")}
          .accessibilityLabel("筛选成就").accessibilityIdentifier("achievement.filters")
     }
-    private func controls(_ known:Bool)->some View {
+    private var controls:some View {
         VStack(spacing:8) {
-            if known {
-                Picker("完成状态",selection:$mode) {
-                    ForEach(["全部","已完成","未完成"],id:\.self) {Text($0).tag($0)}
-                }.pickerStyle(.segmented)
-            }
+            completionFilter.pickerStyle(.segmented).accessibilityIdentifier("achievement.completion")
             HStack {
                 Button {
                     showHidden.toggle()
                 } label:{Label("展示隐藏成就",systemImage:showHidden ? "eye":"eye.slash")}
                 Spacer()
                 Menu {
+                    completionFilter
                     Picker("排序",selection:$order) {
                         ForEach(SteamAchievementQuery.Order.allCases) { option in Text(option.rawValue).tag(option) }
                     }
                 } label:{HStack {Text(order == .recent ? "解锁时间":order.rawValue);Image(systemName:"chevron.down")}}
-            }.font(.subheadline).frame(minHeight:40)
+            }.font(PlayLogUI.bodyFont).frame(minHeight:40)
         }
     }
     private func tiles(_ rows:[AchievementItem])->some View {
@@ -762,7 +820,7 @@ struct SteamPublicAchievementsPage:View {
             ForEach(Array(stride(from:0,to:rows.count,by:48)),id:\.self) { offset in
                 let page=Array(rows.dropFirst(offset).prefix(48))
                 AchievementMosaic(rows:page,columns:type.isAccessibilitySize ? 3:8) { item,side in
-                    NavigationLink {destination(item)} label:{
+                    GameArtworkLink {destination(item)} label:{
                         AchievementIcon(row:item,appID:appID,side:side)
                     }.buttonStyle(.plain).accessibilityLabel(item.displayName)
                      .accessibilityValue(item.unlocked.map{$0 ? "已完成":"未完成"} ?? "")
@@ -779,13 +837,13 @@ struct SteamPublicAchievementsPage:View {
             ForEach(grouped.keys.sorted(by:>),id:\.self) { day in
                 Section(day.formatted(date:.long,time:.omitted)) {
                     ForEach(grouped[day] ?? []) { row in
-                        NavigationLink {destination(row)} label:{AchievementLine(row:row,appID:appID)}
+                        GameArtworkLink {destination(row)} label:{AchievementLine(row:row,appID:appID)}
                     }
                 }
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"解锁时间轴"))
     }
-    @MainActor private func poster(_ rows:[AchievementItem],all:[AchievementItem],scale:CGFloat)->UIImage? {
+    @MainActor private func poster(_ rows:[AchievementItem],all:[AchievementItem],page:Int,pages:Int,scale:CGFloat)->UIImage? {
         let columns=8
         let art=VStack(spacing:14) {
             GameCover(title:title,source:"",steam:appID,resolution:.thumbnail)
@@ -794,9 +852,15 @@ struct SteamPublicAchievementsPage:View {
             AchievementMosaic(rows:rows,columns:columns) { item,side in
                 AchievementIcon(row:item,appID:appID,side:side)
             }
-            Text("GameLog").font(.caption.bold()).foregroundStyle(.secondary)
+            .padding(PlayLogUI.tight)
+            .background(Color(red:0.07,green:0.14,blue:0.21),in:.rect(cornerRadius:PlayLogUI.panelRadius))
+            HStack {
+                Label("OneLog · 成就墙",systemImage:"trophy.fill")
+                Spacer()
+                if pages>1 {Text("\(page) / \(pages)").monospacedDigit()}
+            }.font(PlayLogUI.secondaryFont.bold()).foregroundStyle(.secondary)
         }.padding(18).frame(width:440).background(Color(uiColor:.systemGroupedBackground))
-         .environment(\.colorScheme,scheme)
+         .environment(\.colorScheme,scheme).environment(\.dynamicTypeSize,.large)
         let renderer=ImageRenderer(content:art)
         renderer.scale=scale
         return renderer.uiImage
@@ -816,19 +880,26 @@ struct SteamPublicAchievementsPage:View {
                 }
             }
             var images=[UIImage]()
-            let pageSize=240
+            let pageSize=96
+            let pages=(rows.count+pageSize-1)/pageSize
             for offset in stride(from:0,to:rows.count,by:pageSize) {
                 let page=Array(rows.dropFirst(offset).prefix(pageSize))
-                let urls=page.compactMap{StoreSearch.achievementIcon($0.icon,appID:appID)}
-                for start in stride(from:0,to:urls.count,by:6) {
+                let paths=page.map{AchievementIcon.sources($0,appID:appID)}.filter{!$0.isEmpty}
+                for start in stride(from:0,to:paths.count,by:6) {
                     guard !Task.isCancelled else {return}
-                    let batch=urls.dropFirst(start).prefix(6).map {url in
-                        Task { @MainActor in _=try? await ArtworkPool.shared.fetch(url,resolution:.thumbnail) }
+                    let batch=paths.dropFirst(start).prefix(6).map {urls in
+                        Task { @MainActor in
+                            guard ArtworkPool.shared.preview(urls,resolution:.thumbnail)==nil else {return}
+                            for url in urls where PublicArtworkSession.allows(url) {
+                                if Task.isCancelled {return}
+                                if (try? await ArtworkPool.shared.fetch(url,resolution:.thumbnail)) != nil {return}
+                            }
+                        }
                     }
                     for job in batch {await job.value}
                 }
                 guard !Task.isCancelled else {return}
-                guard let image=poster(page,all:all,scale:rows.count<=pageSize ? 2:1) else {shareFailed=true;return}
+                guard let image=poster(page,all:all,page:offset/pageSize+1,pages:pages,scale:pages<=3 ? 2:1) else {shareFailed=true;return}
                 images.append(image)
                 await Task.yield()
             }
@@ -863,24 +934,34 @@ struct SteamPublicAchievementsPage:View {
     }
     var body:some View {
         let current=identity==progressScope
-        let rows=AchievementCatalogue.combined(current && !catalogue.isEmpty ? catalogue:initial,
-                                               personal:current && !progress.isEmpty ? progress:personalRows)
-        let known=rows.contains{$0.unlocked != nil}
-        let items=AchievementCatalogue.select(rows,mode:known ? mode:"全部",query:query,order:order,rate:rate,showHidden:showHidden)
+        let merged=AchievementCatalogue.combined(current && !catalogue.isEmpty ? catalogue:initial,
+                                                 personal:current && !progress.isEmpty ? progress:personalRows)
+        let personal=account != nil || version != nil || earned != nil || !personalRows.isEmpty
+        let rows=StoreSearch.verifiedProgress(merged,earned:earned,total:total)
+        let incomplete=personal && rows.contains{$0.unlocked==nil}
+        let items=wall ? rows:AchievementCatalogue.select(rows,mode:mode,query:query,order:order,rate:rate,showHidden:showHidden)
         ScrollView {
             LazyVStack(alignment:.leading,spacing:12) {
                 heading(rows)
-                if !wall {controls(known)}
+                if !wall {controls}
+                if incomplete && !loading && !failed {
+                    HStack {
+                        Text("部分解锁状态未读取").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("重试"){retry+=1}
+                    }.font(PlayLogUI.secondaryFont)
+                }
                 if loading {ProgressView().frame(maxWidth:.infinity)}
-                if failed {Text("成就资料暂未更新").font(.caption).foregroundStyle(.secondary)}
-                if items.isEmpty && !loading {
-                    ContentUnavailableView(rows.isEmpty ? "暂无可读取的成就":"暂无匹配成就",systemImage:"trophy")
-                } else if wall {
-                    tiles(items).padding(8).background(Color(red:0.07,green:0.14,blue:0.21),in:.rect(cornerRadius:18))
+                if failed && !loading {GameStateView("成就资料暂未更新"){retry+=1}}
+                if items.isEmpty && !loading && !failed {
+                    let empty=rows.isEmpty ? "暂无可读取的成就":(!personal && mode != "全部" ? "未入库，暂无个人进度":"暂无匹配成就")
+                    GameStateView(empty,systemImage:"trophy")
+                } else if wall && !items.isEmpty {
+                    tiles(items).padding(8).background(Color(red:0.07,green:0.14,blue:0.21),in:.rect(cornerRadius:PlayLogUI.panelRadius))
                 }
                 else {
                     ForEach(items) {row in
-                        NavigationLink {destination(row)} label:{AchievementLine(row:row,appID:appID)}.buttonStyle(.plain)
+                        GameArtworkLink {destination(row)} label:{AchievementLine(row:row,appID:appID)}.buttonStyle(.plain)
                         Divider()
                     }
                 }
@@ -892,7 +973,7 @@ struct SteamPublicAchievementsPage:View {
          .navigationDestination(isPresented:$timeline){unlocks(items).toolbar(.hidden,for:.tabBar)}
          .searchable(text:$query,prompt:"搜索成就")
          .navigationDestination(isPresented:$showingOfficial) {
-             DetailBrowser(title:"Steam 成就",url:official).modifier(PlayLogTabVisibility(hidden:true))
+             DetailBrowser(title:"Steam 成就",url:playerPage).modifier(PlayLogTabVisibility(hidden:true))
          }
          .task(id:scope){await load()}.refreshable{await load()}
          .sheet(isPresented:$sharing,onDismiss:{shareImages=[]}) {AchievementShare(images:shareImages)}

@@ -183,7 +183,7 @@ struct TodaySettings: View {
                     Button {
                         group = item
                     } label: {
-                        Text(item.rawValue).font(.subheadline.bold())
+                        Text(item.rawValue).font(PlayLogUI.itemTitle)
                             .foregroundStyle(group == item ? Color.white : Color.primary)
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .background(group == item ? Color.accentColor : Color.secondary.opacity(0.1), in:RoundedRectangle(cornerRadius:6))
@@ -346,8 +346,8 @@ struct DayTimelineRow:View {
             }.accessibilityHidden(true)
             VStack(alignment:.leading,spacing:4) {
                 if type.isAccessibilitySize {Text(clock).font(.caption.monospacedDigit())}
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil:2)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(title).font(PlayLogUI.itemTitle).lineLimit(type.isAccessibilitySize ? nil:2)
+                Text(subtitle).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 if type.isAccessibilitySize && event.kind == .play {Text(shortTime(event.seconds)).font(.caption.bold())}
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,10)
             if !type.isAccessibilitySize && event.kind == .play {
@@ -370,9 +370,9 @@ struct DayActivityRows: View {
                 GameCover(title:row.title,source:row.cover ?? "",steam:row.platform=="Steam" ? Int(row.appId ?? ""):nil,resolution:.thumbnail)
                     .frame(width:76,height:43).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                 VStack(alignment:.leading,spacing:4) {
-                    Text(kind == .note ? (row.achievement ?? "") : row.title).font(.subheadline.bold()).foregroundStyle(.primary)
+                    Text(kind == .note ? (row.achievement ?? "") : row.title).font(PlayLogUI.itemTitle).foregroundStyle(.primary)
                     Text([kind == .note ? row.title:nil,row.platform,row.account].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:" · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     switch kind {
                     case .play:
                         Text(row.date.formatted(date:.abbreviated,time:.shortened)+" – "+Date(timeIntervalSince1970:Double(row.end)).formatted(date:.abbreviated,time:.shortened))
@@ -385,7 +385,7 @@ struct DayActivityRows: View {
                     case .imported: Text("入库 · "+row.date.formatted(date:.omitted,time:.shortened))
                     case .note: Text("记录场次结束 · "+Date(timeIntervalSince1970:Double(row.end)).formatted(date:.abbreviated,time:.shortened))
                     }
-                }.font(.caption).foregroundStyle(.secondary)
+                }.font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 Spacer(minLength:0)
             }.padding(.vertical,4)
         }
@@ -404,7 +404,7 @@ struct DayActivityPage: View {
     }
     var body:some View {
         List {
-            Section { Text(day.formatted(date:.complete,time:.omitted)).font(.headline) }
+            Section { Text(day.formatted(date:.complete,time:.omitted)).font(PlayLogUI.sectionTitle) }
             Section("游玩 · \(snapshot.plays.count)") {
                 if snapshot.plays.isEmpty {Text("暂无已记录场次").foregroundStyle(.secondary)}
                 DayActivityRows(rows:snapshot.plays,kind:.play,onDay:day)

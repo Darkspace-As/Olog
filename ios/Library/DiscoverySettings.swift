@@ -77,12 +77,12 @@ private struct AddDiscoveryRegion: View {
             Button { list = (active + [code]).joined(separator: ",") } label: {
                 HStack {
                     Text(SteamStore.regions[code] ?? code).foregroundStyle(.primary)
-                    Text(code.uppercased()).font(.caption).foregroundStyle(.secondary)
+                    Text(code.uppercased()).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     Spacer()
                     Image(systemName: active.contains(code) ? "checkmark.circle.fill" : "plus.circle")
                 }
             }.disabled(active.contains(code))
-        }.overlay { if matches.isEmpty { ContentUnavailableView.search(text: term) } }
+        }.overlay { if matches.isEmpty { GameStateView.search(text: term) } }
         .searchable(text: $term, prompt: "名称或地区代码")
         .modifier(PlayLogPageChrome(title: "添加地区"))
     }
