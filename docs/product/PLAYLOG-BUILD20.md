@@ -69,3 +69,10 @@
 | 相邻页面 | 未验证 | 离线校验已覆盖账号、合并、报价、消费与恢复。 |
 | 已有功能 | 未验证 | 需在整合环境复查切换与旧数据。 |
 | 真实运行 | 未验证 | 尚无本轮真机、用户账号或同条件的改前录屏。 |
+
+## 设备包核验
+
+- 游戏源码 [40e1ff5](https://github.com/Darkspace-As/Olog/commit/40e1ff5448bd590355faec1fe32cb05dff58a909) 统一了年度分享卡通关款数。整合预览 [04e4340](https://github.com/Darkspace-As/Olog/commit/04e434052b499f16f9a1105483f011457ce4e4bb) 使用相同的游戏变更。
+- [设备构建](https://github.com/Darkspace-As/Olog/actions/runs/52481601616/job/162357275684) 通过。Xcode 26.3，OneLog 0.4 Build 20，app.darkspace.playlog，iOS 26.0 及以上，iPhone 与 iPad，arm64，未签名。
+- [独立 IPA](https://github.com/Darkspace-As/Olog/actions/runs/52481601616/artifacts/18129495970) 共 15,016,814 字节。已下载核验构建记录、ZIP 完整性、两个内置脚本、资源及三个模块的二进制标记。文件 SHA-256 与构建清单和独立产物一致，为 `b3ef210d50890667ef1b73140116e0ff7fc0ad40e8e8897d205d845d77d9cd5b`。
+- 模拟器任务在排队时取消，未产生本轮运行截图、录屏或 UI 测试结果。上述真机和私人账号项目仍未验证。未合并 main，未创建 Release。
