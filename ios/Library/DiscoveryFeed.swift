@@ -84,7 +84,8 @@ enum DiscoveryFeed {
         return result
     }
 
-    static func recommended(_ groups: [String:[StoreItem]], owned: Set<Int>, genres: Set<String>, period: Int) -> [StoreItem] {
+    static func recommended(_ groups: [String:[StoreItem]], owned: Set<Int>, genres: Set<String>, period: Int,
+                            viewed:Set<Int>=[],online:[Int:Int]=[:]) -> [StoreItem] {
         var seen = Set<Int>()
         func eligible(_ item: StoreItem) -> Bool {
             guard item.id > 0, item.comingSoon != true, item.parentAppID == nil,
@@ -96,7 +97,17 @@ enum DiscoveryFeed {
         // restricted to the leading titles, never the whole mixed feed.
         let sellers = (groups["热销"] ?? []).filter(eligible)
         let fresh = sellers.filter { !owned.contains($0.id) }
-        let ranked = fresh
+        // Keep the storefront as the prior. Within the leading games let
+        // broad positive feedback and verified concurrency refine the order.
+        func score(_ index:Int,_ item:StoreItem)->Double {
+            let reach=log10(Double(max(0,item.reviewCount ?? 0))+1)
+            let live=log10(Double(max(0,online[item.id] ?? 0))+1)
+            return Double(item.searchPositivePercent ?? 70)+reach*3+live*2-Double(index)*1.5
+        }
+        let ranked=fresh.enumerated().sorted { a,b in
+            let x=score(a.offset,a.element),y=score(b.offset,b.element)
+            return x==y ? a.offset<b.offset:x>y
+        }.map(\.element)
         func acclaimed(_ item: StoreItem) -> Bool {
             (item.searchPositivePercent ?? 0) >= 80 && (item.reviewCount ?? 0) >= 1000
         }
@@ -126,7 +137,8 @@ enum DiscoveryFeed {
             let offset=prefix.isEmpty ? 0 : period % prefix.count
             result=Array(prefix.dropFirst(offset))+Array(prefix.prefix(offset))+Array(unscored.dropFirst(6))
         } else {result.append(contentsOf:unscored)}
-        return result
+        guard !viewed.isEmpty else {return result}
+        return result.filter{!viewed.contains($0.id)} + result.filter{viewed.contains($0.id)}
     }
 }
 

@@ -626,7 +626,7 @@ struct PlayerBanner:View {
     }
     private func stat(_ value:String,_ caption:String)->some View {
         VStack(alignment:.leading,spacing:2){
-            Text(value).font(.system(.headline,design:.rounded,weight:.semibold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
+            Text(value).font(PlayLogUI.valueFont).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(caption).font(.caption2).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -744,7 +744,9 @@ struct PlayerBanner:View {
             if profile.site != .nintendo || profile.playerCard != nil {
                 social
             }
-        }.padding(.horizontal,12).padding(.vertical,compact ? 6:9).foregroundStyle(.white)
+        }.padding(.horizontal,12).padding(.vertical,compact ? 6:9)
+        .frame(minHeight:compact && !type.isAccessibilitySize ? PlayLogUI.bannerHeight:nil)
+        .foregroundStyle(.white)
         .background {
             ZStack {
                 tint
@@ -923,7 +925,7 @@ struct AccountFullLibraryPage: View {
         let items=AccountLibraryQuery.ordered(AccountLibraryQuery.filtered(games,search:search,time:timeFilter),by:ordering)
         let showingGrid=grid && !type.isAccessibilitySize
         let columns=GameShelfDensity.columns(grid:showingGrid,portrait:true,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
-        let longest=games.compactMap(\.minutes).max() ?? 0
+        let longest=items.compactMap{ShelfReading.value(ordering,minutes:$0.minutes,recent:$0.fortnight,game:$0)}.max() ?? 0
         return ScrollView {
             VStack(alignment:.leading,spacing:PlayLogUI.standard) {
                 AccountLibraryToolbar(count:items.count,total:games.count,search:$search,timeFilter:$timeFilter,ordering:$ordering,grid:$grid,site:profile.site)
@@ -935,14 +937,13 @@ struct AccountFullLibraryPage: View {
                             NavigationLink {
                                 PlayerGamePage(profile:profile,game:profile.library.first(where:{$0.id==game.id}) ?? game,local:local,update:update)
                             } label:{
-                                AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest)
+                                AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest,ordering:ordering)
                             }.buttonStyle(.plain)
                         }
                     }
                 }
             }.padding(PlayLogUI.pageMargin)
-        }.background(Color(red:0.065,green:0.087,blue:0.14).ignoresSafeArea())
-            .environment(\.colorScheme,.dark).toolbarColorScheme(.dark,for:.navigationBar)
+        }.modifier(PlayLogPageSurface())
             .modifier(PlayLogPageChrome(title:"全部游戏"))
             .accessibilityIdentifier("account.library.full")
     }
@@ -953,6 +954,7 @@ struct AccountGameTile:View {
     let site:LibrarySite
     let grid:Bool
     let maxMinutes:Int
+    var ordering="总时长"
     var showAchievementBadge = true
     @Environment(\.playlogAccent) private var accent
     var body:some View {
@@ -982,9 +984,9 @@ struct AccountGameTile:View {
                 }
         } else {
             HStack(spacing:PlayLogUI.small) {
-                game.artwork(site,resolution:.thumbnail).frame(width:109,height:61).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+                game.artwork(site,resolution:.thumbnail).frame(width:PlayLogUI.rowCoverWidth,height:PlayLogUI.rowCoverHeight).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                 VStack(alignment:.leading,spacing:PlayLogUI.tight) {
-                    Text(game.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(game.displayTitle).font(PlayLogUI.itemTitle).lineLimit(2)
                     ShelfNumbers(minutes:game.minutes,recent:game.fortnight,game:game,site:site)
                     bar
                 }
@@ -992,10 +994,7 @@ struct AccountGameTile:View {
         }
     }
     @ViewBuilder private var bar:some View {
-        if let minutes=game.minutes,minutes>=0,maxMinutes>0,minutes<=maxMinutes {
-            ProgressView(value:Double(minutes),total:Double(maxMinutes)).tint(accent)
-                .accessibilityLabel("相对本账号最长游戏时长")
-        }
+        ShelfProgress(order:ordering,value:ShelfReading.value(ordering,minutes:game.minutes,recent:game.fortnight,game:game),peak:maxMinutes,game:game)
     }
 }
 

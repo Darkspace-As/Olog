@@ -2147,6 +2147,24 @@ private struct PlatformSyncOverview: View {
                     if let last=profile.lastRead {
                         LabeledContent("最近读取",value:last.formatted(date:.abbreviated,time:.shortened))
                     }
+                    let included=profile.library.filter(AccountLibraryOverview.included)
+                    let missing=included.filter{$0.minutes==nil}
+                    let covers=included.filter{$0.cover.isEmpty && $0.catalogueID(for:profile.site)==nil}
+                    if !included.isEmpty {
+                        LabeledContent("平台时长",value:"\(included.count-missing.count) / \(included.count) 款")
+                        LabeledContent("封面来源",value:"\(included.count-covers.count) / \(included.count) 款")
+                        let retained=profile.library.filter{profile.observedFields != nil && profile.observedFields?[$0.id]==nil}
+                        if !retained.isEmpty {
+                            DisclosureGroup("本次未返回 · 已保留 \(retained.count) 款") {
+                                ForEach(retained,id:\.id){game in Text(game.displayTitle).font(.subheadline)}
+                            }
+                        }
+                        if !missing.isEmpty {
+                            DisclosureGroup("缺少平台时长") {
+                                ForEach(missing,id:\.id){game in Text(game.displayTitle).font(.subheadline)}
+                            }
+                        }
+                    }
                     if let gap=profile.pendingSteamCount,let total=profile.steamScanTotal {
                         ProgressView(value:Double(total-gap),total:Double(total)) {
                             Text("上次读取 \(total-gap) / \(total)").monospacedDigit()

@@ -77,7 +77,7 @@ struct DiscoverTile: View {
                         .font(.caption2.bold()).foregroundStyle(Color.accentColor)
                 }
                 HStack(spacing: 4) {
-                    Text(item.name).font(row ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).lineLimit(1)
+                    Text(item.name).font(row ? PlayLogUI.itemTitle : .footnote.weight(.semibold)).lineLimit(1)
                     if isOwned { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).font(.caption2).accessibilityLabel("已入库") }
                 }
                 HStack(spacing: 4) {
@@ -121,7 +121,7 @@ struct DiscoverBanner: View {
             PublicArtworkSession.allows(url) && GameImages.steamID(url.absoluteString)==item.id
         }
         var seen=Set<URL>()
-        return (Array(screens.prefix(2)) + [URL(string:item.header)].compactMap{$0} + landscapes + options).filter{PublicArtworkSession.allows($0) && seen.insert($0).inserted}
+        return (landscapes + Array(screens.prefix(2)) + [URL(string:item.header)].compactMap{$0} + options).filter{PublicArtworkSession.allows($0) && seen.insert($0).inserted}
     }
     @MainActor private func load(_ paths:[URL]) async {
         var small:UIImage?
@@ -147,6 +147,10 @@ struct DiscoverBanner: View {
                     Image(systemName:"gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
                 }
             }.clipped()
+            .overlay(alignment:.bottom) {
+                LinearGradient(colors:[.clear,.black.opacity(0.22),.black.opacity(0.79)],startPoint:.top,endPoint:.bottom)
+                    .frame(height:type.isAccessibilitySize ? 126:96).allowsHitTesting(false)
+            }
             .overlay(alignment:.topTrailing) {
                 if let remaining=item.remaining {StoreBadge(text:remaining).padding(12)}
             }.overlay(alignment:.bottomLeading) {
@@ -157,8 +161,7 @@ struct DiscoverBanner: View {
                         Spacer(minLength:4)
                         CompactQuote(price:item.quoteLabel,original:item.original,discount:item.displayDiscount).layoutPriority(1)
                     }
-                }.foregroundStyle(.primary).padding(.horizontal,12).padding(.vertical,9)
-                    .background(.regularMaterial,in:.rect(cornerRadius:12)).padding(9)
+                }.foregroundStyle(.white).padding(PlayLogUI.standard)
             }.clipShape(.rect(cornerRadius:PlayLogUI.featureRadius))
              .accessibilityElement(children:.combine)
              .task(id:paths.map(\.absoluteString)+[String(retry.timeIntervalSinceReferenceDate)]) {await load(paths)}

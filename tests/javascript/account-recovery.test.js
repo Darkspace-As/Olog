@@ -50,6 +50,13 @@ async function main(){
   {offerId:'4',title:'Four',playtime:'2 小时 30 分钟'}
  ]}]}])))
  assert.deepEqual(epicProducts.map(g=>g.minutes),[156,0,undefined,150])
+ const extra=JSON.parse(await read('Epic',epic,replies([{orders:[{items:[
+  {offerId:'a',title:'A',playTime:{unit:'seconds',value:7240}},{catalogItemId:'b',title:'B'},{catalogItemId:'c',title:'C'}]}],
+  gameStats:[{catalogItemId:'b',minutesPlayed:123},{title:'C',minutesPlayed:999}]}])))
+ assert.deepEqual(extra.map(g=>g.minutes),[120,123,undefined])
+ const retired={innerText:'Archive',querySelector:q=>q.includes('/stats/')?{href:'https://steamcommunity.com/id/player/stats/413/'}:q.includes('game_name')?{textContent:'Archive'}:null}
+ const items=JSON.parse(await read('Steam',steam,assert.fail,{querySelectorAll:q=>q.includes('.gameListRow')?[retired]:[]}))
+ assert.deepEqual(items.map(item=>item.appId),['413'])
  assert.equal(epicProducts[0].cover,'https://cdn.epicgames.com/game.jpg')
  await assert.rejects(read('Epic',epic,replies([{orders:[],hasMore:true}])),/pagination/)
  await assert.rejects(read('Epic',epic,replies([{orders:[{items:[{offerId:'1',title:'Example'}]}],nextPageToken:'x'},{orders:[]}])) ,/pagination/)

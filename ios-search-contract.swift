@@ -129,3 +129,16 @@ precondition(!StoreSearch.statisticsPath(URL(string:"https://steamcommunity.com/
 precondition(StoreSearch.collectibleIcon("https://example.invalid/community_assets/images/items/42/a.png",appID:42)==nil)
 precondition(StoreSearch.collectibleIcon("https://shared.fastly.steamstatic.com/community_assets/images/items/50/a.png",appID:42)==nil)
 print("PASS: localized schema, public icon scope, badge levels, point items and unlock chronology")
+
+do {
+    let epic=Data(#"{"data":{"Catalog":{"searchStore":{"elements":[{"id":"abc","title":"Gold","offerType":"BASE_GAME","price":{"totalPrice":{"discountPrice":3960,"currencyCode":"CNY","currencyInfo":{"decimals":2}}}}]}}}}"#.utf8)
+    let gog=Data(#"{"products":[{"id":"10","title":"Gold","productType":"game","price":{"finalMoney":{"amount":"9.99","currency":"USD"}}}]}"#.utf8)
+    let a=try StoreSearch.offer(epic,title:"Gold",epic:true)
+    let b=try StoreSearch.offer(gog,title:"Gold",epic:false)
+    precondition(a.currency=="CNY" && b.currency=="USD")
+    precondition((try? StoreSearch.offer(gog,title:"Gold Deluxe",epic:false))==nil)
+    precondition(StoreSearch.lowMark(amount:1234,low:1234,samples:[2100,1700])=="追踪新低")
+    precondition(StoreSearch.lowMark(amount:1234,low:1234,samples:[1234,1700])=="持平最低")
+    precondition(StoreSearch.lowMark(amount:1234,low:nil,samples:[])==nil)
+    print("PASS: regional Epic and GOG offers, edition isolation, tracked lows")
+}

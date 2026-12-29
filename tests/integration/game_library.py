@@ -305,10 +305,16 @@ let section=["热销":sellers+[sellers[4]],"新品":[StoreItem(id:22,name:"Low r
 do {
     let rates:[Double]=[0.8,1,9.9,10,20,50]
     precondition(rates.map{AchievementCatalogue.grade($0)!} == [0,1,1,2,3,4])
+    precondition(ShelfReading.fraction("评分↑",value:7,peak:8,game:nil)==0.7)
+    precondition(ShelfReading.fraction("名称",value:5,peak:8,game:nil)==nil)
+    precondition(ShelfReading.fraction("两周时长",value:20,peak:80,game:nil)==0.25)
+    let earned=Candidate(title:"X",appId:"1",cover:"",earned:3,total:5)
+    precondition(ShelfReading.fraction("成就",value:3,peak:20,game:earned)==0.6)
     let marks=(0..<67).map {AchievementItem(id:$0,name:"item",description:"",percent:0.7,unlocked:$0<44,stamp:$0)}
     for columns in [3,6,8] {
         var used=Set<Int>()
         let tiles=AchievementCatalogue.mosaic(marks,columns:columns)
+        if columns>=6 {precondition(tiles.contains{$0.span==3})}
         precondition(tiles.count==67 && tiles.contains{$0.span==2})
         for tile in tiles {
             precondition(tile.x+tile.span<=columns && (tile.id<44 || tile.span==1))
@@ -319,9 +325,15 @@ do {
     }
     precondition(AchievementCatalogue.dated(marks).map(\.id)==Array((1...43).reversed()))
 }
+let slots=PlayBreakdown.times([],calendar:.current,hourly:true)
+precondition(slots.count==24 && slots.first?.title=="00:00" && slots.last?.title=="23:00")
 let first=DiscoveryFeed.recommended(section,owned:[8],genres:[],period:0)
 let next=DiscoveryFeed.recommended(section,owned:[8],genres:[],period:1)
 precondition(first.map(\.id)==[4,5,6,7] && next.first?.id==5)
+let hidden=DiscoveryFeed.recommended(section,owned:[8],genres:[],period:0,viewed:[4])
+precondition(hidden.first?.id==5 && hidden.last?.id==4)
+let popularity=DiscoveryFeed.recommended(section,owned:[8],genres:[],period:0,online:[5:500000])
+precondition(popularity.first?.id==5)
 let empty=DiscoveryFeed.recommended(["新品":[sellers[3],sellers[5]]],owned:[],genres:[],period:0)
 precondition(empty.map(\.id)==[4])
 let last=DiscoveryFeed.recommended(section,owned:[4,5,6,7],genres:[],period:0)

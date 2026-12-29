@@ -7,6 +7,8 @@ struct DetailPlaySummary {
     let total:Int?
     let fortnight:Int?
     let last:Int?
+    let first:Int?
+    let plays:Int
     let longest:Int?
     let days:Int
     let source:String
@@ -22,6 +24,8 @@ struct DetailPlaySummary {
         source=known==nil ? "本地场次":"平台累计"
         fortnight=platform?.recentMinutes.map{$0*60} ?? (played.isEmpty ? nil:playedSeconds(played,since:since))
         last=([platform?.lastPlayed,played.map(\.start).max()].compactMap{$0}.filter{$0>0 && $0<=end}).max()
+        first=played.map(\.start).min()
+        plays=played.count
         longest=played.map{$0.end-$0.start}.max()
         days=Set(played.map{Calendar.current.startOfDay(for:$0.date)}).count
     }
@@ -201,7 +205,7 @@ private struct GamePlayerPanel:View {
     }
 
     private var banner:some View {
-        Color.black.frame(height:142)
+        Color(uiColor:.secondarySystemGroupedBackground).frame(height:112)
             .overlay {
                 GameCover(title:game.name,source:game.shots.first ?? game.header,steam:game.id)
                     .accessibilityHidden(true)
@@ -210,7 +214,7 @@ private struct GamePlayerPanel:View {
             .overlay(alignment:.bottomLeading) {
                 HStack(spacing:12) {
                     if let profile {AccountBadge(profile:profile,preferPlatform:true).overlay(Circle().stroke(.white.opacity(0.7),lineWidth:2))}
-                    else {Image(systemName:"person.fill").frame(width:48,height:48).glassEffect(.regular, in: Circle())}
+                    else {Image(systemName:"person.fill").frame(width:44,height:44).background(.white.opacity(0.15),in:Circle())}
                     VStack(alignment:.leading,spacing:4) {
                         Text(profile?.platformName ?? accountLabel).font(.headline).lineLimit(1)
                         Text(platform+" · "+game.name).font(.caption).lineLimit(1)
@@ -305,6 +309,13 @@ private struct GamePlayerPanel:View {
             if hasPersonal {
                 banner
                 metrics(info)
+                if let first=info.first {
+                    HStack {
+                        Text("首次记录 "+Date(timeIntervalSince1970:Double(first)).formatted(.dateTime.year().month().day()))
+                        Spacer()
+                        Text("\(info.plays) 场 · \(info.days) 天").monospacedDigit()
+                    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
+                }
                 if failed {Text("平台活动未刷新，显示已有记录").font(.caption).foregroundStyle(.secondary)}
                 if !sessions.isEmpty || !completionDates.isEmpty {
                     GameHistoryStrip(sessions:sessions,completions:completionDates,info:info)

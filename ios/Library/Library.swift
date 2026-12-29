@@ -73,6 +73,29 @@ private func shelfColumns(_ site:LibrarySite?)->[String] {
     default:return ["总时长","两周时长","成就"]
     }
 }
+struct ShelfProgress:View {
+    let order:String
+    let value:Int?
+    let peak:Int
+    let game:Candidate?
+    @Environment(\.playlogAccent) private var accent
+    private var key:String {order.trimmingCharacters(in:CharacterSet(charactersIn:"↑"))}
+    private var color:Color {
+        switch key {
+        case "两周时长","平台近两周","记录近两周":return .teal
+        case "成就","成就经验","成就点数","成就数","奖杯数","奖杯进度":return .yellow
+        case "评分":return .orange
+        default:return accent
+        }
+    }
+    var body:some View {
+        if let ratio=ShelfReading.fraction(order,value:value,peak:peak,game:game) {
+            ProgressView(value:ratio).tint(color)
+                .accessibilityLabel(key).accessibilityValue(ratio.formatted(.percent.precision(.fractionLength(0))))
+        }
+    }
+}
+
 struct ShelfNumbers:View {
     let minutes,recent:Int?
     let game:Candidate?
@@ -100,7 +123,7 @@ struct ShelfNumbers:View {
                 Text(middle).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.trailing)
                 Text(last).frame(maxWidth:.infinity,alignment:.trailing)
             }
-        }.font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.78)
+        }.font(PlayLogUI.columnFont).lineLimit(1).minimumScaleFactor(0.78)
     }
 }
 
@@ -212,6 +235,22 @@ enum ShelfReading {
             return nil
         default:return nil
         }
+    }
+    // Each sort has its own scale. Counts and percentages are distinct.
+    static func fraction(_ order:String,value:Int?,peak:Int,game:Candidate?)->Double? {
+        let key=order.trimmingCharacters(in:CharacterSet(charactersIn:"↑"))
+        let numerator,denominator:Int
+        switch key {
+        case "最近活动","名称":return nil
+        case "成就","奖杯进度":
+            guard let a=game?.earned,let b=game?.total else {return nil}
+            numerator=a;denominator=b
+        case "评分":numerator=value ?? -1;denominator=10
+        case "成就经验","成就点数":numerator=value ?? -1;denominator=game?.maxPoints ?? peak
+        default:numerator=value ?? -1;denominator=peak
+        }
+        guard numerator>=0,denominator>0 else {return nil}
+        return min(1,Double(numerator)/Double(denominator))
     }
     static func before(_ a:Int?,_ b:Int?,_ order:String)->Bool? {
         guard a != b else {return nil}
@@ -499,7 +538,7 @@ struct ShelfQuery:Equatable {
         let plays=games.flatMap(\.sessions).filter(\.countsAsPlay)
         var result=ShelfResult(source:self,aliases:options,accountChoices:choices,games:games,seconds:playedSeconds(plays),count:plays.count)
         for game in games {
-            result.longest=max(result.longest,game.durationColumns(order).total ?? 0)
+            result.longest=max(result.longest,game.metric(order) ?? 0)
             if let minutes=game.platformMinutes {
                 result.platformMinutes=(result.platformMinutes ?? 0)+minutes
             }
@@ -625,7 +664,7 @@ private struct ShelfFeature:View {
     @Environment(\.playlogPalette) private var palette
     private func metric(_ value:String,_ title:String)->some View {
         VStack(alignment:.leading,spacing:2) {
-            Text(value).font(.system(.headline,design:.rounded,weight:.semibold))
+            Text(value).font(PlayLogUI.valueFont)
                 .monospacedDigit().lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(title).font(.caption2).opacity(0.8)
         }.frame(maxWidth:.infinity,alignment:.leading)
@@ -638,7 +677,9 @@ private struct ShelfFeature:View {
             metric(cost ?? "未知",cost != nil && result?.priced != count ? "部分估值 ¥":"游戏价值 ¥")
             metric(time ?? "未知",time != nil && result?.timed != count ? "已知时长 h":"游玩时长 h")
             metric(result?.games.formatted() ?? "未知","游戏数量")
-        }.padding(.horizontal,12).padding(.vertical,14).foregroundStyle(.white)
+        }.padding(.horizontal,12).padding(.vertical,14)
+         .frame(minHeight:size.isAccessibilitySize ? nil:PlayLogUI.bannerHeight)
+         .foregroundStyle(.white)
          .background {
              ZStack {
                  palette.hero[0]
@@ -817,18 +858,22 @@ struct GameShelf<Header: View, Settings: View>: View {
         if platform=="全部" || (account.isEmpty && (snapshot?.aliases.count ?? 0)>1) {
             let names=Set((game.versions+game.sessions).compactMap(\.account).filter{!$0.isEmpty})
             HStack(spacing:3) {
-                if let site=LibrarySite(rawValue:game.platforms) {
-                    PlatformMark(site:site,size:12)
+                let sites=Set((game.versions+game.sessions).map(\.platform)).sorted()
+                ForEach(sites.prefix(3),id:\.self) { source in
+                    if let site=LibrarySite(rawValue:source) {PlatformMark(site:site,size:14)}
+                    else {Text(source).lineLimit(1)}
                 }
-                Text(names.count==1 ? names.first ?? game.platforms:game.platforms)
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                if sites.count>3 {Text("+\(sites.count-3)")}
+                if sites.count==1 && !account.isEmpty && names.count==1 {
+                    Text(names.first ?? "").lineLimit(1).minimumScaleFactor(0.7)
+                }
             }.font(.caption2.bold()).padding(.horizontal,4).padding(.vertical,2)
                 .foregroundStyle(.white).background(.black.opacity(0.74),in:.rect(cornerRadius:3))
                 .accessibilityLabel(game.platforms+" "+names.sorted().joined(separator:" "))
         }
     }
     private func gameLink(_ game:ShelfGame)->some View {
-            PlayLogRootLink {
+            PlayLogRootLink(coverZoom:true) {
                 CataloguePage(versions: game.versions + game.sessions,
                               context: GameContext(rows: entries, base: base, key: key, archive: archive)) {
                     NavigationLink {
@@ -851,27 +896,36 @@ struct GameShelf<Header: View, Settings: View>: View {
                 } else {
                     HStack(spacing:10) {
                         Artwork(game:game,portrait:false,fallback:metadataCover(game))
-                            .frame(width:type.isAccessibilitySize ? 74:112,height:56)
+                            .frame(width:type.isAccessibilitySize ? 74:PlayLogUI.rowCoverWidth,height:PlayLogUI.rowCoverHeight)
                             .overlay(alignment:.topLeading){platformBadge(game)}
                             .clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
                         VStack(alignment:.leading,spacing:4) {
                             HStack(spacing:4) {
-                                Text(game.title).font(.footnote.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil:1)
+                                Text(game.title).font(PlayLogUI.itemTitle).lineLimit(type.isAccessibilitySize ? nil:1)
                                 if segment=="我的评分",let rating=game.rating {
                                     Label("\(rating)",systemImage:"star.fill").font(.caption.bold()).foregroundStyle(.orange)
                                 }
                             }
                             let times=game.durationColumns(order)
                             ShelfNumbers(minutes:times.total,recent:times.recent,game:game.record,site:LibrarySite(rawValue:platform),timeColumns:true)
-                            if let minutes=times.total,let peak=snapshot?.longest,peak>0,minutes>=0 {
-                                ProgressView(value:Double(min(minutes,peak)),total:Double(peak)).tint(accent.opacity(minutes==peak ? 1:0.73))
-                                    .accessibilityLabel("相对最长时长")
+                            if order.hasPrefix("最近活动"),game.last>0 {
+                                Text(Date(timeIntervalSince1970:Double(game.last)),format:.dateTime.year().month().day().hour().minute())
+                                    .font(PlayLogUI.noteFont).foregroundStyle(.secondary)
+                            } else {
+                                ShelfProgress(order:order,value:game.metric(order),peak:snapshot?.longest ?? 0,game:game.record)
                             }
                         }
                     }.padding(.vertical,3).frame(maxWidth:.infinity,alignment:.leading)
                 }
             }.buttonStyle(.plain)
              .contextMenu {
+                 if game.versions.count>1 {
+                     ForEach(game.versions) { version in
+                         PlayLogRootLink {
+                             HomeGameDetail(row:version,context:GameContext(rows:entries,base:base,key:key,archive:archive))
+                         } label:{Text(version.platform+" · "+(version.account ?? "本机")+" · "+shelfHours(version.minutes))}
+                     }
+                 }
                  if let id=activeAccount?.id,let item=game.record {
                      PinGameAction(player:id,game:item.id,pins:$pins)
                  }
@@ -1552,7 +1606,7 @@ private struct PlayerHighlights:View {
     }
     private func link<LabelView:View>(_ game:Candidate,@ViewBuilder label:()->LabelView)->some View {
         let entry=row(game)
-        return PlayLogRootLink {
+        return PlayLogRootLink(coverZoom:true) {
             HomeGameDetail(row:entry,context:context)
         } label: {label()}.buttonStyle(.plain).contextMenu {
             PinGameAction(player:player.id,game:game.id,pins:$pins)
@@ -1577,7 +1631,7 @@ private struct PlayerHighlights:View {
             } else {
                 game.artwork(player.site,.wide,resolution:.thumbnail,placeholderTitle:false)
             }
-            LinearGradient(colors:[.black.opacity(0.28),.black.opacity(0.94)],startPoint:.top,endPoint:.bottom)
+            LinearGradient(colors:[.black.opacity(0.06),.black.opacity(0.78)],startPoint:.top,endPoint:.bottom)
         }.clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
     }
     private struct Request:Equatable {

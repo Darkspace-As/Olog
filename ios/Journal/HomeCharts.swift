@@ -225,11 +225,12 @@ struct HomeHero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.gameWidgetSize) private var density
     @State private var selection:String?
+    @State private var chartWidth:CGFloat=1
     private var bright: Color { layout.neutralHero ? accent : .mint }
     private var vertical: some View {
         let bars = buckets
         let peak = CGFloat(max(1, bars.map(\.value).max() ?? 0))
-        return HStack(alignment: .bottom, spacing: 10) {
+        return HStack(alignment: .bottom, spacing: 3) {
             ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
                 Button {selection=selection==bar.title ? nil:bar.title} label:{
                 VStack(spacing: 5) {
@@ -237,15 +238,20 @@ struct HomeHero: View {
                         .font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.62)
                     RoundedRectangle(cornerRadius:2).fill((bar.value == 0 ? layout.heroInk.opacity(0.22) : bright).gradient)
                         .frame(maxWidth:28).frame(height: 3 + CGFloat(density=="大号" ? 94:(density=="紧凑" ? 36:55)) * CGFloat(bar.value) / peak)
-                    Text(bar.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(weekly ? bar.title:String(bar.title.prefix(2))).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
                 }.frame(maxWidth:.infinity,minHeight:44,alignment:.bottom).contentShape(Rectangle())
                 }.buttonStyle(.plain).opacity(selection==nil || selection==bar.title ? 1:0.55)
                     .accessibilityElement(children: .ignore).accessibilityLabel(bar.title + "，" + shortTime(bar.value))
             }
-        }
+        }.onGeometryChange(for:CGFloat.self) {$0.size.width} action:{chartWidth=max(1,$0)}
+         .simultaneousGesture(DragGesture(minimumDistance:8).onChanged { value in
+            guard abs(value.translation.width)>abs(value.translation.height),!bars.isEmpty else {return}
+            let i=Int(max(0,min(1,value.location.x/chartWidth))*CGFloat(bars.count))
+            selection=bars[min(i,bars.count-1)].title
+         })
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: PlayLogUI.tight) {
             HStack {
                 DashboardSwitch(second:$weekly,labels:["今日","本周"],name:"home.period").frame(maxWidth:156)
                 Spacer()
@@ -260,7 +266,7 @@ struct HomeHero: View {
             HStack(alignment:.bottom,spacing:10) {
                 VStack(alignment:.leading,spacing:4) {
                     Text(shortTime(period.seconds)).gameNumber(period.seconds)
-                        .font(.system(.title,design:.rounded,weight:.bold))
+                        .font(.system(.title2,design:.rounded,weight:.semibold))
                         .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
                     Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场"+(message.isEmpty ? "":"  ·  "+message))
                         .font(.caption).foregroundStyle(layout.heroSecondary)
@@ -285,7 +291,7 @@ struct HomeHero: View {
             case .vertical:
                 if type >= .xxLarge {vertical}
                 if let bar=buckets.first(where:{$0.title==selection}) {
-                    Text(bar.title+"  ·  "+shortTime(bar.value)).font(.caption.bold())
+                    Text(bar.title+"  ·  "+shortTime(bar.value)).font(.caption.bold().monospacedDigit())
                 }
             case .horizontal: PlayBars(values: buckets).tint(bright)
             case .pie, .ring: PlayWheel(parts:portions,ring:mode == .ring)
@@ -312,6 +318,7 @@ struct HomeHero: View {
         }.modifier(HomeChartSurface())
         .gameSelection(selection).gameSelection(weekly)
         .onChange(of:weekly){_,_ in selection=nil}
+        .onChange(of:mode){_,_ in selection=nil}
         .animation(reduceMotion ? nil:.snappy,value:weekly)
         .animation(reduceMotion ? nil:.snappy,value:mode)
     }

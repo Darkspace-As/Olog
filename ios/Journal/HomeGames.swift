@@ -201,10 +201,8 @@ struct GameRail: View {
     }
 
     @ViewBuilder private func tile(_ game: HomeGame) -> some View {
-        if poster,let open {
-            Button {
-                open(PlayLogRootRoute {HomeGameDetail(row:game.row,context:context)})
-            } label:{
+        if poster,open != nil {
+            PlayLogRootLink(coverZoom:true) {HomeGameDetail(row:game.row,context:context)} label:{
                 VStack(alignment: .leading, spacing: 7) {
                     GameCover(title: game.row.title, source: game.row.cover ?? "",
                               steam: game.row.platform == "Steam" ? Int(game.row.appId ?? "") : nil, shape: .poster)
@@ -221,7 +219,7 @@ struct GameRail: View {
             HomeCover(row: game.row)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(game.row.title).font(.headline).lineLimit(2)
+                        Text(game.row.title).font(PlayLogUI.itemTitle).lineLimit(2)
                         Text(game.subtitle).font(.caption.weight(.medium)).lineLimit(2)
                     }.foregroundStyle(.white).padding(12).padding(.top, 22)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -257,7 +255,7 @@ struct GameRail: View {
                 }
             }.scrollTargetLayout()
         }.scrollTargetBehavior(.paging).scrollPosition(id:$current,anchor:.center)
-         .aspectRatio(size.isAccessibilitySize ? 1.1:(density=="大号" ? 1.45:1.9),contentMode:.fit)
+         .aspectRatio(size.isAccessibilitySize ? 1.1:(density=="大号" ? 1.55:2.05),contentMode:.fit)
          .artworkWash(Array(urls.prefix(1)))
     }
     private func suggestion(_ options:[HomeGame])->some View {
