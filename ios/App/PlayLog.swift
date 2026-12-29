@@ -529,7 +529,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     }
                     if let toolScope {
                         HomeDashboard(scope: toolScope,
-                                      context: GameContext(rows: rows.filter { $0.deleted != true },
+                                      context: GameContext(rows: activityRows,
                                                            base: connected ? URL(string: host) : nil, key: key, archive: archiveId),
                                       message: message) { destination in
                             guard path.wrappedValue.isEmpty else { return }
@@ -598,13 +598,13 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
 
     private var historyTab: some View {
         PlayLogRootStack { _ in
-            FootprintDashboard(context:GameContext(rows:rows.filter{$0.deleted != true},
+            FootprintDashboard(context:GameContext(rows:activityRows,
                 base:connected ? URL(string:host):nil,key:key,archive:archiveId),selected:$selected)
                 .modifier(PlayLogPageChrome(title:NavigationGlyph.library.title,root:true))
              .toolbar {
                  ToolbarItem(placement:.topBarLeading) {
                      PlayLogRootLink {
-                         CareerTimeline(rows:rows,scope:ActivityScope(base:connected ? URL(string:host):nil,key:key,archive:archiveId))
+                         CareerTimeline(rows:activityRows,scope:ActivityScope(base:connected ? URL(string:host):nil,key:key,archive:archiveId))
                      } label:{Label("生涯回顾",systemImage:"chart.line.uptrend.xyaxis")}
                          .accessibilityIdentifier("footprint.career")
                  }
@@ -715,12 +715,28 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
          .background(Color.secondary.opacity(0.095),in:.rect(cornerRadius:PlayLogUI.controlRadius))
     }
 
+    @AppStorage("playlog.profile.space.v1") private var profileSpace=ProfileSpace.platform
+    @State private var computers=ComputerSnapshot()
+    @State private var computerRevision=0
+    @State private var computerPlays=[Session]()
+    private var activityRows:[Session] {rows.filter{$0.deleted != true}+computerPlays}
+
+    private var profileSettings:some View {
+        PlayLogRootLink {PlayLogSettingsHelp {syncSettings}} label:{Label("设置",systemImage:"gearshape")}
+            .accessibilityIdentifier("profile.settings")
+    }
+
     private var profileTab: some View {
         PlayLogRootStack { path in
             let current = playerScope == toolScope && toolScope != nil
             let prefs=PlayerPreferences.decode(playerPreferences)
             let hidden=current ? players.filter{prefs.hidden.contains($0.id)}:[]
-            GameShelf(entries:ShelfSelection.visibleRows(rows,hiding:hidden),allEntries:rows,
+            let platformRows=rows.filter{!ProjectionReceiptBackup.validID($0.id)}
+            let shown=ShelfSelection.visibleRows(platformRows,hiding:hidden)
+            Group {
+              switch profileSpace {
+              case .platform:
+                GameShelf(entries:shown,allEntries:platformRows,
                       base:connected ? URL(string:host):nil,key:key,record:{ createEntry($0) },open:{ edit($0) },
                       players:current ? prefs.ordered(players):[],
                       hasPlayers:current && !players.isEmpty && !playerReadError,
@@ -731,8 +747,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                               profileActions
                           }.padding(.horizontal,PlayLogUI.pageMargin)
                       },settings:{
-                          PlayLogRootLink {PlayLogSettingsHelp {syncSettings}} label:{Label("设置",systemImage:"gearshape")}
-                              .accessibilityIdentifier("profile.settings")
+                          profileSettings
                       },openAccount:{ id in
                           guard path.wrappedValue.isEmpty else {return}
                           openedPlayerCard=true
@@ -747,8 +762,27 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                           if connected {await refresh()} else if !busy {loadLocal()}
                           await loadPlayers(toolScope)
                       })
-             .id(toolScope)
+                .id(toolScope)
+              case .combined:
+                CombinedCollection(context:GameContext(rows:shown,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
+                                   games:computers.games,groups:versionGroups.snapshot.groups)
+                    .id(computers.revision)
+                    .toolbar {ToolbarItem(placement:.topBarTrailing){profileSettings}}
+              case .computer:
+                ComputerCollection(snapshot:computers)
+                    .toolbar {
+                        ToolbarItem(placement:.topBarLeading) {
+                            PlayLogRootLink {
+                                AgentArchivePanel(allowProjection:!connected && !busy,onProject:{if !connected {loadLocal()}})
+                            } label:{Label("导入电脑档案",systemImage:"square.and.arrow.down")}
+                                .accessibilityIdentifier("computer.import")
+                        }
+                        ToolbarItem(placement:.topBarTrailing){profileSettings}
+                    }
+              }
+            }
              .modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
+             .toolbar {ToolbarItem(placement:.principal){ProfileSpaceMenu(selection:$profileSpace)}}
              .task(id:[toolScope ?? "",String(playerReload)]) {await loadPlayers(toolScope)}
              .onChange(of:path.wrappedValue.count) { old,new in
                  if old > 0 && new == 0 {
@@ -926,6 +960,21 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             guard ready else {return}
             pendingAccountReload=false
             if !connected && mobilePhase == .active {playerReload+=1;loadLocal()}
+        }
+        .environment(\.computerLibrary,computers)
+        .onReceive(NotificationCenter.default.publisher(for:.computerVaultChanged)) {_ in computerRevision += 1}
+        .task(id:computerRevision) {
+            do {
+                let latest=try await ComputerSnapshot.read()
+                guard !Task.isCancelled else {return}
+                computers=latest
+                computerPlays=latest.supplement(rows)
+            } catch {
+                if !Task.isCancelled {computers.warning="电脑档案读取失败，请检查备份"}
+            }
+        }
+        .onChange(of:rows) { _,latest in
+            if !computers.activity.isEmpty {computerPlays=computers.supplement(latest)}
         }
         .task(id: mobilePhase) { await resumeSession() }
         .task(id: folderPolling) {

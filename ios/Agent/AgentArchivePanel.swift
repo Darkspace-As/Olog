@@ -84,6 +84,7 @@ struct AgentArchivePanel:View {
         do{
             if let previewBookmark,previewBookmark != bookmark {throw AgentImportError.stale}
             index=try await vault.commit(item)
+            NotificationCenter.default.post(name:.computerVaultChanged,object:nil)
             prepared=nil;notice=item.summary.duplicate ? "此包已接收，未重复增加记录。" : "已接收 Agent 档案；本机手工记录未改动。"
         } catch{notice=error.localizedDescription;await vault.discard(item);prepared=nil}
     }
@@ -162,7 +163,7 @@ struct AgentArchivePanel:View {
         }
         Section("档案维护") {
             NavigationLink {
-                AgentBackupPage(onRestored:{index=$0})
+                AgentBackupPage(onRestored:{index=$0;NotificationCenter.default.post(name:.computerVaultChanged,object:nil)})
             }label:{Label("档案备份与校验",systemImage:"externaldrive.badge.checkmark")}
             if allowProjection {
                 NavigationLink {
@@ -183,6 +184,7 @@ struct AgentArchivePanel:View {
                     LabeledContent("游玩场次",value:String(item.summary.sessions))
                     LabeledContent("媒体索引",value:String(item.summary.media))
                     LabeledContent("存档版本",value:String(item.summary.saves))
+                    if item.manifest.schema_version==2,let count=item.summary.achievements {LabeledContent("成就明细",value:String(count))}
                     LabeledContent("平台历史",value:String(item.summary.history))
                     LabeledContent("文件对象",value:String(item.summary.files))
                 }
@@ -262,6 +264,7 @@ private struct ProjectionReceiptPage:View {
             guard current==journalBaseline else {throw AgentImportError.stale}
             let incoming=try ProjectionReceiptBackup.combined(current,Set(packet.ids))
             _=try store.append(incoming,expected:baseline)
+            NotificationCenter.default.post(name:.computerVaultChanged,object:nil)
             notice="已合并 \(additions) 条新回执。手机游玩记录未修改。"
             refresh()
         }catch {notice=error.localizedDescription}
@@ -495,18 +498,17 @@ struct AgentGamePage:View {
     @State private var projectionNotice=""
     @State private var copyCount=0
     private var sessions:[AgentObservedSession] {archive.sessions.values.map(\.row).filter{$0.game_id==game.id}.sorted{$0.start_ms>$1.start_ms}}
-    private var assets:[AgentAsset] {archive.assets.values.map(\.row).filter{$0.game_id==game.id}.sorted{$0.created_at>$1.created_at}}
-    private var versions:[AgentSave] {archive.save_versions.values.map(\.row).filter{$0.game_id==game.id}.sorted{$0.created_at>$1.created_at}}
-    private var media:[AgentAsset] {assets.filter{["screenshot","recording","artwork"].contains($0.kind)}}
     var body:some View {
         let details=archive.steam_details.values.map(\.row).filter{$0.game_id==game.id}
         List {
             Section {
-                Text(game.title).font(.title2.bold())
+                NavigationLink {
+                    ComputerNoteEditor(device:device,game:game)
+                } label:{Label("本机手记",systemImage:"square.and.pencil")}
+                LabeledContent("电脑",value:String(device.prefix(8)))
                 LabeledContent("来源",value:game.platform)
                 LabeledContent("观测运行时长之和",value:agentTime(agentTotal(sessions,\.observed_run_ms)))
                 LabeledContent("已知前台时长",value:agentTime(agentTotal(sessions,\.foreground_observed_ms)))
-                LabeledContent("场次",value:String(sessions.count))
                 if let d=details.first {
                     if !d.developers.isEmpty {LabeledContent("开发商",value:d.developers.joined(separator:"、"))}
                     if !d.genres.isEmpty {LabeledContent("类型",value:d.genres.joined(separator:"、"))}
@@ -527,27 +529,16 @@ struct AgentGamePage:View {
                     }.disabled(sessions.isEmpty)
                 }
                 if !projectionNotice.isEmpty {Text(projectionNotice).font(.caption)}
-                Text("完整原始场次全部保存在电脑档案。只有可无损映射的整秒连续场次才可手动加入旧式本机记录，其他不伪造时间。").font(.caption).foregroundStyle(.secondary)
+                if allowProjection {Text("完整原始场次全部保存在电脑档案。只有可无损映射的整秒连续场次才可手动加入旧式本机记录，其他不伪造时间。").font(.caption).foregroundStyle(.secondary)}
             }
-            Section("截图与录像") {
-                ForEach(["screenshot","recording","artwork"],id:\.self){kind in
-                    let rows=media.filter{$0.kind==kind}
-                    NavigationLink {
-                        AgentMediaPage(kind:kind,assets:rows,events:archive.media_events.values.map(\.row).filter{$0.game_id==game.id})
-                    } label:{LabeledContent(kind=="screenshot" ? "截图":kind=="recording" ? "录像":"素材",value:String(rows.count))}
+            AgentGameResources(archive:archive,game:game)
+            if allowProjection || !details.isEmpty || archive.steam_history.values.contains(where:{$0.row.game_id==game.id})
+                || archive.steam_builds.values.contains(where:{$0.row.game_id==game.id})
+                || archive.steam_shortcuts.values.contains(where:{$0.row.game_id==game.id})
+                || archive.legacy.values.contains(where:{$0.row.game_id==game.id}) {
+                Section {
+                    DisclosureGroup("来源资料") {AgentHistoryRows(archive:archive,gameID:game.id)}
                 }
-            }
-            Section("存档版本") {
-                if versions.isEmpty{Text("暂无完整版本").foregroundStyle(.secondary)}
-                ForEach(versions){v in
-                    NavigationLink {AgentSavePage(version:v,assets:assets)} label:{
-                        VStack(alignment:.leading){Text(agentDate(v.created_at));Text("\(v.file_count) 个文件 · "+agentBytes(v.total_bytes)).font(.caption).foregroundStyle(.secondary)}
-                    }
-                }
-            }
-            Section("独立平台历史") {
-                AgentHistoryRows(archive:archive,gameID:game.id)
-                Text("Steam 平台累计时间和构建版本为本机历史观察，不与 Agent 场次相加，不代表平台拥有权。").font(.caption).foregroundStyle(.secondary)
             }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:game.title))
         .alert("添加 \(copyCount) 个完整场次？",isPresented:$confirmProjection) {
@@ -559,6 +550,45 @@ struct AgentGamePage:View {
             }
             Button("取消",role:.cancel){}
         } message:{Text("保留原始电脑记录；仅复制精确整秒且无重叠的场次，不修改已有手工数据。")}
+    }
+}
+
+struct AgentGameResources:View {
+    let archive:AgentDeviceArchive
+    let game:AgentGame
+    var focus:String?=nil
+    private var assets:[AgentAsset] {archive.assets.values.map(\.row).filter{$0.game_id==game.id}.sorted{$0.created_at>$1.created_at}}
+    private var versions:[AgentSave] {archive.save_versions.values.map(\.row).filter{$0.game_id==game.id}.sorted{$0.created_at>$1.created_at}}
+    var body:some View {
+        let sheets=archive.medals(for:game.id)
+        if (focus==nil || focus=="成就") && !sheets.isEmpty {
+            Section("电脑成就") {AgentMedalLinks(sheets:sheets)}
+        }
+        let assets=self.assets
+        let media=assets.filter{["screenshot","recording","artwork"].contains($0.kind)}
+        let versions=self.versions
+        Group {
+            if focus==nil || focus=="影像" {
+              Section("截图与录像") {
+                ForEach(["screenshot","recording","artwork"],id:\.self){kind in
+                    let rows=media.filter{$0.kind==kind}
+                    NavigationLink {
+                        AgentMediaPage(kind:kind,assets:rows,events:archive.media_events.values.map(\.row).filter{$0.game_id==game.id})
+                    } label:{LabeledContent(kind=="screenshot" ? "截图":kind=="recording" ? "录像":"素材",value:String(rows.count))}
+                }
+            }
+            }
+            if focus==nil || focus=="存档" {
+              Section("存档版本") {
+                if versions.isEmpty{Text("暂无完整版本").foregroundStyle(.secondary)}
+                ForEach(versions){v in
+                    NavigationLink {AgentSavePage(version:v,assets:assets)} label:{
+                        VStack(alignment:.leading){Text(agentDate(v.created_at));Text("\(v.file_count) 个文件 · "+agentBytes(v.total_bytes)).font(.caption).foregroundStyle(.secondary)}
+                    }
+                }
+            }
+            }
+        }
     }
 }
 
@@ -723,5 +753,79 @@ struct AgentUnmatchedPage:View {
     var body:some View {
         List{AgentHistoryRows(archive:archive,gameID:nil)}
             .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"待关联来源"))
+    }
+}
+private struct AgentMedalLinks:View {
+    let sheets:[AgentMedalSheet]
+    var body:some View {
+        ForEach(sheets) { sheet in
+            NavigationLink {
+                AgentMedalPage(sheet:sheet)
+            } label:{
+                VStack(alignment:.leading,spacing:5) {
+                    Label("来自 PC · 成就 \(sheet.earned) / \(sheet.total)",systemImage:"trophy")
+                    Text("Steam \(sheet.product_id) · 档案 \(String(sheet.profile_id.prefix(8))) · \(agentDate(sheet.read_at))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+private struct AgentMedalPage:View {
+    let sheet:AgentMedalSheet
+    @State private var mode="all"
+    @State private var query=""
+    @State private var reveal=false
+    @State private var byName=false
+    private func masked(_ e:AgentMedal)->Bool {e.hidden && e.state != "unlocked" && !reveal}
+    private func name(_ e:AgentMedal)->String {masked(e) ? "隐藏成就":e.name}
+    private var rows:[AgentMedal] {
+        sheet.entries.filter { item in
+            (mode=="all" || mode==item.state) && AchievementRate.all.matches(nil,name:name(item),description:masked(item) ? "":item.description,term:query)
+        }.sorted{ a,b in
+            if byName {return name(a).localizedStandardCompare(name(b)) == .orderedAscending}
+            if a.unlocked_at==b.unlocked_at {return a.id<b.id}
+            return (a.unlocked_at ?? 0)>(b.unlocked_at ?? 0)
+        }
+    }
+    var body:some View {
+        List {
+            Section("来自 PC · \(sheet.source=="server" ? "PlayLog 服务":"Steam 本机缓存")") {
+                LabeledContent("Steam \(sheet.product_id)",value:"档案 "+String(sheet.profile_id.prefix(8)))
+                LabeledContent("快照读取",value:agentDate(sheet.read_at))
+                LabeledContent("来源时间",value:sheet.observed_at>0 ? agentDate(sheet.observed_at):"未知")
+                if sheet.total>0 {
+                    ProgressView(value:Double(sheet.earned),total:Double(sheet.total)) {Text("已解锁 \(sheet.earned) / \(sheet.total)")}
+                } else {Text("来源报告无成就")}
+                if !sheet.complete {Text("局部快照，未列出的状态保持未知。").font(.footnote)}
+                Toggle("显示隐藏成就信息",isOn:$reveal)
+                Toggle("按名称排序",isOn:$byName)
+            }
+            Section {
+                Picker("状态",selection:$mode) {
+                    Text("全部").tag("all")
+                    Text("已解锁").tag("unlocked")
+                    Text("未解锁").tag("locked")
+                    Text("未知").tag("unknown")
+                }.pickerStyle(.segmented)
+                ForEach(rows) { item in
+                    VStack(alignment:.leading,spacing:6) {
+                        Label(name(item),systemImage:item.state=="unlocked" ? "trophy.fill":item.state=="locked" ? "lock":"questionmark.circle")
+                            .font(.headline)
+                        if !masked(item) && !item.description.isEmpty {Text(item.description)}
+                        if item.state=="unlocked" {
+                            Text("已解锁 · "+(item.unlocked_at.map(agentDate) ?? "时间未知"))
+                        } else if item.state=="locked" {
+                            Text(masked(item) || item.progress.isEmpty ? "未解锁":"未解锁 · "+item.progress)
+                        } else { Text("状态未知") }
+                        if item.observed_at>0 && item.observed_at<sheet.observed_at {
+                            Text("保留快照 · "+agentDate(item.observed_at)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .searchable(text:$query,prompt:"搜索成就")
+        .navigationTitle("PC 成就").navigationBarTitleDisplayMode(.inline)
     }
 }

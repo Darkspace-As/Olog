@@ -24,7 +24,7 @@ function fixture(label){
 const full=fixture("full"),delta=fixture("delta");
 function signed(m,r,{payloads=m.files.filter(x=>x.path!=="records.json")}={}){
   const records=JSON.stringify(r);
-  m={...m,package_id:"",scope_sha256:sha(JSON.stringify(m.selection)),files:[...payloads,{path:"records.json",sha256:sha(records),size:Buffer.byteLength(records)}].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0)};
+  m={...m,package_id:"",scope_sha256:m.schema_version===2?sha("v2:"+sha(JSON.stringify(m.selection))):sha(JSON.stringify(m.selection)),files:[...payloads,{path:"records.json",sha256:sha(records),size:Buffer.byteLength(records)}].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0)};
   const hex=sha(JSON.stringify(m)).slice(0,32).split("");
   hex[12]="8";hex[16]=((parseInt(hex[16],16)&3)|8).toString(16);
   const h=hex.join("");m.package_id=[h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join("-");
@@ -172,4 +172,25 @@ test("vault backup validator rejects altered identities, cursors and object sets
     change(l,o);
     assert.throws(()=>core.validateBackup(JSON.stringify(l),JSON.stringify(o),sha));
   }
+});
+
+test("v2 medals join the same PC game without replacing v1 sessions or inventing progress",()=>{
+  const r=structuredClone(full.r),m={...full.m,schema_version:2},game=r.games[0].id;
+  const profile="33333333-2222-4333-8333-333333333333",time=m.snapshot_at_unix;
+  r.profiles.push({id:profile,provider:"Steam"});
+  r.products.push({provider:"Steam",profile_id:profile,game_id:game,product_id:"123"});
+  r.achievements=[{game_id:game,product_id:"123",profile_id:profile,source:"cache",
+    observed_at:time,read_at:time,earned:1,total:2,complete:false,
+    entries:[{id:"first",name:"初遇",description:"",hidden:false,state:"unlocked",unlocked_at:time,progress:"",observed_at:time},
+      {id:"secret",name:"谜题",description:"",hidden:true,state:"unknown",unlocked_at:null,progress:"",observed_at:time}]}];
+  const fixture=signed(m,r),accepted=plan(afterFull(),fixture);
+  assert.equal(accepted.preview.achievements,2);
+  assert.equal(Object.keys(device(accepted.ledger).sessions).length,1);
+  assert.equal(plan(accepted.ledger,fixture).preview.duplicate,true);
+  assert.equal(Object.values(device(accepted.ledger).achievements)[0].row.entries[1].state,"unknown");
+  r.achievements[0].complete=true;
+  assert.throws(()=>plan(null,signed(m,r)),/完整度/);
+  r.achievements[0].complete=false;
+  r.achievements[0].product_id="999";
+  assert.throws(()=>plan(null,signed(m,r)),/成就档案/);
 });

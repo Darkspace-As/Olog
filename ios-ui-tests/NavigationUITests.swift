@@ -128,6 +128,35 @@ final class NavigationUITests: XCTestCase {
         }
     }
 
+    @MainActor func testProfileSpaceSwitch() {
+        let app=launch()
+        selectRoot(app,"我的")
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        XCTAssertTrue(app.buttons["computer.import"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["profile.accounts"].exists)
+        XCTAssertFalse(app.buttons["library.versions"].exists)
+        evidence(app,"profile-computer")
+        tap(app,"computer.import")
+        XCTAssertTrue(app.navigationBars["PC 游戏档案"].waitForExistence(timeout:8))
+        back(app)
+        expectRoot(app,"我的")
+        selectRoot(app,"首页")
+        selectRoot(app,"我的")
+        XCTAssertTrue(app.buttons["computer.import"].waitForExistence(timeout:8))
+        tap(app,"profile.space")
+        tap(app,"全部游戏")
+        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"多版本").firstMatch.waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["computer.import"].exists)
+        XCTAssertFalse(app.buttons["profile.accounts"].exists)
+        evidence(app,"profile-combined")
+        tap(app,"profile.space")
+        tap(app,"平台游戏")
+        XCTAssertTrue(app.buttons["library.versions"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["computer.import"].exists)
+        expectRoot(app,"我的")
+    }
+
     @MainActor func testRootTabsAndHelpHierarchy() {
         let app=launch()
         for title in rootTabs {
