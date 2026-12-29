@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 
 private struct StoreArt: View {
     let address:String
@@ -26,7 +27,7 @@ private struct PriceLine: View {
         }
     }
     private var current: some View {
-        Text(game.price ?? "价格未获取").font(prominent ? .title2.bold():.subheadline.bold())
+        Text(game.price ?? "价格未获取").font(prominent ? .title3.bold():PlayLogUI.itemTitle)
             .foregroundStyle(game.price==nil ? .secondary:.primary)
             .fixedSize(horizontal:false,vertical:true)
     }
@@ -111,17 +112,40 @@ struct Discover: View {
     private var requestKey: [String] { [region] + StoreRequestScope.connection(base: base, key: key, archive: archive) }
     private var visibleGroups: [String:[StoreItem]] { resultsScope == requestKey ? groups : [:] }
     @State private var featuredID:Int?
+    @State private var viewed=Set<Int>()
+    @State private var online=[Int:Int]()
+    // Capture at refresh so going back from detail never moves the carousel.
+    @MainActor private func popularity(_ products:[StoreItem],scope:[String],token:UUID) async {
+        let ids=products.prefix(6).map(\.id)
+        guard base==nil,!ids.isEmpty else {return}
+        var live=[Int:Int]()
+        for offset in stride(from:0,to:ids.count,by:2) {
+            guard !Task.isCancelled,ticket==token,requestKey==scope else {return}
+            await withTaskGroup(of:(Int,Int?).self) { group in
+                for id in ids.dropFirst(offset).prefix(2) {
+                    group.addTask {(id,try? await SteamStore.players(id))}
+                }
+                for await (id,count) in group {live[id]=count}
+            }
+        }
+        guard !Task.isCancelled,ticket==token,requestKey==scope else {return}
+        // Apply new observations at the next refresh, not while reading a game.
+        UserDefaults.standard.set(live.map{[$0.key,$0.value]},forKey:"playlog.discovery.players."+region)
+    }
     private var picks: [StoreItem] {
         let preferred=journal.profiles.filter{$0.favorite || ($0.rating ?? 0)>=8 || $0.status=="在玩"}
         let favorites=preferred.flatMap {journal.metadata[$0.identity]?.genres ?? journal.catalogueGenres[$0.identity] ?? []}
         let genres = favorites.isEmpty ? journal.catalogueGenres.values.flatMap { $0 } + journal.metadata.values.flatMap(\.genres) : favorites
         let period = DiscoveryPreferences.period(date, weekly: weekly)
-        return DiscoveryFeed.recommended(visibleGroups, owned: owned.union(matchesForScope.keys), genres: Set(genres), period: period)
+        return DiscoveryFeed.recommended(visibleGroups, owned: owned.union(matchesForScope.keys), genres: Set(genres), period: period,viewed:viewed,online:online)
     }
 
     @MainActor private func load(force: Bool = false) async {
         let scope = requestKey, shop = region, source = gateway
         if !force, resultsScope == scope, let lastUpdate, Date().timeIntervalSince(lastUpdate) < 900 { return }
+        viewed=Set(UserDefaults.standard.array(forKey:"playlog.discovery.viewed."+region) as? [Int] ?? [])
+        let cached=UserDefaults.standard.array(forKey:"playlog.discovery.players."+region) as? [[Int]] ?? []
+        online=Dictionary(cached.filter{$0.count==2}.map{($0[0],$0[1])},uniquingKeysWith:max)
         if resultsScope != scope { groups = [:]; resultsScope = scope; lastUpdate = nil }
         let token = UUID()
         ticket = token
@@ -147,7 +171,11 @@ struct Discover: View {
             guard ticket == token, requestKey == scope, !Task.isCancelled else { return }
             let received = DiscoveryFeed.sections.filter { !(featured[$0] ?? []).isEmpty || !(pages[$0] ?? []).isEmpty }
             stale = groups.keys.contains { !received.contains($0) }
-            if !received.isEmpty { lastUpdate = .now }
+            if !received.isEmpty {
+                lastUpdate = .now
+                loading=false
+                if received.contains("热销") {await popularity(Array(picks.prefix(6)),scope:scope,token:token)}
+            }
             else { GameDiagnostics.shared.record(.storeFailed) }
         }
     }
@@ -165,13 +193,13 @@ struct Discover: View {
         }.buttonStyle(.plain)
     }
 
-    private func more(_ title: String, board: String? = nil, items: [StoreItem] = []) -> some View {
+    private func more(_ title: String, board: String? = nil, items: [StoreItem] = [], excluding:Set<Int>?=nil) -> some View {
         PlayLogRootLink {
             if let board {
                 DiscoveryBoard(context: context, region: region, owned: owned, seeds: visibleGroups, board: .constant(board), platform: .constant(.steam), pageTitle: title)
                     .modifier(PlayLogPageChrome(title: title))
             } else {
-                DiscoveryList(title: title, items: items, context: context, region: region, owned: owned)
+                DiscoveryList(title:title,items:items,context:context,region:region,owned:owned,recommendationExclusions:excluding)
             }
         } label: {
             HStack(spacing: 3) { Text("更多"); Image(systemName: "chevron.right").font(.caption2) }
@@ -250,8 +278,9 @@ struct Discover: View {
 
     @ViewBuilder private var recommendations: some View {
         let choices = picks
+        let excluded=owned.union(matchesForScope.keys).union(choices.map(\.id))
         let banners = Array(choices.prefix(6))
-        if let active=banners.first(where:{$0.id==featuredID}) ?? banners.first {
+        if !banners.isEmpty {
             VStack(spacing: 5) {
                 HStack(spacing:9) {
                     PlayLogSectionHeading(title:"为你推荐")
@@ -262,7 +291,7 @@ struct Discover: View {
                             .accessibilityIdentifier("discover.page")
                     }
                     Spacer(minLength:0)
-                    more("为你推荐", items: choices)
+                    more("为你推荐",items:choices,excluding:excluded)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
@@ -280,7 +309,7 @@ struct Discover: View {
                  .onChange(of:banners.map(\.id)) {_,ids in
                      if let featuredID,!ids.contains(featuredID) {self.featuredID=ids.first}
                  }
-            }.artworkWash(Array(GameImages.sources(active.header,steam:active.id,shape:.hero).prefix(1)))
+            }
         }
         shortcuts
         if stale && !visibleGroups.isEmpty {
@@ -321,12 +350,17 @@ struct Discover: View {
                     }.scrollTargetLayout()
                 }.scrollTargetBehavior(.viewAligned)
             }
-            if choices.count > banners.count {
-                HStack { Text("为你推荐更多").font(.headline.bold()); Spacer(); more("为你推荐更多", items: Array(choices.dropFirst(banners.count))) }
-                ForEach(Array(stride(from: banners.count, to: choices.count, by: 6).prefix(4)), id: \.self) { index in
-                    grid(Array(choices.dropFirst(index).prefix(6)))
-                }
+            let remainder=Array(choices.dropFirst(banners.count))
+            HStack {
+                Text("为你推荐更多").font(.headline.bold())
+                Spacer()
+                more("为你推荐更多",items:remainder,excluding:excluded)
             }
+            ForEach(Array(stride(from:0,to:remainder.count,by:6)),id:\.self) { index in
+                grid(Array(remainder.dropFirst(index).prefix(6)))
+            }
+            RecommendationTail(region:region,excluding:excluded) {games in grid(games)}
+                .id(ticket)
         }
     }
 
@@ -546,10 +580,32 @@ private struct DetailSection<Content: View>: View {
     var body: some View { content() }
 }
 
+private struct TrailerPlayer:View {
+    let url:URL
+    let active:Bool
+    @State private var player:AVPlayer?
+    @Environment(\.scenePhase) private var phase
+    var body:some View {
+        Group {
+            if let player {VideoPlayer(player:player)}
+            else {
+                Button {let next=AVPlayer(url:url);player=next;next.play()} label:{
+                    Label("播放预告片",systemImage:"play.circle.fill").font(.headline).frame(maxWidth:.infinity,maxHeight:.infinity)
+                        .background(Color(uiColor:.secondarySystemGroupedBackground))
+                }.buttonStyle(.plain)
+            }
+        }.onChange(of:active){_,visible in if !visible {player?.pause()}}
+         .onChange(of:phase){_,phase in if phase != .active {player?.pause()}}
+         .onDisappear{player?.pause();player=nil}
+    }
+}
+
 private struct DetailGallery: View {
     let title: String
     let appID: Int
-    let pictures: [String]
+    let photos:[String]
+    let videos:[URL]
+    private var pictures:[String] {photos+videos.map(\.absoluteString).filter{!photos.contains($0)}}
     @State private var selected: String?
     @State private var fullScreen=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -562,11 +618,16 @@ private struct DetailGallery: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(pictures, id: \.self) { address in
+                        if let url=videos.first(where:{$0.absoluteString==address}) {
+                            TrailerPlayer(url:url,active:visible==address && !fullScreen)
+                                .containerRelativeFrame(.horizontal).aspectRatio(1.86,contentMode:.fit).id(address)
+                        } else {
                         Button {selected=address;fullScreen=true} label:{
                             StoreArt(address:address,ratio:1.86)
                                 .containerRelativeFrame(.horizontal).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel("放大图片")
                             .id(address)
+                        }
                     }
                 }.scrollTargetLayout()
             }.scrollTargetBehavior(.paging).scrollPosition(id: $selected)
@@ -575,7 +636,7 @@ private struct DetailGallery: View {
              .overlay(alignment: .topTrailing) {
                 if let visible, let i = pictures.firstIndex(of: visible), pictures.count > 1 {
                     Text("\(i + 1) / \(pictures.count)").font(.caption2.bold().monospacedDigit())
-                        .padding(7).foregroundStyle(.primary).background(.thinMaterial,in:.capsule).padding(10).allowsHitTesting(false)
+                        .padding(7).foregroundStyle(.primary).background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.92),in:.capsule).padding(10).allowsHitTesting(false)
                 }
              }
             if pictures.count > 1 {
@@ -586,10 +647,14 @@ private struct DetailGallery: View {
                                 Button {
                                     withAnimation(reduceMotion ? nil : .snappy) { selected = address }
                                 } label: {
-                                    StoreArt(address: address, ratio: 1.8).frame(width: 71)
+                                    Group {
+                                        if videos.contains(where:{$0.absoluteString==address}) {
+                                            Image(systemName:"play.circle.fill").frame(width:71,height:40).background(Color.secondary.opacity(0.12))
+                                        } else {StoreArt(address:address,ratio:1.8).frame(width:71)}
+                                    }
                                         .clipShape(.rect(cornerRadius: 7))
                                         .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(visible == address ? Color.accentColor : .clear, lineWidth: 2) }
-                                }.id(address).accessibilityLabel("图片 \(index + 1)")
+                                }.id(address).accessibilityLabel(videos.contains(where:{$0.absoluteString==address}) ? "预告片":"图片 \(index + 1)")
                             }
                         }
                     }.onChange(of: visible) { _, url in if let url { reader.scrollTo(url, anchor: .center) } }
@@ -597,12 +662,15 @@ private struct DetailGallery: View {
             }
         }.onChange(of: pictures) { _, _ in selected = visible }
          .gameSelection(visible)
-         .artworkWash(visible.flatMap{URL(string:$0)}.map{[$0]} ?? [])
          .fullScreenCover(isPresented:$fullScreen) {
             NavigationStack {
                 TabView(selection:Binding(get:{visible ?? ""},set:{selected=$0})) {
                     ForEach(pictures,id:\.self) { address in
-                        PublicArtwork(url:URL(string:address),fit:true,resolution:.hero) {GamePrint(title:title)}
+                        Group {
+                            if let url=videos.first(where:{$0.absoluteString==address}) {
+                                TrailerPlayer(url:url,active:visible==address)
+                            } else {PublicArtwork(url:URL(string:address),fit:true,resolution:.hero) {GamePrint(title:title)}}
+                        }
                             .tag(address).accessibilityLabel(title)
                     }
                 }.tabViewStyle(.page(indexDisplayMode:pictures.count>1 ? .always:.never))
@@ -640,7 +708,7 @@ struct SteamDetail: View {
                     let account=copy.account ?? ""
                     let label=account.count>12 ? "尾号 "+String(account.suffix(5)):account
                     LabeledContent([copy.platform,label].filter{!$0.isEmpty}.joined(separator:" · "),
-                                   value:copy.minutes.map{shelfHours($0)} ?? "—")
+                                   value:shelfHours(copy.minutes))
                         .font(.subheadline.monospacedDigit())
                 }
             }.modifier(PlayLogCard())
@@ -929,7 +997,12 @@ struct SteamDetail: View {
     }
 
     private var gallery: some View {
-        DetailGallery(title: game.name, appID: seed.id, pictures: game.galleryPictures)
+        let movies=game.article.compactMap { block -> URL? in
+            if case .video(let url)=block {return url}
+            return nil
+        }
+        var seen=Set<URL>()
+        return DetailGallery(title:game.name,appID:seed.id,photos:game.galleryPictures,videos:movies.filter{seen.insert($0).inserted})
     }
     private var summary:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -1048,7 +1121,7 @@ struct SteamDetail: View {
             copied=text
         } label:{
             HStack(spacing:6) {
-                Text(verbatim:text).font(english ? .subheadline:.title2.bold())
+                Text(verbatim:text).font(english ? .footnote:.title3.bold())
                     .foregroundStyle(english ? Color.secondary:.primary).multilineTextAlignment(.leading)
                 if copied==text {Image(systemName:"checkmark.circle.fill").font(.caption).foregroundStyle(accent)}
             }.padding(.vertical,2).contentShape(Rectangle())
@@ -1107,7 +1180,13 @@ struct SteamDetail: View {
                 Text("上次成功报价").font(.caption).foregroundStyle(.secondary)
             }
             NavigationLink {
-                infoPage("价格记录"){DetailPriceHistory(game:game,row:watch)}
+                infoPage("价格记录"){
+                    DetailPriceHistory(game:game,row:watch)
+                    if let current=confirmedDetail,current.id==seed.id,current.productType==nil || current.productType=="game" {
+                        PriceComparison(game:game,english:supplementScope==deckScope ? english:"",
+                                        region:region,owned:Set(comparedCopies.map(\.platform)))
+                    }
+                }
             } label:{
                 HStack(spacing:6) {
                     PriceLine(game:game,prominent:true)
@@ -1468,6 +1547,12 @@ struct SteamDetail: View {
         activePage.task(id:reviewTaskID) {
             guard section=="游戏",tab=="评测",reviewsLoadedScope != reviewScope else {return}
             await loadReviews()
+         }
+         .onAppear {
+            guard seed.id>0,base==nil else {return}
+            let key="playlog.discovery.viewed."+region
+            let ids=UserDefaults.standard.array(forKey:key) as? [Int] ?? []
+            UserDefaults.standard.set([seed.id]+Array(ids.filter{$0 != seed.id}.prefix(39)),forKey:key)
          }
          .task(id:personalViewScope) {await loadProgress()}
          .task(id:libraryRequest) {

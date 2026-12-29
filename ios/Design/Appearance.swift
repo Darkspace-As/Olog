@@ -118,6 +118,14 @@ enum PlayLogLayout: String, CaseIterable, Identifiable {
 /// Shared spatial contract for V4. Themes may vary density and semantic
 /// surfaces, but not invent square cards or unrelated spacing scales.
 enum PlayLogUI {
+    // Relative styles follow the user's text size, including accessibility sizes.
+    static let itemTitle = Font.subheadline.weight(.semibold)
+    static let valueFont = Font.system(.headline,design:.rounded,weight:.semibold).monospacedDigit()
+    static let columnFont = Font.caption.monospacedDigit()
+    static let noteFont = Font.caption2
+    static let bannerHeight:CGFloat = 112
+    static let rowCoverWidth:CGFloat = 110
+    static let rowCoverHeight:CGFloat = 58
     static let tiny: CGFloat = 4
     static let tight: CGFloat = 8
     static let small: CGFloat = 10
@@ -611,13 +619,22 @@ extension EnvironmentValues {
 
 struct GameLoadingSurface:View {
     let title:String
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var fade=false
     var body:some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:PlayLogUI.tight) {
             RoundedRectangle(cornerRadius:PlayLogUI.featureRadius).fill(.quaternary)
                 .aspectRatio(1.9,contentMode:.fit).overlay {ProgressView()}
             Capsule().fill(.quaternary).frame(width:150,height:14)
             Capsule().fill(.quaternary).frame(height:10)
-        }.accessibilityElement(children:.ignore).accessibilityLabel(title)
+            HStack(spacing:PlayLogUI.tight) {
+                ForEach(0..<3,id:\.self) { _ in
+                    RoundedRectangle(cornerRadius:PlayLogUI.coverRadius).fill(.quaternary).aspectRatio(1.65,contentMode:.fit)
+                }
+            }
+        }.opacity(fade && !reduced ? 0.62:1)
+        .animation(reduced ? nil:.easeInOut(duration:0.85).repeatForever(autoreverses:true),value:fade)
+        .onAppear{fade=true}.accessibilityElement(children:.ignore).accessibilityLabel(title)
     }
 }
 

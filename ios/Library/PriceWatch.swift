@@ -506,7 +506,15 @@ struct DetailPriceHistory:View {
         let points=(row?.history ?? []).filter{$0.currency==currency}.sorted{$0.stamp<$1.stamp}
         let low=currency==row?.price?.currency ? row?.lowest?.label:nil
         VStack(alignment:.leading,spacing:10) {
-            Text("近期价格").font(.headline)
+            HStack {
+                Text("近期价格").font(.headline)
+                Spacer()
+                if let current=game.amount,let currency=game.currency,let row,row.price?.currency==currency,
+                   let mark=StoreSearch.lowMark(amount:current,low:row.lowest?.amount,
+                       samples:points.filter{$0.stamp < row.checked}.map(\.amount)) {
+                    Text(mark).font(.caption.bold()).foregroundStyle(.green)
+                }
+            }
             HStack {
                 value(game.price ?? row?.price?.label ?? "—",game.price==nil ? "上次报价":"当前价格")
                 Spacer()
@@ -546,6 +554,59 @@ struct DetailPriceHistory:View {
         VStack(alignment:.leading,spacing:3) {
             Text(text).font(.headline.monospacedDigit())
             Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+
+struct PriceComparison:View {
+    let game:StoreItem
+    let english:String
+    let region:String
+    let owned:Set<String>
+    @State private var offers=[String:StoreSearch.Offer]()
+    @State private var pending=false
+    @State private var retry=0
+    private var title:String {english.isEmpty ? game.name:english}
+    private func row(_ site:LibrarySite,_ price:String?,_ code:String?)->some View {
+        HStack(spacing:8) {
+            PlatformMark(site:site,size:18)
+            Text(site.rawValue).font(PlayLogUI.itemTitle)
+            if owned.contains(site.rawValue) {Image(systemName:"checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("已拥有")}
+            Spacer(minLength:2)
+            if let price {
+                Text(price).font(.subheadline.bold().monospacedDigit())
+                if let code {Text(code).font(.caption2).foregroundStyle(.secondary)}
+            } else if pending && site != .steam {ProgressView().controlSize(.small)}
+            else {Text("暂无报价").font(.caption).foregroundStyle(.secondary)}
+        }.frame(minHeight:32)
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack {
+                Text("平台比价").font(.headline)
+                Spacer()
+                Text(SteamStore.regions[region] ?? region.uppercased()).font(.caption).foregroundStyle(.secondary)
+                Button {retry+=1} label:{Image(systemName:"arrow.clockwise").frame(width:44,height:44)}
+                    .disabled(pending).accessibilityLabel("刷新其他平台报价")
+            }
+            row(.steam,game.price,game.currency)
+            row(.epic,offers["Epic"]?.label,offers["Epic"]?.currency)
+            row(.gog,offers["GOG"]?.label,offers["GOG"]?.currency)
+        }.modifier(PlayLogCard())
+        .task(id:[String(game.id),title,region,String(retry)]) {
+            offers=[:];pending=true
+            let name=title,area=region
+            await withTaskGroup(of:(String,StoreSearch.Offer?).self) { group in
+                for epic in [false,true] {
+                    group.addTask {
+                        let value=try? await StoreSearch.compare(name,region:area,epic:epic)
+                        return (epic ? "Epic":"GOG",value)
+                    }
+                }
+                for await (site,result) in group where !Task.isCancelled {offers[site]=result}
+            }
+            if !Task.isCancelled {pending=false}
         }
     }
 }

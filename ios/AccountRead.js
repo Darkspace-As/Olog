@@ -74,6 +74,33 @@ function minutes(text){
  const extra=mins && mins.index>hours.index && +mins[1]<60 && Number.isInteger(+n) ? +mins[1] : 0
  return Math.round(+n*60)+extra
 }
+// Accept only product-level measurements with an explicit unit. Generic
+// duration, order totals and account-wide stats are not a game's playtime.
+function productMinutes(product){
+ for(const source of [product,product.stats,product.playtime,product.playTime,product.playerStats,product.gameStats]){
+  if(!source||typeof source!=='object'||Array.isArray(source))continue
+  const field=(keys,max)=>{
+   for(const key of keys){
+    const raw=source[key]
+    const n=typeof raw==='string'&&/^\d{1,10}$/.test(raw)?Number(raw):raw
+    if(Number.isSafeInteger(n)&&n>=0&&n<=max)return n
+   }
+  }
+  if(source===product.playtime||source===product.playTime){
+   const value=field(['value','amount'],6000000000)
+   const unit=String(source.unit||'').toLowerCase()
+   if(value!=null && ['seconds','second','s'].includes(unit))return Math.floor(value/60)
+   if(value!=null && ['minutes','minute','min'].includes(unit)&&value<=100000000)return value
+   const explicit=field(['totalMinutes','minutes'],100000000)
+   if(explicit!=null)return explicit
+  }
+  const mins=field(['playtimeMinutes','playtime_minutes','playTimeMinutes','totalPlaytimeMinutes','totalTimePlayedMinutes','timePlayedMinutes','minutesPlayed'],100000000)
+  if(mins!=null)return mins
+  const seconds=field(['playtimeSeconds','playtime_seconds','playTimeSeconds','totalPlaytimeSeconds','totalTimePlayedSeconds','timePlayedSeconds','secondsPlayed'],6000000000)
+  if(seconds!=null)return Math.floor(seconds/60)
+ }
+ if(typeof product.playtime==='string')return minutes(product.playtime)
+}
 if(consolePage){
  // Only visible game rows. Never collect order numbers, email or payment details.
  const selector=platform==='PSN' ? '#gamesTable tr, .game-row' : platform==='Xbox' ?
@@ -147,6 +174,18 @@ if(consolePage){
    return url.pathname.match(/^\/app\/([1-9]\d{0,9})(?:\/|$)/)?.[1]
   }catch{}
  }
+ // Some rows for retired titles have no store link or capsule. Only use
+ // numeric game IDs from a stats link in an identified library row.
+ const statsID=card=>{
+  const href=card?.querySelector?.('a[href*="/stats/"]')?.href
+  if(!href)return
+  try{
+   const u=new URL(href,location.href)
+   if(u.origin!==location.origin)return
+   const prefix=location.pathname.replace(/games\/?$/,'stats/')
+   if(u.pathname.startsWith(prefix))return u.pathname.slice(prefix.length).match(/^([1-9]\d{0,9})(?:\/|$)/)?.[1]
+  }catch{}
+ }
  const rowSelector='.gameListRow, .gameListRowItem, [data-appid], [data-game-appid], [data-app-id], .gameListRow[id^="game_"], [data-testid="game-row"], [class*="gamelistitem" i], [class*="gameslistitem" i], [class*="gamelistrow" i], [data-testid="game-card"]'
  const rowOwner=card=>card?.getAttribute?.('data-appid')||card?.getAttribute?.('data-game-appid')||card?.getAttribute?.('data-app-id')||card?.id?.match(/^game_([1-9]\d{0,9})$/)?.[1]
  const imageSelector='img[src*="/apps/"], img[data-src*="/apps/"], img[data-original*="/apps/"], img[srcset*="/apps/"], img[data-srcset*="/apps/"]'
@@ -218,7 +257,7 @@ if(consolePage){
     (inferred||owner===id||card?.matches?.(rowSelector))?rowTitle(body):undefined].map(plausibleTitle).find(Boolean)||''
   let fallback=''
   try{fallback=decodeURIComponent(new URL(link.href).pathname.split('/')[3]||'').replaceAll('_',' ')}catch{}
-  const name=title||plausibleTitle(fallback)
+  const name=title||plausibleTitle(fallback)||plausibleTitle(card?.getAttribute?.('data-game-name'))
   if(!name||name.length>300)return
   const totalTime=body.match(totalLabel)
   const duration=minutes(totalTime?.[1])??minutes(card?.querySelector?.(timeSelector)?.textContent)??minutes(body.match(/([\d.,]+\s*(?:hrs?|hours?))\s+on record/i)?.[1])
@@ -296,6 +335,19 @@ if(consolePage){
  }
  // Do not repeatedly force layout on hundreds of unchanged rows. A virtual
  // list may reuse its nodes. Invalidate when identity, text or artwork changes.
+ // Track virtual row indices separately from IDs. A recycled viewport can
+ // add games and still skip a few rows; "no new IDs" alone misses these gaps.
+ const indexOffsets=new Map()
+ function observeIndex(card,id){
+  if(typeof foregroundSteam==='undefined'||!foregroundSteam||!id||!cards.has(id))return
+  const container=card?.closest?.('[aria-rowindex],[aria-posinset],[data-index]')
+  const raw=container?.getAttribute?.('aria-rowindex')??container?.getAttribute?.('aria-posinset')??container?.getAttribute?.('data-index')
+  if(!/^\d{1,5}$/.test(raw)||Number(raw)>10000||!container.getBoundingClientRect)return
+  const y=container.getBoundingClientRect().top
+  const offset=scrollHost?.scrollTop??0
+  if(Number.isFinite(y))indexOffsets.set(Number(raw),offset+y-(scrollHost?.getBoundingClientRect?.().top||0))
+ }
+ let scrollHost
  const visited=new WeakMap()
  function unchanged(node,marker){
   if(!node||!node.textContent)return false
@@ -322,9 +374,9 @@ if(consolePage){
    const image=card.querySelector?.(imageSelector)
    const run=card.querySelector?.('a[href^="steam://run/"],a[href^="steam://rungameid/"]')
    const runID=run?.href?.match(/^steam:\/\/(?:run|rungameid)\/([1-9]\d{0,9})\/?$/)?.[1]
-   const id=rowOwner(card)||appID(link||{})||imageID(image)||runID
+   const id=rowOwner(card)||appID(link||{})||runID||statsID(card)||imageID(image)
    if(!unchanged(card,'card:'+id))capture(id,card,link,image)
-   if(id&&cards.has(id))scrollSample=card
+   if(id&&cards.has(id)){scrollSample=card;observeIndex(card,id)}
   }
   // A recycled list may have hundreds of image-only rows. Check a shared
   // multi-game ancestor just once per frame, never across different frames.
@@ -381,6 +433,7 @@ if(consolePage){
   else for(const k of ['duration','earned','total','fortnight'])if(newer[k]==null)newer[k]=row[k]
  }
  progress.count=cards.size
+ scrollHost=scroll
  const incomplete=()=>progress.expected==null||cards.size<progress.expected
  if(scroll&&incomplete()&&(progress.expected||scroll.scrollHeight>scroll.clientHeight+8)){
   const original=scroll.scrollTop
@@ -425,7 +478,15 @@ if(consolePage){
    if(foreground&&progress.bottom&&scroll.clientHeight>0&&progress.expected>cards.size&&
       cards.size>=progress.expected*0.90&&Date.now()+1800<deadline){
     const end=scroll.scrollHeight
-    for(const gap of [...gaps,Math.max(0,position-scroll.clientHeight)]){
+    const targeted=[]
+    const indexes=[...indexOffsets.keys()].sort((a,b)=>a-b)
+    for(let k=1;k<indexes.length&&targeted.length<16;k++){
+     const a=indexes[k-1],b=indexes[k]
+     if(b-a<=1||b-a>32)continue
+     const mid=(indexOffsets.get(a)+indexOffsets.get(b))/2
+     if(mid>0&&mid<end)targeted.push(Math.max(0,mid-scroll.clientHeight*0.93))
+    }
+    for(const gap of [...targeted,...gaps,Math.max(0,position-scroll.clientHeight)]){
      if(!incomplete()||Date.now()+1550>=deadline)break
      scroll.scrollTop=gap+Math.floor(scroll.clientHeight*0.43)
      await wait(220)
@@ -477,7 +538,11 @@ if(consolePage){
     const id=card.getAttribute('data-product-id')
     const title=card.querySelector('.product-tile__title, .product-row__title')?.textContent?.trim()
     const art=card.querySelector('img')
-    if(title && /^\d+$/.test(id)) add(title,id,[art?.currentSrc,art?.getAttribute?.('data-src'),art?.src])
+    if(title && /^\d+$/.test(id)){
+     add(title,id,[art?.currentSrc,art?.getAttribute?.('data-src'),art?.src])
+     const shown=minutes(card.querySelector('.playtime, .play-time, [data-testid="playtime"]')?.textContent)
+     if(shown!=null)games.get(id).minutes=shown
+    }
    }
    if(!games.size)throw error
    break
@@ -495,10 +560,10 @@ if(consolePage){
   seenPages.add(signature)
   for(const game of data.products){
    if(games.has(String(game.id)))throw Error('overlapping pages')
-   add(game.title,game.id,[game.image,game.images?.logo,game.images?.background])
+   add(game.title,game.id,[game.images?.horizontal,game.images?.boxArt,game.image,game.images?.logo,game.images?.background])
    const entry=games.get(String(game.id))
    if(game.currencyCode==='CNY' && Number.isSafeInteger(game.listPriceInCents) && game.listPriceInCents>=0 && game.listPriceInCents<=100000000)entry.listCNY=game.listPriceInCents
-   const duration=game.playtimeMinutes??game.playtime_minutes
+   const duration=productMinutes(game)
    if(Number.isSafeInteger(duration)&&duration>=0&&duration<=100000000)entry.minutes=duration
    const kind=typeof game.productType==='string'?game.productType.toLowerCase():''
    if(['dlc','addon','expansion'].includes(kind))entry.productKind='dlc'
@@ -522,10 +587,10 @@ if(consolePage){
    if(/cancel|refund|fail|pending|chargeback|revers/i.test(String(order.orderStatus||order.status)))continue
    if(!Array.isArray(order.items))throw Error('format')
    for(const item of order.items){
-    const images=Array.isArray(item.keyImages)?item.keyImages:[]
+    const images=[item.keyImages,item.images,item.catalogItem?.keyImages].filter(Array.isArray).flat()
     const preferred=['DieselGameBoxTall','OfferImageTall','DieselGameBox','OfferImageWide','Thumbnail']
     const art=preferred.map(type=>images.find(i=>i?.type===type)?.url)
-    add(item.description||item.title,item.catalogItemId||item.offerId,[...art,item.imageUrl,item.image,...images.map(i=>i?.url)])
+    add(item.description||item.title,item.catalogItemId||item.offerId,[...art,item.imageUrl,item.image?.url,item.image,item.thumbnail,...images.map(i=>i?.url)])
     // Only classify explicit product-type fields. A title is not evidence that
     // an order was for a base game, extension or consumable.
     const rawKind=String(item.productType||item.offerType||'').toLowerCase().replace(/[^a-z]/g,'')
@@ -538,7 +603,7 @@ if(consolePage){
     const entry=games.get(String(item.catalogItemId||item.offerId))
     // Only explicit per-product statistics. Order totals and paid amounts are not catalogue value.
     const validStat=(v,max=100000000)=>Number.isSafeInteger(v)&&v>=0&&v<=max
-    const duration=item.playtimeMinutes??item.playtime_minutes
+    const duration=productMinutes(item)
     if(validStat(duration)&&entry.minutes==null)entry.minutes=duration
     const xp=item.earnedXP??item.unlockedXP,cap=item.totalXP
     if(validStat(xp)&&entry.points==null&&(cap==null||(validStat(cap)&&cap>=xp))){
@@ -562,6 +627,15 @@ if(consolePage){
      }catch{}
     }
    }
+  }
+  // Some responses place product activity beside the order list. Only
+  // accept explicit product keys and units, never a loose title match.
+  for(const stat of Array.isArray(data.gameStats)?data.gameStats.slice(0,10000):[]){
+   const key=stat?.catalogItemId??stat?.offerId
+   const entry=key!=null?games.get(String(key)):null
+   if(!entry||entry.minutes!=null)continue
+   const duration=productMinutes(stat)
+   if(Number.isSafeInteger(duration)&&duration>=0&&duration<=100000000)entry.minutes=duration
   }
   token=data.nextPageToken??data.pagination?.nextPageToken??envelope.nextPageToken
   if(page>0&&!data.orders.length)throw Error('pagination')

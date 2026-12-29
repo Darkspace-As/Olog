@@ -304,23 +304,30 @@ enum AchievementCatalogue {
         let x,y,span:Int
     }
     /// One independently renderable page. Each unlocked rare badge occupies
-    /// up to four cells. Every source item remains reachable exactly once.
+    /// four cells. The rarest unlocked badge may fill nine. Each appears once.
     static func mosaic(_ rows:[AchievementItem],columns:Int)->[Tile] {
         guard columns>0 else {return []}
         var cells=Set<Int>(), cursor=0, large=0
-        let maximum=rows.count/7
+        let maximum=max(1,rows.count/7)
+        let hero=rows.indices.filter{rows[$0].unlocked==true && (rows[$0].percent ?? 101)<1}
+            .min{(rows[$0].percent ?? 101)<(rows[$1].percent ?? 101)}
         return rows.enumerated().map { i,item in
             while cells.contains(cursor) {cursor+=1}
             let x=cursor%columns,y=cursor/columns
-            let expand=columns>=3 && x+1<columns && large<maximum && item.unlocked==true &&
-                (grade(item.percent) ?? 5)<2 && !cells.contains(cursor+1) &&
-                !cells.contains(cursor+columns) && !cells.contains(cursor+columns+1)
-            if expand {
-                cells.formUnion([cursor+1,cursor+columns,cursor+columns+1])
-                large+=1
+            let reserve=hero.map{$0>i && columns>=6 && rows.count>=12} ?? false
+            let rare=item.unlocked==true && (grade(item.percent) ?? 5)<2
+            let desired=(hero==i && columns>=6 && rows.count>=12) ? 3:2
+            var span=1
+            if rare && large < maximum-(reserve ? 1:0) && columns>=3 {
+                for width in stride(from:desired,through:2,by:-1) where x+width<=columns {
+                    let block=(0..<width).flatMap{dy in (0..<width).map{dx in cursor+dy*columns+dx}}
+                    if cells.isDisjoint(with:block) {
+                        cells.formUnion(block);span=width;large+=1;break
+                    }
+                }
             }
             cursor+=1
-            return Tile(id:i,x:x,y:y,span:expand ? 2:1)
+            return Tile(id:i,x:x,y:y,span:span)
         }
     }
     static func dated(_ items:[AchievementItem])->[AchievementItem] {
@@ -414,12 +421,12 @@ enum AchievementCatalogue {
             return row
         }
     }
-    static func read(_ appID:Int,gateway:SteamStore.Gateway?,initial:[AchievementItem]) async throws->[AchievementItem] {
+    static func read(_ appID:Int,gateway:SteamStore.Gateway?,initial:[AchievementItem],refresh:Bool=false) async throws->[AchievementItem] {
         var data=[AchievementItem]()
         if let gateway {data=(try? await schema(gateway,appID:appID)) ?? []}
         try Task.checkCancellation()
         if data.isEmpty || data.contains(where:{$0.icon==nil}) {
-            if let publicRows=try? await StoreSearch.publicAchievements(appID) {
+            if let publicRows=try? await StoreSearch.publicAchievements(appID,refresh:refresh) {
                 if data.isEmpty || (data.allSatisfy({$0.icon==nil}) && publicRows.contains(where:{$0.icon != nil}) && publicRows.count>=data.count) {
                     data=StoreSearch.enriched(publicRows,from:data)
                 }
@@ -473,7 +480,7 @@ private struct AchievementMosaic<Cell:View>:View {
                         .overlay {
                             if item.unlocked==true,let rate=item.percent {
                                 RoundedRectangle(cornerRadius:side*0.18)
-                                    .strokeBorder(awardTint(rate),lineWidth:tile.span==2 ? 2:1)
+                                    .strokeBorder(awardTint(rate),lineWidth:tile.span>=2 ? 2:1)
                                     .allowsHitTesting(false)
                             }
                         }
@@ -519,7 +526,7 @@ struct AchievementLine:View {
         axis {
             AchievementIcon(row:row,appID:appID)
             VStack(alignment:.leading,spacing:4) {
-                Text(row.apiOnly ? "成就 \(row.id+1)":row.name).font(.subheadline.bold()).foregroundStyle(row.unlocked==false ? Color.secondary:.primary)
+                Text(row.displayName).font(.subheadline.bold()).foregroundStyle(row.unlocked==false ? Color.secondary:.primary)
                 HStack(spacing:5) {
                     if let unlocked=row.unlocked {
                         Text(unlocked ? "已完成":"未完成").foregroundStyle(unlocked ? accent:.secondary)
@@ -557,7 +564,7 @@ struct AchievementDetails:View {
         ScrollView {
             VStack(spacing:16) {
                 AchievementIcon(row:row,appID:appID,side:96)
-                Text(row.apiOnly ? "成就 \(row.id+1)":row.name).font(.title2.bold())
+                Text(row.displayName).font(.title2.bold())
                 if let unlocked=row.unlocked {Text(unlocked ? "已完成":"未完成").font(.headline)}
                 if let stamp=row.stamp {Text(Date(timeIntervalSince1970:Double(stamp)).formatted())}
                 else if let text=row.dateText {Text(text)}
@@ -639,7 +646,8 @@ struct SteamPublicAchievementsPage:View {
         }
         defer {if ticket==active {loading=false}}
         let samples=catalogue.isEmpty ? initial:catalogue
-        async let artwork=try? await AchievementCatalogue.read(appID,gateway:gateway,initial:samples)
+        let force=retry>0
+        async let artwork=try? await AchievementCatalogue.read(appID,gateway:gateway,initial:samples,refresh:force)
         var observed=[AchievementItem]()
         if let gateway,let version,version.platform=="Steam",version.appId==String(appID),
            let uid=version.account,let number=UInt32(exactly:appID),
@@ -699,7 +707,7 @@ struct SteamPublicAchievementsPage:View {
                    let rate=best.percent {
                     HStack {
                         Image(systemName:"trophy.fill").foregroundStyle(.orange)
-                        Text("已点亮「"+best.name+"」").lineLimit(2)
+                        Text("已点亮「"+best.displayName+"」").lineLimit(2)
                         Spacer()
                         Text(String(format:"%.1f%%",rate)).bold()
                     }.font(.subheadline)
@@ -756,7 +764,7 @@ struct SteamPublicAchievementsPage:View {
                 AchievementMosaic(rows:page,columns:type.isAccessibilitySize ? 3:8) { item,side in
                     NavigationLink {destination(item)} label:{
                         AchievementIcon(row:item,appID:appID,side:side)
-                    }.buttonStyle(.plain).accessibilityLabel(item.name)
+                    }.buttonStyle(.plain).accessibilityLabel(item.displayName)
                      .accessibilityValue(item.unlocked.map{$0 ? "已完成":"未完成"} ?? "")
                 }
             }
@@ -780,6 +788,8 @@ struct SteamPublicAchievementsPage:View {
     @MainActor private func poster(_ rows:[AchievementItem],all:[AchievementItem],scale:CGFloat)->UIImage? {
         let columns=8
         let art=VStack(spacing:14) {
+            GameCover(title:title,source:"",steam:appID,resolution:.thumbnail)
+                .frame(width:404,height:158).clipped().clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
             heading(all)
             AchievementMosaic(rows:rows,columns:columns) { item,side in
                 AchievementIcon(row:item,appID:appID,side:side)
@@ -798,6 +808,13 @@ struct SteamPublicAchievementsPage:View {
             defer {preparing=false}
             // Lazy tiles outside the viewport may never have loaded. Warm
             // their public images in small batches before rendering each page.
+            let covers=GameImages.sources("",steam:appID,shape:.wide)
+            if ArtworkPool.shared.preview(covers,resolution:.thumbnail)==nil {
+                for url in covers.prefix(2) where PublicArtworkSession.allows(url) {
+                    guard !Task.isCancelled else {return}
+                    if (try? await ArtworkPool.shared.fetch(url,resolution:.thumbnail)) != nil {break}
+                }
+            }
             var images=[UIImage]()
             let pageSize=240
             for offset in stride(from:0,to:rows.count,by:pageSize) {

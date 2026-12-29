@@ -90,6 +90,25 @@ struct DiscoveryBoard: View {
     @State private var filter = DiscoveryFilter()
     @State private var sale = SaleOrder.standard
     @State private var games = [StoreItem]()
+    @State private var rankDelta=[Int:String]()
+    private func recordRanks(_ list:[StoreItem]) {
+        rankDelta=[:]
+        guard filter==DiscoveryFilter(),!list.isEmpty,DiscoveryFeed.chartBoards.values.contains(board) else {return}
+        let key="playlog.rank.v1."+region+"."+board
+        let first=Array(list.prefix(50).map(\.id))
+        let prior=UserDefaults.standard.array(forKey:key) as? [Int] ?? []
+        if !prior.isEmpty {
+            for (position,id) in first.enumerated() {
+                guard let old=prior.firstIndex(of:id) else {
+                    if position<prior.count {rankDelta[id]="新"}
+                    continue
+                }
+                let difference=old-position
+                if difference != 0 {rankDelta[id]=(difference>0 ? "↑":"↓")+String(abs(difference))}
+            }
+        }
+        UserDefaults.standard.set(first,forKey:key)
+    }
     @State private var pages = PageWindow<Int>()
     @State private var request: ScopedRequest?
     @State private var loaded: [String]?
@@ -217,9 +236,17 @@ struct DiscoveryBoard: View {
     }
 
     @ViewBuilder private func gameRow(_ item: StoreItem) -> some View {
-        let tile = DiscoverTile(item: item, row: true, isOwned: owned.contains(item.id))
+        let tile = DiscoverTile(item:item,row:true,isOwned:owned.contains(item.id))
+            .overlay(alignment:.topLeading) {
+                if loaded==scope,filter==DiscoveryFilter(),let delta=rankDelta[item.id] {
+                    Text(delta).font(.caption2.bold().monospacedDigit()).padding(4)
+                        .foregroundStyle(.white).background(delta.hasPrefix("↓") ? Color.indigo:Color.teal,
+                                                           in:RoundedRectangle(cornerRadius:PlayLogUI.labelRadius))
+                        .padding(.leading,34)
+                }
+            }
         if root {
-            PlayLogRootLink { detail(item) } label: { tile }.buttonStyle(.plain)
+            PlayLogRootLink(coverZoom:true) { detail(item) } label: { tile }.buttonStyle(.plain)
         } else {
             NavigationLink { detail(item) } label: { tile }.buttonStyle(.plain)
         }
@@ -325,7 +352,7 @@ struct DiscoveryBoard: View {
                 return item
             }
             if !more && new.isEmpty && !games.isEmpty { failure = "未取得更新，保留上次结果"; return }
-            if !more { pages = PageWindow() }
+            if !more { pages = PageWindow();recordRanks(new) }
             let growth = new.contains { filter.matches($0, owned: owned, region: region) }
             pages.receive(start, next: page.next.flatMap { $0 > start ? $0 : nil }, added: new.count, visibleGrowth: growth)
             games = old + new

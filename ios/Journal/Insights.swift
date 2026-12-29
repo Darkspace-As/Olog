@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 struct WeeklySummary: View {
     @Environment(\.playlogLayout) private var layout
@@ -236,10 +237,15 @@ struct UsageReportResult {
 }
 
 struct ReportBreakdown {
-    let hours, platforms, weekdays: [PlayBreakdown]
+    let hours, hourly, platforms, weekdays: [PlayBreakdown]
     let longest: Int
     init(_ rows: [Session], calendar: Calendar) {
-        hours = PlayBreakdown.times(rows, calendar: calendar)
+        hourly = PlayBreakdown.times(rows,calendar:calendar,hourly:true)
+        let slots=hourly
+        hours = (0..<6).map { part in
+            let start=part*4
+            return PlayBreakdown(title:String(format:"%02d–%02d",start,start+4),value:slots[start..<(start+4)].reduce(0){$0+$1.value})
+        }
         let end=rows.map(\.end).max() ?? 0
         let anchor=Date(timeIntervalSince1970:Double(end-1))
         let start=rows.map(\.date).min() ?? anchor
@@ -263,7 +269,7 @@ struct RankLabel: View {
                 HomeCover(row: row).frame(width: 90).clipShape(.rect(cornerRadius: 9))
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(rank.title).font(.headline)
+                Text(rank.title).font(PlayLogUI.itemTitle).lineLimit(2)
                 Text(rank.platforms + " · \(rank.rows.count) 场 · " + shortTime(rank.seconds))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 ProgressView(value: Double(rank.seconds), total: Double(max(peak, 1)))
@@ -839,15 +845,21 @@ private struct FootprintTimeline:View {
     @State private var first=Calendar.current.date(byAdding:.day,value:-29,to:.now) ?? Date.now
     @State private var last=Date.now
     @State private var days:[FootprintDay]?
+    @ViewBuilder private var dateRange:some View {
+        DatePicker("从",selection:$first,in:Date(timeIntervalSince1970:0)...last,displayedComponents:.date)
+        DatePicker("至",selection:$last,in:first...Date.now,displayedComponents:.date)
+    }
     private struct Input:Equatable {let rows:[Session],first:Date,last:Date,calendar:Calendar}
     private var filters:some View {
         VStack(spacing:8) {
             Picker("范围",selection:$custom) {
                 Text("按月").tag(false);Text("自选日期").tag(true)
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.segmented).controlSize(.small).font(.footnote)
             if custom {
-                DatePicker("从",selection:$first,in:Date(timeIntervalSince1970:0)...last,displayedComponents:.date)
-                DatePicker("至",selection:$last,in:first...Date.now,displayedComponents:.date)
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:10) {dateRange.fixedSize(horizontal:true,vertical:false)}
+                    VStack(spacing:4) {dateRange}
+                }.font(.footnote).datePickerStyle(.compact).controlSize(.small)
             } else {
                 let cal=Calendar.current
                 let month=cal.dateInterval(of:.month,for:selected)?.start ?? selected
@@ -856,7 +868,7 @@ private struct FootprintTimeline:View {
                         Image(systemName:"chevron.left").frame(width:44,height:44)
                     }.accessibilityLabel("上个月")
                     Spacer()
-                    Text(month,format:.dateTime.year().month(.wide)).font(.headline)
+                    Text(month,format:.dateTime.year().month(.wide)).font(.subheadline.weight(.medium))
                     Spacer()
                     Button {selected=cal.date(byAdding:.month,value:1,to:month) ?? selected} label:{
                         Image(systemName:"chevron.right").frame(width:44,height:44)
@@ -879,7 +891,7 @@ private struct FootprintTimeline:View {
                         PlayLogRootLink {DayActivityPage(snapshot:day.snapshot,day:day.id)} label:{
                             VStack(alignment:.leading,spacing:4) {
                                 ForEach(Array(day.events.prefix(4).enumerated()),id:\.element.id) {i,event in
-                                    DayTimelineRow(event:event,first:i==0,last:i==min(4,day.events.count)-1)
+                                    DayTimelineRow(event:event,first:i==0,last:i==min(4,day.events.count)-1,compact:true)
                                 }
                                 if day.events.count>4 {Text("全部 \(day.events.count) 项").font(.caption)}
                             }
@@ -908,10 +920,13 @@ private struct FootprintRanking:View {
         let request=Input(rows:context.rows,links:links,month:month,cal:.current)
         Section {
             if ranking.isEmpty {Text("本月暂无游玩记录").foregroundStyle(.secondary)}
-            ForEach(ranking.prefix(5)) { entry in
+            ForEach(Array(ranking.prefix(5).enumerated()),id:\.element.id) { position,entry in
                 if let row=entry.rows.first {
                     PlayLogRootLink {HomeGameDetail(row:row,context:context)} label:{
-                        RankLabel(rank:entry,peak:ranking.first?.seconds ?? 1)
+                        HStack(spacing:8) {
+                            Text(String(position+1)).font(PlayLogUI.valueFont).foregroundStyle(position<3 ? Color.orange:Color.secondary)
+                            RankLabel(rank:entry,peak:ranking.first?.seconds ?? 1)
+                        }
                     }
                 }
             }
@@ -935,6 +950,69 @@ private struct FootprintRanking:View {
     }
 }
 
+/// A single year runs left to right. Keep month drill-down without turning
+/// individual day-sized pixels into tiny tap targets.
+private struct CareerHeatmap:View {
+    let days:[PlayDay]
+    let rows:[Session]
+    @State private var picked:Date?
+    @Environment(\.playlogAccent) private var accent
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
+    var body:some View {
+        let calendar=Calendar.current
+        let months=Dictionary(grouping:days){calendar.component(.month,from:$0.id)}
+        let leading=days.first.map{(calendar.component(.weekday,from:$0.id)-calendar.firstWeekday+7)%7} ?? 0
+        let columns=max(1,(leading+days.count+6)/7)
+        let peak=Double(max(1,days.map(\.seconds).max() ?? 0))
+        HStack(spacing:0) {
+            ForEach(months.keys.sorted(),id:\.self) { month in
+                let dates=months[month] ?? []
+                PlayLogRootLink {MonthDrillDown(rows:rows,dates:dates)} label:{
+                    VStack(spacing:4) {
+                        Text(String(month)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Color.clear.frame(height:52)
+                    }.frame(maxWidth:.infinity).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                 .accessibilityLabel("\(month) 月，"+shortTime(dates.reduce(0){$0+$1.seconds}))
+            }
+        }.overlay(alignment:.bottom) {
+            Canvas {context,size in
+                let width=size.width/CGFloat(columns)
+                let height=size.height/7
+                for (i,day) in days.enumerated() {
+                    let cell=i+leading
+                    let bounds=CGRect(x:CGFloat(cell/7)*width,y:CGFloat(cell%7)*height,
+                                      width:width,height:height).insetBy(dx:0.6,dy:0.6)
+                    let strength=sqrt(Double(day.seconds)/peak)
+                    let color=day.seconds>0 ? accent.opacity(0.28+0.72*strength):Color.secondary.opacity(0.13)
+                    context.fill(Path(roundedRect:bounds,cornerRadius:1),with:.color(color))
+                    if differentiate && day.seconds>0 {
+                        context.fill(Path(ellipseIn:bounds.insetBy(dx:1,dy:1)),with:.color(.primary))
+                    }
+                }
+            }.frame(height:52).allowsHitTesting(false).accessibilityHidden(true)
+        }.accessibilityIdentifier("career.heatmap")
+        .overlay(alignment:.bottom) {
+            GeometryReader { geo in
+                Color.clear.contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { hit in
+                        let column=Int(hit.location.x*CGFloat(columns)/max(1,geo.size.width))
+                        let row=Int(hit.location.y*7/max(1,geo.size.height))
+                        let i=column*7+row-leading
+                        if (0..<7).contains(row),days.indices.contains(i),days[i].id <= Date.now {picked=days[i].id}
+                    })
+            }.frame(height:52).accessibilityHidden(true)
+        }
+        .sheet(item:Binding<PlayDay?>(get:{days.first{$0.id==picked}},set:{picked=$0?.id})) { day in
+            NavigationStack {
+                DayActivityPage(snapshot:DayActivitySnapshot(rows:rows,day:day.id),day:day.id)
+                    .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成"){picked=nil}}}
+            }.presentationDetents([.medium,.large])
+        }
+    }
+}
+
 private struct FootprintYear:View {
     let context:GameContext
     let links:[GameGroup]
@@ -943,7 +1021,11 @@ private struct FootprintYear:View {
     @Environment(\.playlogAccent) private var accent
     @State private var year=Calendar.current.component(.year,from:Date.now)
     @State private var annual:AnnualReportResult?
-    @State private var period:String?
+    @State private var period:Int?
+    @State private var selectedMonth:Int?
+    @State private var previous:AnnualReportResult?
+    @State private var dated:[CachedAchievement]=[]
+    @State private var countedScope:ActivityScope?
     private func preferences(_ ranks:[ReportRanking])->[PlayBreakdown] {
         var values=Array(PlayBreakdown.genres(ranks,metadata:journal.metadata,catalogue:journal.catalogueGenres).prefix(6))
         for label in ["动作","冒险","角色扮演","策略","模拟","休闲"] where values.count<6 && !values.contains(where:{$0.title==label}) {
@@ -952,47 +1034,165 @@ private struct FootprintYear:View {
         return values
     }
     private func histogram(_ buckets:[PlayBreakdown])->some View {
-        let peak=CGFloat(max(1,buckets.map(\.value).max() ?? 0))
-        return VStack(alignment:.leading,spacing:8) {
-            HStack(alignment:.bottom,spacing:6) {
-                ForEach(buckets) {bar in
-                    Button {period=period==bar.title ? nil:bar.title} label:{
-                        VStack(spacing:5) {
-                            RoundedRectangle(cornerRadius:5).fill(accent.gradient)
-                                .frame(height:max(2,112*CGFloat(bar.value)/peak)).opacity(bar.value==0 ? 0.15:1)
-                            Text(bar.title).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.72)
-                        }.frame(maxWidth:.infinity,minHeight:120,alignment:.bottom).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityValue(shortTime(bar.value))
-                }
-            }
-            if let bar=buckets.first(where:{$0.title==period}) {
-                LabeledContent(bar.title,value:shortTime(bar.value)).font(.subheadline.bold())
+        let peak=buckets.indices.max {buckets[$0].value<buckets[$1].value}
+        let chosen=period.flatMap{buckets.indices.contains($0) ? $0:nil} ?? peak
+        return VStack(spacing:6) {
+            Chart(Array(buckets.enumerated()),id:\.offset) { hour,bar in
+                BarMark(x:.value("小时",hour),y:.value("分钟",Double(bar.value)/60))
+                    .cornerRadius(2).foregroundStyle(accent.opacity(chosen==hour ? 1:0.48))
+                    .accessibilityLabel(Text(bar.title)).accessibilityValue(Text(shortTime(bar.value)))
+            }.chartXScale(domain: -0.5...23.5)
+                .chartXAxis {AxisMarks(values:[0,4,8,12,16,20,23])}
+                .chartXSelection(value:$period).frame(height:124)
+            if let chosen,buckets[chosen].value>0 {
+                let label=buckets[chosen].title+" – "+String(format:"%02d:00",chosen+1)
+                LabeledContent(label,value:shortTime(buckets[chosen].value)).font(PlayLogUI.columnFont)
             }
         }
+    }
+    private func monthly(_ data:AnnualReportResult)->some View {
+        VStack(spacing:8) {
+            Chart(Array(data.months.enumerated()),id:\.offset) { index,amount in
+                BarMark(x:.value("月",index+1),y:.value("小时",Double(amount)/3600))
+                    .cornerRadius(4).foregroundStyle(accent.opacity(selectedMonth==nil || selectedMonth==index+1 ? 1:0.36))
+                    .accessibilityLabel(Text("\(index+1) 月")).accessibilityValue(Text(shortTime(amount)))
+            }.chartXAxis {AxisMarks(values:Array(1...12))}
+                .chartXSelection(value:$selectedMonth).frame(height:118)
+            if let selectedMonth,(1...12).contains(selectedMonth) {
+                PlayLogRootLink {MonthDrillDown(rows:context.rows,dates:data.days.filter{Calendar.current.component(.month,from:$0.id)==selectedMonth})}
+                label:{LabeledContent("\(selectedMonth) 月",value:shortTime(data.months[selectedMonth-1]))}
+            }
+        }
+    }
+    private func unlocked(_ value:Int)->String {
+        guard countedScope==context.scope else {return "未知"}
+        let count=dated.reduce(0) { n,snapshot in
+            n+snapshot.recent.filter {item in
+                item.time>0 && Calendar.current.component(.year,from:Date(timeIntervalSince1970:Double(item.time)))==value
+            }.count
+        }
+        return count>0 ? count.formatted():"未知"
+    }
+    private func comparison(_ current:AnnualReportResult,_ prior:AnnualReportResult)->some View {
+        Grid(alignment:.leading,horizontalSpacing:12,verticalSpacing:9) {
+            GridRow {Text("年度数据");Text(String(year));Text(String(year-1))}.foregroundStyle(.secondary)
+            GridRow {Text("游玩时长");Text(shortTime(current.seconds));Text(shortTime(prior.seconds))}
+            GridRow {Text("活跃天数");Text("\(current.active) 天");Text("\(prior.active) 天")}
+            GridRow {Text("玩过游戏");Text("\(current.ranking.count) 款");Text("\(prior.ranking.count) 款")}
+            GridRow {Text("已知解锁");Text(unlocked(year));Text(unlocked(year-1))}
+        }.font(PlayLogUI.columnFont).frame(maxWidth:.infinity,alignment:.leading)
     }
     var body:some View {
         let rows=context.rows
         let request=AnnualReportInput(rows:rows,identityRows:rows,links:links,profiles:profiles,year:year,calendar:.current)
         Section {
-            Stepper(String(year)+" 年",value:$year,in:1970...Calendar.current.component(.year,from:Date.now))
+            HStack(spacing:0) {
+                Button {year-=1} label:{Image(systemName:"minus").frame(width:44,height:44)}
+                    .disabled(year<=1970).accessibilityLabel("上一年")
+                Text(String(year)+" 年").font(.subheadline.bold()).monospacedDigit()
+                    .frame(maxWidth:.infinity).accessibilityIdentifier("career.year")
+                Button {year+=1} label:{Image(systemName:"plus").frame(width:44,height:44)}
+                    .disabled(year>=Calendar.current.component(.year,from:Date.now)).accessibilityLabel("下一年")
+            }.buttonStyle(.borderless)
             if let annual {
                 StatGrid(metrics:[("年度游玩",shortTime(annual.seconds)),("活跃天数","\(annual.active) 天"),("玩过游戏","\(annual.ranking.count) 款")])
             } else {ProgressView()}
         }.task(id:request) {
-            annual=nil;period=nil
+            annual=nil;period=nil;selectedMonth=nil;previous=nil
             let task=Task.detached(priority:.userInitiated){request.result()}
             let result=await withTaskCancellationHandler(operation:{await task.value},onCancel:{task.cancel()})
-            if !Task.isCancelled {annual=result}
+            guard !Task.isCancelled else {return}
+            annual=result
+            if request.year>1970 {
+                let prior=AnnualReportInput(rows:request.rows,identityRows:request.identityRows,links:request.links,
+                    profiles:request.profiles,year:request.year-1,calendar:request.calendar)
+                let value=await Task.detached(priority:.utility){prior.result()}.value
+                if !Task.isCancelled {previous=value}
+            }
+        }.task(id:context.scope) {
+            let scope=context.scope
+            guard scope.base != nil,let value=try? await journal.achievementCenter(expected:scope),!Task.isCancelled else {return}
+            dated=value;countedScope=scope
         }
         if let annual {
             Section {AchievementPanel(rows:rows,scope:context.scope,year:year)}
-            Section("活跃日历") {YearCalendar(root:true,days:annual.days,rows:rows)}
+            Section {
+                CareerHeatmap(days:annual.days,rows:rows)
+            } header:{
+                HStack {
+                    Text("活跃日历")
+                    Spacer()
+                    Text("\(annual.days.count) 天").monospacedDigit()
+                }
+            }
+            Section("月度趋势") {monthly(annual)}
             Section("游戏偏好") {
                 let values=preferences(annual.ranking)
                 GenreRadar(values:values,ranking:annual.ranking)
                 if values.allSatisfy({$0.value==0}) {Text("暂无可统计的游戏类型").font(.caption).foregroundStyle(.secondary)}
             }
-            Section("常玩时段") {histogram(annual.breakdown.hours)}
+            Section("常玩时段") {histogram(annual.breakdown.hourly)}
+            if !annual.ranking.isEmpty {
+                Section("年度排行") {
+                    ForEach(Array(annual.ranking.prefix(5).enumerated()),id:\.element.id) { index,item in
+                        if let row=item.rows.first {
+                            PlayLogRootLink(coverZoom:true) {HomeGameDetail(row:row,context:context)} label:{
+                                HStack {Text(String(index+1)).font(PlayLogUI.valueFont);RankLabel(rank:item,peak:annual.ranking.first?.seconds ?? 1)}
+                            }
+                        }
+                    }
+                }
+            }
+            if let previous {Section("年度对比"){comparison(annual,previous)}}
+            Section {
+                PlayLogRootLink {
+                    CareerAlbum(year:year,report:annual,scope:context.scope,rows:context.rows)
+                } label:{Label("年度游戏回顾",systemImage:"rectangle.stack")}
+            }
         }
+    }
+}
+
+
+private struct CareerAlbum:View {
+    let year:Int
+    let report:AnnualReportResult
+    let scope:ActivityScope
+    let rows:[Session]
+    @Environment(\.playlogAccent) private var accent
+    @ViewBuilder private func page<Body:View>(_ title:String,@ViewBuilder content:()->Body)->some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:18) {
+                Text(String(year)+"  /  "+title).font(.headline).foregroundStyle(accent)
+                content()
+            }.padding(20).frame(maxWidth:.infinity,alignment:.leading)
+        }.padding(.bottom,46)
+    }
+    var body:some View {
+        TabView {
+            page("这一年") {
+                if let row=report.ranking.first?.rows.first {
+                    HomeCover(row:row).clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
+                }
+                Text(shortTime(report.seconds)).font(.largeTitle.bold().monospacedDigit())
+                StatGrid(metrics:[("玩过","\(report.ranking.count) 款"),("首次记录","\(report.first) 款"),("通关","\(report.finished) 款")])
+            }
+            page("游玩节奏") {
+                Text("\(report.active) 天活跃").font(.largeTitle.bold())
+                Text("最长连续 \(report.streak) 天").foregroundStyle(.secondary)
+                CareerHeatmap(days:report.days,rows:rows)
+                PlayBars(values:Array(report.breakdown.hours))
+            }
+            page("常玩游戏") {
+                ForEach(report.ranking.prefix(10)) { item in RankLabel(rank:item,peak:report.ranking.first?.seconds ?? 1) }
+                if report.ranking.isEmpty {ContentUnavailableView("暂无游玩记录",systemImage:"gamecontroller")}
+            }
+            page("成就与纪念") {
+                AchievementPanel(rows:rows,scope:scope,year:year)
+                AnnualCard(year:year,active:report.active,games:report.ranking.count,months:report.months,
+                           completions:report.finished,streak:report.streak,pageTitle:"年度游戏回顾")
+            }
+        }.tabViewStyle(.page(indexDisplayMode:.always)).indexViewStyle(.page(backgroundDisplayMode:.always))
+            .modifier(PlayLogPageChrome(title:"年度游戏回顾")).modifier(PlayLogPageSurface())
     }
 }

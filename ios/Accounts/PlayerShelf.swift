@@ -64,18 +64,22 @@ extension Candidate {
     }
     func artwork(_ site:LibrarySite,_ shape:ArtShape = .wide,resolution:ArtworkResolution?=nil,placeholderTitle:Bool=true)->GameCover {
         let id=artworkSteamID(site,source:cover)
-        let preferred=site == .epic && GameImages.steamID(cover)==nil ? validatedSteamArtwork:nil
+        let preferred=(site == .epic || site == .gog) && GameImages.steamID(cover)==nil ? validatedSteamArtwork:nil
         return GameCover(title:displayTitle,source:preferred ?? cover,steam:id,shape:shape,
                          extra:preferred == nil ? nil:URL(string:cover),resolution:resolution,placeholderTitle:placeholderTitle)
     }
     var timeLabel:String {
-        guard let minutes,minutes>=0 else {return "未提供"}
+        guard let minutes,minutes>=0 else {return "未知"}
         if minutes<60 {return "\(minutes) 分"}
         return (Double(minutes)/60).formatted(.number.precision(.fractionLength(0...1)))+" h"
     }
     var trophyLabel:String {
-        guard earned != nil || total != nil else {return "—"}
-        return (earned.map(String.init) ?? "—") + " / " + (total.map(String.init) ?? "—")
+        switch (earned,total) {
+        case let (a?,b?):return "\(a) / \(b)"
+        case let (a?,nil):return "已解锁 \(a)"
+        case let (nil,b?):return "共 \(b) 项"
+        default:return "未知"
+        }
     }
 }
 
@@ -189,8 +193,8 @@ actor ReferencePrices {
     static let shared=ReferencePrices()
     private var prices=[Int:(Date,Int?)]()
     private var pending=[String:Task<[Int:Int],Error>]()
-    func quotes(_ ids:[Int]) async throws -> [Int:Int] {
-        let missing=ids.filter{ (prices[$0]?.0 ?? .distantPast) < Date() }
+    func quotes(_ ids:[Int],refresh:Bool=false) async throws -> [Int:Int] {
+        let missing=refresh ? ids:ids.filter{ (prices[$0]?.0 ?? .distantPast) < Date() }
         if !missing.isEmpty {
             let key=missing.map(String.init).joined(separator:",")
             let task:Task<[Int:Int],Error>
@@ -222,7 +226,7 @@ actor ReferencePrices {
 struct AccountValue {
     var prices=[String:Int]()
     var total:String {
-        guard !prices.isEmpty else {return "—"}
+        guard !prices.isEmpty else {return "未知"}
         return (Double(prices.values.reduce(0,+))/100).formatted(.number.precision(.fractionLength(0...2)))
     }
     var buckets:[AccountLibraryOverview.Bucket] {
@@ -235,42 +239,152 @@ struct AccountValue {
     }
 }
 
+/// A price pass is committed as one snapshot. Rendering, tab changes and
+/// foreground transitions do not reset it or publish intermediate subtotals.
+struct AccountPriceInput:Equatable {
+    struct Product:Equatable {
+        let key:String
+        let catalogue:Int?
+        let saved:Int?
+    }
+    let player:UUID
+    let site:LibrarySite
+    let read:Date?
+    let products:[Product]
+    init(_ profile:BrowserProfile) {
+        player=profile.id;site=profile.site;read=profile.lastRead
+        products=profile.library.filter(AccountLibraryOverview.included).map {
+            Product(key:$0.id,catalogue:$0.catalogueID(for:profile.site),saved:$0.listCNY)
+        }
+    }
+    func resolve(previous:AccountValue?,refresh:Bool,committed:[Int:Int]=[:],
+                 fetch:([Int]) async throws->[Int:Int]) async throws->AccountValue {
+        var result=AccountValue()
+        var pending=[Int:[String]]()
+        for item in products {
+            let replace=refresh && site == .steam
+            let last=previous?.prices[item.key]
+            result.prices[item.key]=replace ? (last ?? item.saved):(item.saved ?? last)
+            if let id=item.catalogue,let cached=committed[id],site == .steam || item.saved==nil {
+                result.prices[item.key]=cached
+                if !refresh {continue}
+            }
+            if let id=item.catalogue,item.saved==nil || replace {
+                pending[id,default:[]].append(item.key)
+            }
+        }
+        let ids=pending.keys.sorted()
+        for start in stride(from:0,to:ids.count,by:40) {
+            try Task.checkCancellation()
+            if start>0 {try await Task.sleep(for:.seconds(1))}
+            let quotes=try await fetch(Array(ids[start..<min(start+40,ids.count)]))
+            for (id,cents) in quotes {
+                for key in pending[id] ?? [] {result.prices[key]=cents}
+            }
+        }
+        try Task.checkCancellation()
+        return result
+    }
+}
+
+@MainActor final class AccountPriceBook {
+    static let shared=AccountPriceBook(defaults:.standard)
+    // Persist only public AppID quotes, never the account or its product list.
+    private struct Quote:Codable {let cents:Int;let checked:Date}
+    private let defaults:UserDefaults?
+    private let key="playlog.catalogue.cny.v1"
+    private var publicPrices=[Int:Quote]()
+    init(defaults:UserDefaults?=nil) {
+        self.defaults=defaults
+        if let data=defaults?.data(forKey:key),data.count<2_000_000,
+           let restored=try? JSONDecoder().decode([Int:Quote].self,from:data) {
+            publicPrices=restored.filter{$0.key>0 && (0...100_000_000).contains($0.value.cents) && $0.value.checked<=Date()}
+        }
+    }
+    private func current(_ input:AccountPriceInput)->[Int:Int] {
+        var prices=[Int:Int]()
+        for product in input.products {
+            guard let id=product.catalogue,let quote=publicPrices[id],
+                  quote.checked >= (input.read ?? .distantPast) else {continue}
+            prices[id]=quote.cents
+        }
+        return prices
+    }
+    func displayed(_ input:AccountPriceInput)->AccountValue {
+        if let saved=entries[input.player],saved.input.site==input.site {return saved.value}
+        let known=current(input)
+        var baseline=AccountValue()
+        for item in input.products {
+            let cached=item.catalogue.flatMap{known[$0]}
+            baseline.prices[item.key]=input.site == .steam ? (cached ?? item.saved):(item.saved ?? cached)
+        }
+        return baseline
+    }
+    struct Entry {
+        let input:AccountPriceInput
+        let value:AccountValue
+        let completed:Date
+    }
+    private(set) var entries=[UUID:Entry]()
+    private var latest=[UUID:UUID]()
+    func estimate(_ input:AccountPriceInput,refresh:Date) async throws->AccountValue {
+        let old=entries[input.player]
+        if let old,old.input==input,old.completed>=refresh {return old.value}
+        let request=UUID()
+        latest[input.player]=request
+        let force=refresh>(old?.completed ?? .distantPast) || (old != nil && old?.input.read != input.read)
+        var previous=AccountValue()
+        if let old,old.input.site==input.site {
+            let oldItems=Dictionary(uniqueKeysWithValues:old.input.products.map{($0.key,$0)})
+            for product in input.products where oldItems[product.key]?.catalogue==product.catalogue {
+                previous.prices[product.key]=old.value.prices[product.key]
+            }
+        }
+        var received=[Int:Int]()
+        let next=try await input.resolve(previous:previous,refresh:force,committed:current(input)) { ids in
+            let batch=try await ReferencePrices.shared.quotes(ids,refresh:force)
+            received.merge(batch){_,new in new}
+            return batch
+        }
+        guard latest[input.player]==request,!Task.isCancelled else {throw CancellationError()}
+        let now=Date()
+        if !received.isEmpty {
+            for (id,cents) in received {publicPrices[id]=Quote(cents:cents,checked:now)}
+            if publicPrices.count>10000 {
+                publicPrices=Dictionary(uniqueKeysWithValues:publicPrices.sorted{$0.value.checked>$1.value.checked}.prefix(10000).map{($0.key,$0.value)})
+            }
+            if let defaults,let data=try? JSONEncoder().encode(publicPrices) {defaults.set(data,forKey:key)}
+        }
+        entries[input.player]=Entry(input:input,value:next,completed:now)
+        return next
+    }
+}
+
 struct LoadAccountValue:ViewModifier {
     let profile:BrowserProfile
     @Binding var value:AccountValue
+    var matching=false
     @Environment(\.gameAutomaticRefreshAllowed) private var allowed
     @Environment(\.scenePhase) private var scene
+    @Environment(\.artworkRetry) private var refresh
+    private struct Request:Equatable {
+        let input:AccountPriceInput
+        let refresh:Date
+        let active:Bool
+    }
     func body(content:Content)->some View {
-        let active=allowed && scene == .active
-        let games=profile.library.filter(AccountLibraryOverview.included)
-        let request=[profile.id.uuidString,String(active),String(games.count),String(describing:profile.lastRead),
-                     String(profile.catalogueChecks?.count ?? 0),String(games.filter{$0.steamMetadataID != nil}.count)]
+        let active=allowed && scene == .active && !matching && profile.lastRead != nil &&
+            profile.issue == nil && profile.accessIssue == nil &&
+            (profile.transferID == nil || profile.observedFields != nil)
+        let request=Request(input:AccountPriceInput(profile),refresh:refresh,active:active)
         return content.task(id:request) {
-            var result=AccountValue()
-            var pending=[Int:[String]]()
-            for game in games {
-                if let cents=game.listCNY {result.prices[game.id]=cents}
-                else if let id=game.catalogueID(for:profile.site) {pending[id,default:[]].append(game.id)}
-            }
-            guard !Task.isCancelled else {return}
-            value=result
-            if !active {return}
-            guard profile.lastRead != nil, profile.issue == nil, profile.accessIssue == nil,
-                  profile.transferID == nil || profile.observedFields != nil else {return}
-            let ids=pending.keys.sorted()
+            let book=AccountPriceBook.shared
+            value=book.displayed(request.input)
+            guard active else {return}
             do {
-                for start in stride(from:0,to:ids.count,by:40) {
-                    try Task.checkCancellation()
-                    if start>0 {try await Task.sleep(for:.seconds(1))}
-                    let batch=Array(ids[start..<min(start+40,ids.count)])
-                    let quotes=try await ReferencePrices.shared.quotes(batch)
-                    try Task.checkCancellation()
-                    for (id,cents) in quotes {
-                        for product in pending[id] ?? [] {result.prices[product]=cents}
-                    }
-                    value=result
-                }
-            } catch {return}
+                let next=try await book.estimate(request.input,refresh:request.refresh)
+                if !Task.isCancelled {value=next}
+            } catch { /* Keep the last committed value on cancellation or failure. */ }
         }
     }
 }
@@ -422,6 +536,50 @@ struct AccountAchievementList: View {
     }
 }
 
+/// Local durations are view data. Never write them into a provider candidate
+/// or apply them to a different store, account, or ambiguous edition.
+struct AccountPlayback {
+    private(set) var fallback=[String:Int]()
+    init(_ profile:BrowserProfile,rows:[Session]) {
+        guard profile.site == .epic || profile.site == .gog else {return}
+        let games=profile.library.filter(AccountLibraryOverview.included)
+        let missing=Set(games.filter{$0.minutes==nil}.map(\.id))
+        guard !missing.isEmpty else {return}
+        let scoped=rows.filter{$0.deleted != true && $0.platform==profile.site.rawValue && $0.account==profile.alias}
+        var products=[String:Set<String>]()
+        let needsTitle=scoped.contains{$0.countsAsPlay && $0.appId?.isEmpty != false}
+        if needsTitle {
+            for game in profile.library {
+                products[StoreSearch.catalogueTitleKey(game.title),default:[]].insert(game.id)
+            }
+        }
+        for row in scoped {
+            guard let id=row.appId,!id.isEmpty else {continue}
+            if needsTitle {products[StoreSearch.catalogueTitleKey(row.title),default:[]].insert(id)}
+            if row.kind=="library",missing.contains(id),let value=row.minutes,value>=0 {
+                fallback[id]=max(value,fallback[id] ?? 0)
+            }
+        }
+        var sessions=[String:[Session]]()
+        for row in scoped where row.countsAsPlay {
+            let id:String
+            if let key=row.appId,!key.isEmpty {id=key}
+            else {
+                let title=StoreSearch.catalogueTitleKey(row.title)
+                guard !title.isEmpty,let ids=products[title],ids.count==1,let key=ids.first else {continue}
+                id=key
+            }
+            if missing.contains(id),fallback[id]==nil {sessions[id,default:[]].append(row)}
+        }
+        for (id,plays) in sessions {fallback[id]=playedSeconds(plays)/60}
+    }
+    func displayed(_ candidate:Candidate)->Candidate {
+        var result=candidate
+        if result.minutes==nil {result.minutes=fallback[result.id]}
+        return result
+    }
+}
+
 struct PlayerStats {
     let minutes:Int?,earned:Int?,perfect:Int,top:[Candidate]
     let count:Int,timeKnown:Int,achievementsKnown:Int,pairedCoverage:Int,eligibleForPerfect:Int
@@ -459,14 +617,16 @@ struct PlayerBanner:View {
     let stats:PlayerStats
     @Environment(\.dynamicTypeSize) private var type
     let compact:Bool
-    init(_ profile:BrowserProfile,compact:Bool=false,value:AccountValue?=nil) {
+    let recorded:Bool
+    init(_ profile:BrowserProfile,compact:Bool=false,value:AccountValue?=nil,playback:AccountPlayback?=nil) {
         self.sharedValue=value
         self.profile=profile;self.compact=compact
-        stats=PlayerStats(profile.library,site:profile.site)
+        recorded=playback?.fallback.isEmpty==false
+        stats=PlayerStats(playback.map{profile.library.map($0.displayed)} ?? profile.library,site:profile.site)
     }
     private func stat(_ value:String,_ caption:String)->some View {
-        VStack(alignment:.leading,spacing:4){
-            Text(value).gameNumber(value).font(.system(compact ? .title3:.headline,design:.rounded,weight:.bold)).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
+        VStack(alignment:.leading,spacing:2){
+            Text(value).font(PlayLogUI.valueFont).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
             Text(caption).font(.caption2).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -483,21 +643,23 @@ struct PlayerBanner:View {
     }
     private var identity:some View {
         HStack(spacing:9) {
-            AccountBadge(profile:profile,size:compact ? 38:46,preferPlatform:compact)
+            AccountBadge(profile:profile,size:compact ? 25:32,preferPlatform:compact)
             VStack(alignment:.leading,spacing:3) {
                 HStack(spacing:6) {
-                    Text(compact ? profile.platformName:profile.bannerTitle).font(.headline).lineLimit(type.isAccessibilitySize ? nil:1)
+                    Text(compact ? profile.platformName:profile.bannerTitle).font(.subheadline.weight(.medium)).lineLimit(type.isAccessibilitySize ? nil:1)
                     if let level=profile.playerCard?.level {
                         Text((profile.site == .psn ? "★ ":"Lv.")+String(level)).font(.caption2.bold()).padding(3)
                             .overlay(RoundedRectangle(cornerRadius:3).stroke(.orange,lineWidth:1))
                     }
                 }
                 HStack(spacing:6) {
-                    Text(profile.site.rawValue).bold()
-                    if let state=profile.playerCard?.presence {Text(state)}
-                    if let region=profile.declaredRegion {Text(region)}
+                    if !compact {
+                        Text(profile.site.rawValue).bold()
+                        if let state=profile.playerCard?.presence {Text(state)}
+                        if let region=profile.declaredRegion {Text(region)}
+                    }
                     if profile.issue != nil {Text(profile.readStatus).foregroundStyle(.orange)}
-                }.font(.caption).opacity(0.88)
+                }.font(.caption2).opacity(0.88)
             }
             Spacer(minLength:1)
             if compact {Image(systemName:"chevron.right").font(.caption.bold())}
@@ -510,18 +672,18 @@ struct PlayerBanner:View {
         }
     }
     private var metrics:some View {
-        let value=sharedValue ?? estimate
+        let displayed=sharedValue ?? estimate
+        let value=displayed.prices.isEmpty ? AccountPriceBook.shared.displayed(AccountPriceInput(profile)):displayed
         let xbox=profile.site == .xbox
-        let four=profile.site == .epic || xbox
-        let games=profile.library.filter(AccountLibraryOverview.included)
-        let points=games.compactMap(\.points)
+        let four = !compact && (profile.site == .epic || xbox)
+        let points=xbox ? profile.library.filter(AccountLibraryOverview.included).compactMap(\.points):[]
         return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:type.isAccessibilitySize ? 2:(four ? 4:3)),alignment:.leading,spacing:8) {
             stat(value.total,value.prices.count<stats.count && !value.prices.isEmpty ? "部分估值 ¥":"账号价值 ¥")
-            stat(stats.minutes.map{(Double($0)/60).formatted(.number.precision(.fractionLength(0...1)))} ?? "—",stats.timeKnown>0 && stats.timeKnown<stats.count ? "已知时长 h":"游戏时长 h")
-            stat(profile.library.isEmpty && profile.lastRead==nil ? "—":stats.count.formatted(),"游戏数量")
+            stat(stats.minutes.map{(Double($0)/60).formatted(.number.precision(.fractionLength(0...1)))} ?? "未知",stats.timeKnown>0 && stats.timeKnown<stats.count ? "已知时长 h":(recorded ? "游玩时长 h":"游戏时长 h"))
+            stat(profile.library.isEmpty && profile.lastRead==nil ? "未知":stats.count.formatted(),"游戏数量")
             if four {
-                if xbox {stat(points.isEmpty ? "—":points.reduce(0,+).formatted(),"成就点数")}
-                else {stat(stats.earned?.formatted() ?? "—","成就数")}
+                if xbox {stat(points.isEmpty ? "未知":points.reduce(0,+).formatted(),"成就点数")}
+                else {stat(stats.earned?.formatted() ?? "未知","成就数")}
             }
         }.padding(.vertical,2)
     }
@@ -534,13 +696,13 @@ struct PlayerBanner:View {
                     HStack(spacing:4) {
                         Image(systemName:"trophy.fill").foregroundStyle(colors[i])
                         Text(["白金","金","银","铜"][i]).font(.caption2)
-                        Text(tiers.isEmpty ? "—":tiers.map{$0[i]}.reduce(0,+).formatted())
+                        Text(tiers.isEmpty ? "未知":tiers.map{$0[i]}.reduce(0,+).formatted())
                     }.lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children:.combine)
                 }
             }.font(.caption.bold())
         } else if profile.site != .nintendo || profile.playerCard != nil {
             HStack(spacing:5) {
-                Text("好友 "+(profile.playerCard?.friendCount?.formatted() ?? "—")).font(.caption)
+                Text("好友 "+(profile.playerCard?.friendCount?.formatted() ?? "未知")).font(.caption2).opacity(0.9)
                 if profile.site == .steam,let code=profile.friendCode,!compact {
                     Spacer(minLength:2)
                     Button {UIPasteboard.general.string=code} label:{
@@ -562,17 +724,6 @@ struct PlayerBanner:View {
         VStack(alignment:.leading,spacing:4) {
             identity
             metrics
-            if stats.eligibleForPerfect>0 {
-                let ratio=Double(stats.perfect)/Double(stats.eligibleForPerfect)
-                VStack(alignment:.leading,spacing:6) {
-                    HStack {
-                        Label("全成就",systemImage:"trophy.fill")
-                        Spacer()
-                        Text("\(stats.perfect) / \(stats.eligibleForPerfect) 款可统计").gameNumber(stats.perfect)
-                    }.font(.caption.bold())
-                    ProgressView(value:ratio).tint(.mint)
-                }
-            }
             if !compact,let owner=profile.externalID {
                 let id=owner.hasPrefix("profiles/") ? String(owner.dropFirst(9)):owner
                 HStack {
@@ -593,7 +744,9 @@ struct PlayerBanner:View {
             if profile.site != .nintendo || profile.playerCard != nil {
                 social
             }
-        }.padding(.horizontal,13).padding(.vertical,compact ? 8:10).foregroundStyle(.white)
+        }.padding(.horizontal,12).padding(.vertical,compact ? 6:9)
+        .frame(minHeight:compact && !type.isAccessibilitySize ? PlayLogUI.bannerHeight:nil)
+        .foregroundStyle(.white)
         .background {
             ZStack {
                 tint
@@ -628,17 +781,17 @@ struct AccountDeck:View {
             withAnimation(reduced ? nil:.snappy) {select(name)}
         } label:{
             Group {
-                if let site { PlatformMark(site:site,size:22) }
+                if let site { PlatformMark(site:site,size:17) }
                 else {Text(name.isEmpty ? "其他":name).font(.caption.bold()).lineLimit(1).padding(.horizontal,6)}
             }
-            .frame(minWidth:50,minHeight:44)
+            .frame(minWidth:44,minHeight:30)
             .foregroundStyle(active ? Color.white:Color.white.opacity(0.68))
             .background {
                 if active {
                     RoundedRectangle(cornerRadius:PlayLogUI.segmentRadius)
                         .fill(site?.ink ?? .white.opacity(0.18)).matchedGeometryEffect(id:"platform",in:rail)
                 }
-            }.contentShape(Rectangle())
+            }.frame(minHeight:44).contentShape(Rectangle())
         }.id(name).accessibilityLabel(name.isEmpty ? "其他":name)
             .accessibilityIdentifier(name=="全部" ? "profile.all":"library.platform."+name)
             .accessibilityAddTraits(active ? .isSelected:[])
@@ -659,7 +812,7 @@ struct AccountDeck:View {
                         .fixedSize().padding(.horizontal,9).frame(minWidth:52,minHeight:44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
             }
-        }.buttonStyle(.plain).padding(.horizontal,4).padding(.vertical,1)
+        }.buttonStyle(.plain).padding(.horizontal,4)
             .background(palette.hero[0])
     }
 }
@@ -755,6 +908,7 @@ struct AccountLibraryToolbar: View {
 /// batch editing controls. The shared grid preference and profile stay live.
 struct AccountFullLibraryPage: View {
     @Binding var profile:BrowserProfile
+    var playback:AccountPlayback?=nil
     @AppStorage("playlog.epic.showUncovered") private var includeMissing=true
     @Binding var grid:Bool
     let local:Bool
@@ -766,11 +920,12 @@ struct AccountFullLibraryPage: View {
     @Environment(\.horizontalSizeClass) private var widthClass
 
     var body:some View {
-        let games=profile.library.filter {AccountLibraryOverview.included($0) && (profile.site != .epic || includeMissing || $0.hasEpicCover)}
+        let source=playback.map{profile.library.map($0.displayed)} ?? profile.library
+        let games=source.filter {AccountLibraryOverview.included($0) && (profile.site != .epic || includeMissing || $0.hasEpicCover)}
         let items=AccountLibraryQuery.ordered(AccountLibraryQuery.filtered(games,search:search,time:timeFilter),by:ordering)
         let showingGrid=grid && !type.isAccessibilitySize
         let columns=GameShelfDensity.columns(grid:showingGrid,portrait:true,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
-        let longest=games.compactMap(\.minutes).max() ?? 0
+        let longest=items.compactMap{ShelfReading.value(ordering,minutes:$0.minutes,recent:$0.fortnight,game:$0)}.max() ?? 0
         return ScrollView {
             VStack(alignment:.leading,spacing:PlayLogUI.standard) {
                 AccountLibraryToolbar(count:items.count,total:games.count,search:$search,timeFilter:$timeFilter,ordering:$ordering,grid:$grid,site:profile.site)
@@ -780,16 +935,15 @@ struct AccountFullLibraryPage: View {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:PlayLogUI.tight),count:columns),spacing:showingGrid ? PlayLogUI.tight:PlayLogUI.standard) {
                         ForEach(items){game in
                             NavigationLink {
-                                PlayerGamePage(profile:profile,game:game,local:local,update:update)
+                                PlayerGamePage(profile:profile,game:profile.library.first(where:{$0.id==game.id}) ?? game,local:local,update:update)
                             } label:{
-                                AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest)
+                                AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest,ordering:ordering)
                             }.buttonStyle(.plain)
                         }
                     }
                 }
             }.padding(PlayLogUI.pageMargin)
-        }.background(Color(red:0.065,green:0.087,blue:0.14).ignoresSafeArea())
-            .environment(\.colorScheme,.dark).toolbarColorScheme(.dark,for:.navigationBar)
+        }.modifier(PlayLogPageSurface())
             .modifier(PlayLogPageChrome(title:"全部游戏"))
             .accessibilityIdentifier("account.library.full")
     }
@@ -800,6 +954,7 @@ struct AccountGameTile:View {
     let site:LibrarySite
     let grid:Bool
     let maxMinutes:Int
+    var ordering="总时长"
     var showAchievementBadge = true
     @Environment(\.playlogAccent) private var accent
     var body:some View {
@@ -809,7 +964,7 @@ struct AccountGameTile:View {
                     VStack(alignment:.leading,spacing:4) {
                         Text(game.displayTitle).lineLimit(2).font(.caption.bold())
                         HStack(spacing:1) {
-                            Text(game.minutes == nil ? "—" : game.timeLabel)
+                            Text(game.timeLabel)
                             Spacer(minLength:0)
                             if let recent=game.fortnight {Text(shelfHours(recent)).opacity(0.82)}
                         }.font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
@@ -829,9 +984,9 @@ struct AccountGameTile:View {
                 }
         } else {
             HStack(spacing:PlayLogUI.small) {
-                game.artwork(site,resolution:.thumbnail).frame(width:109,height:61).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
+                game.artwork(site,resolution:.thumbnail).frame(width:PlayLogUI.rowCoverWidth,height:PlayLogUI.rowCoverHeight).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                 VStack(alignment:.leading,spacing:PlayLogUI.tight) {
-                    Text(game.displayTitle).font(.body.bold()).lineLimit(2)
+                    Text(game.displayTitle).font(PlayLogUI.itemTitle).lineLimit(2)
                     ShelfNumbers(minutes:game.minutes,recent:game.fortnight,game:game,site:site)
                     bar
                 }
@@ -839,10 +994,7 @@ struct AccountGameTile:View {
         }
     }
     @ViewBuilder private var bar:some View {
-        if let minutes=game.minutes,minutes>=0,maxMinutes>0,minutes<=maxMinutes {
-            ProgressView(value:Double(minutes),total:Double(maxMinutes)).tint(accent)
-                .accessibilityLabel("相对本账号最长游戏时长")
-        }
+        ShelfProgress(order:ordering,value:ShelfReading.value(ordering,minutes:game.minutes,recent:game.fortnight,game:game),peak:maxMinutes,game:game)
     }
 }
 
@@ -1098,7 +1250,7 @@ struct PlayerShortcut:View {
             Image(systemName:symbol).font(.body.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true)
             Text(size.isAccessibilitySize ? title:short)
                 .font(.subheadline.weight(.medium)).lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.8)
-        }.frame(minWidth:44,maxWidth:.infinity,minHeight:52)
+        }.frame(minWidth:44,maxWidth:.infinity,minHeight:44)
          .contentShape(Rectangle())
          .accessibilityElement(children:.combine).accessibilityLabel(title)
     }

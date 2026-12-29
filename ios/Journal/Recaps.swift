@@ -116,6 +116,7 @@ struct MonthlyRecapPage: View {
     let year, active, games: Int
     let months: [Int]
     let completions, streak: Int
+    var pageTitle="年度分享卡"
     @State private var image: UIImage?
     @State private var failed = false
     private var artwork: some View {
@@ -150,7 +151,7 @@ struct MonthlyRecapPage: View {
             } else if failed {
                 ContentUnavailableView("分享卡生成失败", systemImage: "photo")
             } else { ProgressView() }
-        }.modifier(PlayLogPageChrome(title: "年度分享卡"))
+        }.modifier(PlayLogPageChrome(title:pageTitle))
             .task {
                 let renderer = ImageRenderer(content: artwork)
                 renderer.scale = 3

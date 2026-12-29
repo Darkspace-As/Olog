@@ -25,6 +25,7 @@ struct HomeDashboard: View {
         _annualFilter = AppStorage(wrappedValue: "玩过", "playlog.year.status." + scope)
     }
 
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var platformRecent=[HomeGame]()
     private func recent(_ data:HomeSnapshot)->[HomeGame] {
         data.recent.isEmpty ? platformRecent:data.recent
@@ -80,11 +81,12 @@ struct HomeDashboard: View {
 
     @ViewBuilder private func block(_ group:HomeBlock, _ data:HomeSnapshot) -> some View {
         if group.review || group.first == .statistics || group.first == .picks {
-            if group.review && group.members.count>1 {PlayLogSectionHeading(title:"回顾")}
-            VStack(alignment:.leading,spacing:0) {
+            let tiles=group.review && group.members.count>1 && textSize < .xxLarge
+            let line=tiles ? AnyLayout(HStackLayout(spacing:4)):AnyLayout(VStackLayout(alignment:.leading,spacing:0))
+            line {
                 ForEach(group.members) { module in
-                    if module != group.first {Divider().padding(.leading,48)}
-                    report(module,data)
+                    if !tiles && module != group.first {Divider().padding(.leading,48)}
+                    report(module,data).environment(\.compactReview,tiles)
                 }
             }.modifier(PlayLogCard(inset:4))
         } else if group.members.contains(.picks) {
@@ -210,24 +212,38 @@ struct HomeDashboard: View {
     private func shortcut<Destination: View>(_ module: TodayModule, _ subtitle: String, _ tint: Color, _ identifier: String,
                                              @ViewBuilder destination: @escaping @MainActor () -> Destination) -> some View {
         Button { open(PlayLogRootRoute(destination: destination)) } label: {
-            HStack(spacing: PlayLogUI.small) {
-                Image(systemName:module.icon).font(.body.weight(.medium)).foregroundStyle(tint)
-                    .frame(width:28).accessibilityHidden(true)
-                ViewThatFits(in:.horizontal) {
-                    HStack(spacing:8) {
-                        Text(module.title).font(.subheadline.weight(.semibold)).fixedSize()
-                        Spacer(minLength:0)
-                        Text(subtitle).font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-                    }
-                    VStack(alignment:.leading,spacing:3) {
-                        Text(module.title).font(.subheadline.weight(.semibold))
-                        Text(subtitle).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
-                    }.frame(maxWidth:.infinity,alignment:.leading)
-                }
-                Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-            }.padding(.horizontal,10).padding(.vertical,4).frame(minHeight:PlayLogUI.touchTarget).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-         .accessibilityIdentifier(identifier)
+            ReviewShortcut(module:module,subtitle:subtitle,tint:tint)
+        }.buttonStyle(.plain).accessibilityIdentifier(identifier)
+    }
+}
+
+private struct ReviewOrientation:EnvironmentKey {static let defaultValue=false}
+private extension EnvironmentValues {
+    var compactReview:Bool {
+        get {self[ReviewOrientation.self]}
+        set {self[ReviewOrientation.self]=newValue}
+    }
+}
+private struct ReviewShortcut:View {
+    let module:TodayModule
+    let subtitle:String
+    let tint:Color
+    @Environment(\.compactReview) private var compact
+    @Environment(\.gameWidgetSize) private var density
+    var body:some View {
+        let line=compact ? AnyLayout(VStackLayout(spacing:5)):AnyLayout(HStackLayout(spacing:10))
+        line {
+            Image(systemName:module.icon).font(density=="大号" ? .title2:.body).foregroundStyle(tint)
+            Text(module.title).font(compact ? .caption.weight(.medium):PlayLogUI.itemTitle)
+                .lineLimit(compact ? 1:2).minimumScaleFactor(0.8)
+            if !compact {Spacer(minLength:1)}
+            if !compact || density=="大号" {
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            if !compact {Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)}
+        }.frame(maxWidth:.infinity,minHeight:compact && density != "紧凑" ? 60:44)
+            .padding(.horizontal,4).contentShape(Rectangle()).accessibilityElement(children:.combine)
+            .accessibilityLabel(module.title+"，"+subtitle)
     }
 }
 
@@ -236,7 +252,6 @@ private struct LifetimeSummary: View {
     var showReport:(@MainActor ()->Void)?=nil
     @Environment(\.playlogPalette) private var palette
     @Environment(\.playlogLayout) private var layout
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     @AppStorage("playlog.hero.total.chart") private var mode:HomeHero.Mode = .horizontal
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -299,7 +314,7 @@ private struct LifetimeSummary: View {
     @Environment(\.gameWidgetSize) private var density
     @State private var selectedPart:String?
     private var chartHeight:CGFloat {
-        let normal:CGFloat=mode == .horizontal ? 154:116
+        let normal:CGFloat=mode == .horizontal ? 126:96
         return density=="大号" ? normal+56:(density=="紧凑" && !type.isAccessibilitySize ? normal-26:normal)
     }
     @ViewBuilder private var chart:some View {
@@ -326,8 +341,9 @@ private struct LifetimeSummary: View {
             LabeledContent(element.element.title,value:shortTime(element.element.value)).font(.subheadline.bold())
         }
     }
+    private var smallBars:Bool {mode == .vertical && type < .xxLarge && density != "大号" && seconds>0}
     var body:some View {
-        VStack(alignment:.leading,spacing:10) {
+        VStack(alignment:.leading,spacing:PlayLogUI.tight) {
             HStack {
                 if let showReport {
                     Button(action:showReport) {
@@ -342,12 +358,17 @@ private struct LifetimeSummary: View {
             }
             let summaryLayout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout())
             summaryLayout {
-                Text(shortTime(seconds)).gameNumber(seconds).font(.system(.title,design:.rounded,weight:.bold))
-                    .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+                VStack(alignment:.leading,spacing:3) {
+                    Text(shortTime(seconds)).gameNumber(seconds).font(.system(.title2,design:.rounded,weight:.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+                    if smallBars {sourceMenu}
+                }
                 if type < .xxLarge {Spacer(minLength:0)}
-                sourceMenu
+                if smallBars {
+                    VStack(spacing:3) {chart}.frame(maxWidth:202)
+                } else {sourceMenu}
             }
-            if mode != .number {
+            if mode != .number && !smallBars {
                 if seconds == 0 {
                     emptyChart.accessibilityElement(children:.ignore).accessibilityLabel(mode.rawValue+"，暂无时长")
                 } else if mode == .pie || mode == .ring {
@@ -363,10 +384,7 @@ private struct LifetimeSummary: View {
                 Text("玩过 \(data.played) 款  ·  今年 \(data.year.games.count) 款  ·  最长连续 \(data.best) 天")
                     .font(.caption).foregroundStyle(.secondary)
             }
-        }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
-         .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
-         .foregroundStyle(layout.heroInk)
-         .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
+        }.modifier(HomeChartSurface())
          .onChange(of:platform){_,_ in selectedPart=nil}
          .onChange(of:mode){_,_ in selectedPart=nil}
          .gameSelection(mode)
@@ -449,6 +467,11 @@ struct AchievementPanel: View {
                 ScrollView(.horizontal,showsIndicators:false) {
                     LazyHStack(spacing:16) {
                         ForEach(Array(value.latest.enumerated()),id:\.offset) { _, hit in
+                            if let appID=Int(hit.game.appId) {
+                            NavigationLink {
+                                AchievementDetails(row:AchievementItem(id:0,name:hit.entry.name,description:"",icon:hit.entry.icon,
+                                    percent:hit.entry.rarity,unlocked:true,stamp:hit.entry.time),appID:appID,version:nil)
+                            } label:{
                             HStack(spacing:9) {
                                 let url=Int(hit.game.appId).flatMap{StoreSearch.achievementIcon(hit.entry.icon,appID:$0)}
                                 PublicArtwork(url:url,resolution:.thumbnail) {
@@ -462,6 +485,8 @@ struct AchievementPanel: View {
                                 }.lineLimit(1)
                             }.frame(maxWidth:type.isAccessibilitySize ? 305:224,alignment:.leading)
                                 .accessibilityElement(children:.combine)
+                            }.buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -592,10 +617,10 @@ private struct LocalSteamUnlocks:View {
                     ScrollView(.horizontal,showsIndicators:false) {
                         LazyHStack(spacing:12) {
                             ForEach(latest) { badge in
-                                PlayLogRootLink {target(badge.game)} label:{
+                                PlayLogRootLink(coverZoom:true) {AchievementDetails(row:badge.row,appID:badge.game.number,version:nil)} label:{
                                     VStack(spacing:6) {
                                         AchievementIcon(row:badge.row,appID:badge.game.number,side:58)
-                                        Text(badge.row.name).font(.caption).lineLimit(1)
+                                        Text(badge.row.displayName).font(.caption).lineLimit(1)
                                     }.frame(width:78)
                                 }.buttonStyle(.plain)
                             }

@@ -258,6 +258,10 @@ enum StoreSearch {
         var icon:String?
         var percent:Double?
         var apiOnly=false
+        var displayName:String {
+            let code=name.range(of:#"(?i)^(achievement|ach|trophy)[_-][a-z0-9_-]+$"#,options:.regularExpression) != nil
+            return apiOnly || code ? "成就 \(id+1)":name
+        }
         var unlocked:Bool?=nil
         var stamp:Int?=nil
         var dateText:String?=nil
@@ -298,12 +302,12 @@ enum StoreSearch {
         guard appID>0,appID<=Int(UInt32.max),html.utf8.count<=4_000_000 else {throw Issue.format}
         let flags:NSRegularExpression.Options=[.caseInsensitive,.dotMatchesLineSeparators]
         func pattern(_ text:String)throws->NSRegularExpression {try NSRegularExpression(pattern:text,options:flags)}
-        let rows=try pattern(#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\bachieveRow\b[^"']*["'][^>]*>"#)
+        let rows=try pattern(#"<div\b[^>]*\bclass\s*=\s*["'][^"']*\b(?:achieveRow|achievement_row)\b[^"']*["'][^>]*>"#)
         let marks=rows.matches(in:html,range:NSRange(html.startIndex...,in:html))
         guard !marks.isEmpty,marks.count<=5000 else {throw Issue.format}
         let title=try pattern(#"<h3\b[^>]*>(.*?)</h3>"#)
         let details=try pattern(#"<h5\b[^>]*>(.*?)</h5>"#)
-        let image=try pattern(#"(?:\b(?:data-src|data-original|src)\s*=\s*["']|url\(\s*["']?)((?:https:)?//[^"'\s)]+)"#)
+        let image=try pattern(#"(?:\b(?:data-src|data-original|data-lazy-src|src)\s*=\s*["']|url\(\s*["']?)((?:https:)?//[^"'\s)]+)"#)
         let rate=try pattern(#"\bachievePercent\b[^>]*>(?:\s|<[^>]+>)*(\d{1,3}(?:[.,]\d+)?)\s*%"#)
         let time=try pattern(#"\bachieveUnlockTime\b[^>]*>(.*?)</(?:div|span)>"#)
         let stamp=try pattern(#"\bdata-(?:unlock-time|unlocktime|timestamp)=["']([0-9]{1,11})["']"#)
@@ -471,14 +475,18 @@ enum StoreSearch {
             guard let code=a["internal_name"] as? String,!code.isEmpty,code.count<=512,
                   seen.insert(code.lowercased()).inserted else {throw Issue.format}
             let label=(a["localized_name"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
-            let raw=(a["icon"] as? String).flatMap{$0.isEmpty ? nil:$0} ?? (a["icon_gray"] as? String ?? "")
-            let path=raw.range(of:#"^[A-Za-z0-9_-]{1,128}\.(jpg|png|webp|jpeg)$"#,options:.regularExpression) != nil
-                ? "https://shared.fastly.steamstatic.com/community_assets/images/apps/\(appID)/"+raw:raw
+            var icon:URL?
+            for key in ["icon","icon_normal","icon_url","icon_gray","icongray"] {
+                guard let raw=a[key] as? String,!raw.isEmpty else {continue}
+                let path=raw.range(of:#"^[A-Za-z0-9_-]{1,128}\.(jpg|png|webp|jpeg)$"#,options:.regularExpression) != nil
+                    ? "https://shared.fastly.steamstatic.com/community_assets/images/apps/\(appID)/"+raw:raw
+                if let candidate=achievementIcon(path,appID:appID) {icon=candidate;break}
+            }
             let number=a["player_percent_unlocked"].flatMap{Double(String(describing:$0))}
             let rate=number.flatMap{(0...100).contains($0) ? $0:nil}
             var item=PublicAchievement(id:i,name:label.isEmpty ? "成就 \(i+1)":String(label.prefix(300)),
                 description:String((a["localized_desc"] as? String ?? "").prefix(2000)),
-                icon:achievementIcon(path,appID:appID)?.absoluteString,percent:rate)
+                icon:icon?.absoluteString,percent:rate)
             item.hidden=(a["hidden"] as? Bool)==true || hiddenAchievementName(label)
             item.apiName=code
             rows.append(item)
@@ -487,11 +495,36 @@ enum StoreSearch {
         return rows
     }
 
-    static func publicAchievements(_ appID:Int) async throws -> [PublicAchievement] {
+    private actor PublicBadges {
+        private var entries=[Int:(Date,[PublicAchievement])]()
+        func read(_ app:Int)->[PublicAchievement]? {
+            guard let entry=entries[app],Date().timeIntervalSince(entry.0)<3600 else {return nil}
+            return entry.1
+        }
+        func put(_ app:Int,_ rows:[PublicAchievement]) {
+            guard rows.count<=500,rows.contains(where:{$0.icon != nil}) else {return}
+            if entries.count>=24,let key=entries.min(by:{$0.value.0<$1.value.0})?.key {entries[key]=nil}
+            entries[app]=(Date(),rows)
+        }
+    }
+    private static let badges=PublicBadges()
+    static func publicAchievements(_ appID:Int,refresh:Bool=false) async throws -> [PublicAchievement] {
+        let saved=await badges.read(appID)
+        if !refresh,let saved {return saved}
+        let rows:[PublicAchievement]
+        do {rows=try await fetchPublicBadges(appID)}
+        catch {try Task.checkCancellation();if let saved {return saved};throw error}
+        try Task.checkCancellation()
+        let best=rows.allSatisfy(\.apiOnly) ? (saved ?? rows):rows
+        await badges.put(appID,best)
+        return best
+    }
+    private static func fetchPublicBadges(_ appID:Int) async throws -> [PublicAchievement] {
         guard appID>0,appID<=Int(UInt32.max) else {throw Issue.format}
         let sources=[
             "https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/?appid=\(appID)&language=schinese",
             "https://steamcommunity.com/stats/\(appID)/achievements/?l=schinese",
+            "https://steamcommunity.com/stats/\(appID)/achievements/?l=english",
             "https://steamcommunity.com/achievements/\(appID)/?l=english",
             "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=\(appID)"
         ]
@@ -540,11 +573,12 @@ enum StoreSearch {
               records.count<=2000 else {throw Issue.format}
         var output=[Collectible](),seen=Set<String>()
         for record in records {
-            guard let id=record["appid"],String(describing:id)==String(appID) else {continue}
             let item=record["community_item_data"] as? [String:Any] ?? record
+            guard let id=record["appid"] ?? item["appid"],String(describing:id)==String(appID),
+                  item["appid"].map({String(describing:$0)==String(appID)}) ?? true else {continue}
             let title=(item["item_title"] as? String).flatMap(nonemptyQuery) ?? (item["item_name"] as? String).flatMap(nonemptyQuery)
             if badges {
-                guard record["item_class"] as? Int==1 else {continue}
+                guard let kind=record["item_class"] ?? item["item_class"],String(describing:kind)=="1" else {continue}
                 var values=item["item_key_values"] as? [String:Any]
                 if let json=item["item_key_values"] as? String {
                     values=(try? JSONSerialization.jsonObject(with:Data(json.utf8))) as? [String:Any]
@@ -558,7 +592,7 @@ enum StoreSearch {
                     }
                 }
             }
-            let images=["item_image_large","item_image_small","item_image","item_image_composed"]
+            let images=["item_image_large","item_image_small","item_image","item_image_composed","item_image_small_composed","item_image_large_composed"]
             guard let url=images.compactMap({item[$0] as? String}).compactMap({collectibleIcon($0,appID:appID)}).first,
                   seen.insert(url.lastPathComponent).inserted else {continue}
             let cost=record["point_cost"].flatMap{Int(String(describing:$0))}
@@ -683,5 +717,94 @@ enum StoreSearch {
               let html=obj["results_html"] as? String,
               let total=(obj["total_count"] as? Int) ?? (obj["total_count"] as? String).flatMap(Int.init) else {throw Issue.format}
         return try parse(html,start:start,total:total)
+    }
+}
+
+
+// Compare public base-game listings only. Never transmit a local title, a
+// library identifier or a player's account to a second shop.
+extension StoreSearch {
+    struct Offer:Equatable {
+        let label:String
+        let currency:String
+        let product:String
+    }
+    static func offer(_ data:Data,title:String,epic:Bool) throws -> Offer {
+        typealias Object=[String:Any]
+        guard !data.isEmpty,data.count<3_000_000,
+              let json=try JSONSerialization.jsonObject(with:data) as? Object else {throw Issue.format}
+        let results:[Object]
+        if epic {
+            guard json["errors"]==nil,let body=json["data"] as? Object,let catalog=body["Catalog"] as? Object,
+                  let store=catalog["searchStore"] as? Object,let list=store["elements"] as? [Object] else {throw Issue.format}
+            results=list
+        } else {
+            guard let list=json["products"] as? [Object] else {throw Issue.format}
+            results=list
+        }
+        let key=catalogueTitleKey(title)
+        let matches=results.filter { item in
+            guard let name=item["title"] as? String,!key.isEmpty,catalogueTitleKey(name)==key else {return false}
+            let kind=(item[epic ? "offerType":"productType"] as? String ?? "").lowercased()
+            return ["game","base_game","basegame"].contains(kind)
+        }
+        guard matches.count==1,let match=matches.first,let id=match["id"],let price=match["price"] as? Object else {throw Issue.unavailable}
+        let product=String(describing:id)
+        guard product.range(of:#"^[0-9a-zA-Z_-]{1,128}$"#,options:.regularExpression) != nil else {throw Issue.format}
+        let amount:Decimal,code:String
+        if epic {
+            guard let total=price["totalPrice"] as? Object,let n=total["discountPrice"] as? Int,n>=0,
+                  let currency=total["currencyCode"] as? String,let info=total["currencyInfo"] as? Object,
+                  let decimals=info["decimals"] as? Int,(0...4).contains(decimals) else {throw Issue.format}
+            code=currency
+            amount=Decimal(n)/pow(Decimal(10),decimals)
+        } else {
+            guard let final=price["finalMoney"] as? Object,let currency=final["currency"] as? String,
+                  let raw=final["amount"] as? String,raw.range(of:#"^\d{1,9}(\.\d{1,6})?$"#,options:.regularExpression) != nil,
+                  let value=Decimal(string:raw,locale:Locale(identifier:"en_US_POSIX")) else {throw Issue.format}
+            code=currency;amount=value
+        }
+        guard code.range(of:"^[A-Z]{3}$",options:.regularExpression) != nil else {throw Issue.format}
+        return Offer(label:amount.formatted(.currency(code:code)),currency:code,product:product)
+    }
+    static func compare(_ title:String,region:String,epic:Bool) async throws->Offer {
+        let country=region.uppercased()
+        guard !title.isEmpty,title.count<=200,country.range(of:"^[A-Z]{2}$",options:.regularExpression) != nil else {throw Issue.format}
+        let path=epic ? "https://store.epicgames.com/graphql":"https://catalog.gog.com/v1/catalog"
+        var parts=URLComponents(string:path)!
+        if epic {
+            let query="""
+            query OneLogOffers($title:String!, $country:String!) {
+              Catalog { searchStore(keywords:$title, country:$country, allowCountries:$country,
+                  locale:"en-US", start:0, count:20, category:"games/edition/base") {
+                elements { id title offerType price(country:$country) {
+                  totalPrice { discountPrice currencyCode currencyInfo { decimals } }
+                } }
+              } }
+            }
+            """
+            let variables=try JSONSerialization.data(withJSONObject:["title":title,"country":country])
+            parts.queryItems=[URLQueryItem(name:"query",value:query),URLQueryItem(name:"variables",value:String(decoding:variables,as:UTF8.self))]
+        } else {
+            let currency=["CN":"CNY","JP":"JPY","GB":"GBP","CA":"CAD","AU":"AUD","DE":"EUR","FR":"EUR","PL":"PLN"][country] ?? "USD"
+            let fields=["query":"like:"+title,"countryCode":country,"currencyCode":currency,"locale":"en-US","limit":"24","page":"1","productType":"in:game"]
+            parts.queryItems=fields.map {URLQueryItem(name:$0.key,value:$0.value)}
+        }
+        parts.percentEncodedQuery=parts.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
+        guard let url=parts.url else {throw Issue.format}
+        var request=URLRequest(url:url,timeoutInterval:8)
+        request.httpShouldHandleCookies=false
+        request.setValue("application/json",forHTTPHeaderField:"Accept")
+        let (bytes,response)=try await publicSession.data(for:request)
+        guard (response as? HTTPURLResponse)?.statusCode==200,response.url==url else {throw Issue.unavailable}
+        return try offer(bytes,title:title,epic:epic)
+    }
+    static func lowMark(amount:Int?,low:Int?,samples:[Int])->String? {
+        guard let amount,amount>=0 else {return nil}
+        let previous=samples.min()
+        guard let floor=[low,previous].compactMap({$0}).min() else {return nil}
+        if amount<floor || (amount==floor && previous.map({$0>amount})==true) {return "追踪新低"}
+        if amount==floor,previous==amount {return "持平最低"}
+        return nil
     }
 }

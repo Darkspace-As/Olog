@@ -34,6 +34,7 @@ struct AccountPanel:View {
     @State private var confirm=false
     @State private var plan:AccountImport?
     @State private var comparison=0
+    @State private var playback:AccountPlayback?
     @State private var profileGeneration = UUID()
     @State private var compareFailed=false
 
@@ -50,7 +51,8 @@ struct AccountPanel:View {
     }
     private var needsID:Bool {profile.site == .psn || profile.site == .xbox}
     private var displayLibrary:[Candidate] {
-        profile.site == .epic && !includeMissing && !selectingGames ? profile.library.filter(\.hasEpicCover):profile.library
+        let source=playback.map{profile.library.map($0.displayed)} ?? profile.library
+        return profile.site == .epic && !includeMissing && !selectingGames ? source.filter(\.hasEpicCover):source
     }
     private var filtered:[Candidate] {
         AccountLibraryQuery.filtered(displayLibrary,search:search,time:timeFilter)
@@ -239,7 +241,7 @@ struct AccountPanel:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var matchingArt=false
     @Environment(\.scenePhase) private var scene
-    @MainActor private func fillEpicArtwork() async {
+    @MainActor private func fillCatalogueArtwork() async {
         // Restored accounts still need a fresh local read. Opening a detail
         // page must not override that consent boundary or the automatic checks switch.
         guard base == nil, !web, scene == .active, !matchingArt,
@@ -326,7 +328,7 @@ struct AccountPanel:View {
     }
     private var collection:some View {
         let items=results
-        let longest=profile.library.filter(AccountLibraryOverview.included).compactMap(\.minutes).max() ?? 0
+        let longest=items.compactMap{ShelfReading.value(ordering,minutes:$0.minutes,recent:$0.fortnight,game:$0)}.max() ?? 0
         let expanded=selectingGames || filtering
         let columnCount=GameShelfDensity.columns(grid:showingGrid,portrait:true,regular:widthClass == .regular,accessibility:textSize.isAccessibilitySize)
         let visible=expanded ? items : Array(items.prefix(showingGrid ? 3*columnCount : 6))
@@ -334,9 +336,9 @@ struct AccountPanel:View {
         return LazyVGrid(columns:columns,spacing:showingGrid ? PlayLogUI.tight:PlayLogUI.standard){
             ForEach(visible) { game in
                 Button {
-                    if selectingGames {choose(game)} else {selectedGame=game}
+                    if selectingGames {choose(game)} else {selectedGame=profile.library.first{$0.id==game.id}}
                 } label:{
-                    AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest,showAchievementBadge:!selectingGames)
+                    AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest,ordering:ordering,showAchievementBadge:!selectingGames)
                         .overlay(alignment:.topTrailing) {
                             if selectingGames {
                                 Image(systemName:profile.checked.contains(game.id) ? "checkmark.circle.fill":"circle")
@@ -353,10 +355,10 @@ struct AccountPanel:View {
         }
     }
     private var dashboard:some View {
-        let overview=AccountLibraryOverview(profile.library)
+        let overview=AccountLibraryOverview(playback.map{profile.library.map($0.displayed)} ?? profile.library)
         return ScrollView {
             LazyVStack(alignment:.leading,spacing:PlayLogUI.standard) {
-                PlayerBanner(profile,value:value)
+                PlayerBanner(profile,value:value,playback:playback)
                 if base == nil && (plan != nil || compareFailed) { importSummary }
                 if lookup != nil {HStack {ProgressView();Text("正在读取公开游戏库");Spacer();Button("停止"){lookup=nil;publicAssociation=nil}}.font(.caption)}
                 if !message.isEmpty {Text(message).font(.footnote).foregroundStyle(.secondary)}
@@ -391,7 +393,7 @@ struct AccountPanel:View {
                 collection.animation(reduced ? nil:.snappy,value:showingGrid)
                 if !filtering && !selectingGames && !overview.games.isEmpty {
                     NavigationLink {
-                        AccountFullLibraryPage(profile:$profile,grid:$grid,local:base==nil,update:{candidate in
+                        AccountFullLibraryPage(profile:$profile,playback:playback,grid:$grid,local:base==nil,update:{candidate in
                             match([candidate.id:candidate.cover])
                         })
                     } label:{
@@ -427,7 +429,7 @@ struct AccountPanel:View {
                 LinearGradient(colors:[profile.site.ink.opacity(0.22),.clear],startPoint:.top,endPoint:.center)
             }.ignoresSafeArea()
         }
-        .modifier(LoadAccountValue(profile:profile,value:$value))
+        .modifier(LoadAccountValue(profile:profile,value:$value,matching:matchingArt))
         .environment(\.colorScheme,.dark)
         .toolbarColorScheme(.dark,for:.navigationBar)
         .safeAreaInset(edge:.bottom) {
@@ -454,10 +456,12 @@ struct AccountPanel:View {
         compareFailed=false
         do {
             let value=try await Task.detached(priority:.userInitiated) {
-                snapshot.importPlan(existing:try LocalJournal.read())
+                let rows=try LocalJournal.read()
+                return (snapshot.importPlan(existing:rows),AccountPlayback(snapshot,rows:rows))
             }.value
             guard !Task.isCancelled,generation==comparison else {return}
-            plan=value
+            plan=value.0
+            playback=value.1
         } catch {
             guard !Task.isCancelled,generation==comparison else {return}
             compareFailed=true
@@ -638,7 +642,7 @@ struct AccountPanel:View {
                 do {try await Task.sleep(for:.milliseconds(100))}catch{return}
             }
             guard !Task.isCancelled else {return}
-            await fillEpicArtwork()
+            await fillCatalogueArtwork()
         }
         .task(id:lookup) {await checkPublic()}
         .onChange(of: scene) { _, phase in

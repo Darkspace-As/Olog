@@ -28,8 +28,9 @@ struct PlayBreakdown: Identifiable {
     }
 
     // Split the union at real local hour boundaries, including daylight saving changes.
-    static func times(_ rows: [Session], calendar: Calendar) -> [Self] {
-        var values = [Int](repeating: 0, count: 6)
+    static func times(_ rows: [Session], calendar: Calendar, hourly:Bool=false) -> [Self] {
+        let step=hourly ? 1:4
+        var values = [Int](repeating: 0, count: 24/step)
         var boundary = 0
         for row in rows.filter(\.countsAsPlay).sorted(by: { $0.start < $1.start }) {
             var t = max(row.start, boundary)
@@ -39,11 +40,14 @@ struct PlayBreakdown: Identifiable {
                 guard let hour = calendar.dateInterval(of: .hour, for: date), !Task.isCancelled else { break }
                 let next = min(row.end, Int(hour.end.timeIntervalSince1970))
                 guard next > t else { break }
-                values[calendar.component(.hour, from: date) / 4] += next - t
+                values[calendar.component(.hour, from: date) / step] += next - t
                 t = next
             }
         }
-        return values.enumerated().map { Self(title: String(format: "%02d–%02d", $0.offset * 4, $0.offset * 4 + 4), value: $0.element) }
+        return values.enumerated().map { index,seconds in
+            let title=hourly ? String(format:"%02d:00",index):String(format:"%02d–%02d",index*step,index*step+step)
+            return Self(title:title,value:seconds)
+        }
     }
 
     static func genres(_ ranking: [ReportRanking], metadata: [PersonalIdentity: GameMetadata], catalogue: [PersonalIdentity: [String]]) -> [Self] {

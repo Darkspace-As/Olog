@@ -303,6 +303,7 @@ struct DayActivitySnapshot {
 struct DayTimelineRow:View {
     let event:DayActivitySnapshot.Event
     let first,last:Bool
+    var compact=false
     @Environment(\.playlogAccent) private var accent
     @Environment(\.dynamicTypeSize) private var type
     private var title:String {
@@ -332,7 +333,7 @@ struct DayTimelineRow:View {
         let clock=Date(timeIntervalSince1970:Double(event.stamp)).formatted(.dateTime.hour(.twoDigits(amPM:.omitted)).minute())
         HStack(spacing:10) {
             if !type.isAccessibilitySize {
-                Text(clock).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(clock).font((compact ? Font.caption2:.caption).monospacedDigit()).foregroundStyle(.secondary)
             }
             ZStack {
                 VStack(spacing:0) {
@@ -350,7 +351,7 @@ struct DayTimelineRow:View {
                 if type.isAccessibilitySize && event.kind == .play {Text(shortTime(event.seconds)).font(.caption.bold())}
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,10)
             if !type.isAccessibilitySize && event.kind == .play {
-                Text(shortTime(event.seconds)).font(.caption.bold().monospacedDigit()).foregroundStyle(accent)
+                Text(shortTime(event.seconds)).font((compact ? Font.caption2:.caption).bold().monospacedDigit()).foregroundStyle(accent)
             }
         }.accessibilityElement(children:.combine)
          .listRowInsets(EdgeInsets(top:0,leading:14,bottom:0,trailing:14))
