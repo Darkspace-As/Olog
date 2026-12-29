@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+[Build 22 · 日期范围、年度统计与个人页回归](product/PLAYLOG-BUILD22.md)
+
 [Build 21 · A–J 改动、操作与验收](product/PLAYLOG-BUILD21.md)
 
 [Build 20 后续 · Steam 同步、平台栏与成就](product/PLAYLOG-BUILD20-FOLLOWUP.md)

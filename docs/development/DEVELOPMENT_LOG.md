@@ -1,5 +1,9 @@
 # PlayLog 开发日志与执行计划
 
+## 2026-12-29 · 踪迹切换与年度统计
+
+[Build 22 · 日期范围、年度统计与个人页回归](../product/PLAYLOG-BUILD22.md)
+
 ## 2026-12-29 · 游戏界面与数据联动
 
 [Build 21 · A–J 改动、操作与验收](../product/PLAYLOG-BUILD21.md)
