@@ -39,6 +39,32 @@ func daily(_ rows: [Session], count: Int, ending: Date = .now, calendar: Calenda
     }
 }
 
+/// Calendar-day boundaries keep both compact pickers stable across redraws.
+/// A single range survives switching between the three footprint sections.
+struct FootprintRange: Equatable {
+    var custom = false
+    private(set) var first: Date
+    private(set) var last: Date
+    init(now: Date = .now, calendar: Calendar = .current) {
+        last = calendar.startOfDay(for: now)
+        first = calendar.date(byAdding: .day, value: -29, to: last) ?? last
+    }
+
+    mutating func setStart(_ date: Date, calendar: Calendar = .current) {
+        first = min(last, calendar.startOfDay(for: date))
+    }
+    mutating func setEnd(_ date: Date, today: Date = .now, calendar: Calendar = .current) {
+        last = min(calendar.startOfDay(for: today), max(first, calendar.startOfDay(for: date)))
+        first = min(first, last)
+    }
+    func days(for anchor: Date, calendar: Calendar) -> ClosedRange<Date> {
+        guard !custom, let month = calendar.dateInterval(of: .month, for: anchor) else {
+            return first...last
+        }
+        return month.start...calendar.startOfDay(for: month.end.addingTimeInterval(-1))
+    }
+}
+
 /// Calendar structure has no SwiftUI dependency; preserve actual day boundaries,
 /// Monday-first alignment and leap years instead of relying on List cell layout.
 struct ActivityMonth {
