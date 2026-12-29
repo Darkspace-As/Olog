@@ -1190,7 +1190,7 @@ private struct CareerAlbum:View {
             page("成就与纪念") {
                 AchievementPanel(rows:rows,scope:scope,year:year)
                 AnnualCard(year:year,active:report.active,games:report.ranking.count,months:report.months,
-                           completions:report.completions,streak:report.streak)
+                           completions:report.finished,streak:report.streak,pageTitle:"年度游戏回顾")
             }
         }.tabViewStyle(.page(indexDisplayMode:.always)).indexViewStyle(.page(backgroundDisplayMode:.always))
             .modifier(PlayLogPageChrome(title:"年度游戏回顾")).modifier(PlayLogPageSurface())
