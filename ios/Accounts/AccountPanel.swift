@@ -178,7 +178,7 @@ struct AccountPanel:View {
         Section {
             HStack(spacing:14) {
                 PhotosPicker(selection:$photo,matching:.images) {
-                    VStack {AccountBadge(profile:profile);Text("换头像").font(.caption)}
+                    VStack {AccountBadge(profile:profile);Text("换头像").font(PlayLogUI.secondaryFont)}
                 }.buttonStyle(.borderless)
                     .contextMenu {
                         if profile.portrait != nil {
@@ -188,9 +188,9 @@ struct AccountPanel:View {
                         }
                     }
                 VStack(alignment:.leading,spacing:4) {
-                    Text(profile.display).font(.headline)
-                    Text(profile.site.rawValue+" · "+profile.alias).font(.subheadline).foregroundStyle(.secondary)
-                    Text(profile.status).font(.caption).foregroundStyle(profile.issue==nil ? Color.secondary : .orange)
+                    Text(profile.display).font(PlayLogUI.sectionTitle)
+                    Text(profile.site.rawValue+" · "+profile.alias).font(PlayLogUI.bodyFont).foregroundStyle(.secondary)
+                    Text(profile.status).font(PlayLogUI.secondaryFont).foregroundStyle(profile.issue==nil ? Color.secondary : .orange)
                 }
             }
             if let owner=profile.externalID {LabeledContent("玩家标识",value:owner)}
@@ -225,12 +225,12 @@ struct AccountPanel:View {
                     .accessibilityIdentifier("account.public.automatic")
                 if profile.needsPublicIdentity {
                     Label("GOG 尚未返回玩家编号，请手动更新公开游戏",systemImage:"person.crop.circle.badge.questionmark")
-                        .foregroundStyle(.secondary).font(.subheadline)
+                        .foregroundStyle(.secondary).font(PlayLogUI.bodyFont)
                 } else if profile.accessIssue?.requiresConfirmation == true {
                     Label("请先手动更新并核对玩家，再重新开启",systemImage:"lock.circle")
-                        .foregroundStyle(.orange).font(.subheadline)
+                        .foregroundStyle(.orange).font(PlayLogUI.bodyFont)
                 } else if profile.publicRefreshEnabled {
-                    GamePublicStatusLabel(account:profile).font(.subheadline).foregroundStyle(.secondary)
+                    GamePublicStatusLabel(account:profile).font(PlayLogUI.bodyFont).foregroundStyle(.secondary)
                 }
             }
         } footer: {
@@ -362,16 +362,16 @@ struct AccountPanel:View {
             LazyVStack(alignment:.leading,spacing:PlayLogUI.standard) {
                 PlayerBanner(profile,value:value,playback:playback)
                 if base == nil && (plan != nil || compareFailed) { importSummary }
-                if lookup != nil {HStack {ProgressView();Text("正在读取公开游戏库");Spacer();Button("停止"){lookup=nil;publicAssociation=nil}}.font(.caption)}
+                if lookup != nil {HStack {ProgressView();Text("正在读取公开游戏库");Spacer();Button("停止"){lookup=nil;publicAssociation=nil}}.font(PlayLogUI.secondaryFont)}
                 if !message.isEmpty {Text(message).font(.footnote).foregroundStyle(.secondary)}
                 if let issue=profile.issue,issue != profile.status,message.isEmpty {
-                    Label(issue,systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                    Label(issue,systemImage:"exclamationmark.triangle").font(PlayLogUI.secondaryFont).foregroundStyle(.orange)
                 }
                 if profile.site == .steam && canReadPublic && profile.issue != nil {
                     Button {openWeb()} label:{Label("通过 Steam 登录更新",systemImage:"person.crop.circle.badge.checkmark")}
                         .disabled(lookup != nil)
                 }
-                if profile.site == .psn {Text("更新会将此 ID 发送给第三方 PSNProfiles。").font(.caption).foregroundStyle(.secondary)}
+                if profile.site == .psn {Text("更新会将此 ID 发送给第三方 PSNProfiles。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
                 let extras=profile.library.filter{$0.productKind=="dlc" || $0.productKind=="other"}
                 if !extras.isEmpty {
                     NavigationLink {
@@ -385,7 +385,7 @@ struct AccountPanel:View {
                                     game.artwork(profile.site).frame(width:80,height:45).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                                     Text(game.displayTitle)
                                     Spacer()
-                                    Text(game.productKind=="dlc" ? "DLC":"其他").font(.caption).foregroundStyle(.secondary)
+                                    Text(game.productKind=="dlc" ? "DLC":"其他").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                 }
                             }
                         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"扩展与其他商品"))
@@ -402,7 +402,7 @@ struct AccountPanel:View {
                         HStack(spacing:5) {
                             Text("全部游戏")
                             Image(systemName:"chevron.right").font(.caption2.bold())
-                        }.font(.subheadline).frame(maxWidth:.infinity,minHeight:44)
+                        }.font(PlayLogUI.bodyFont).frame(maxWidth:.infinity,minHeight:44)
                             .background(.white.opacity(0.065),in:.rect(cornerRadius:PlayLogUI.compactRadius))
                     }.buttonStyle(.plain).accessibilityIdentifier("account.games.expand")
                 }
@@ -418,7 +418,7 @@ struct AccountPanel:View {
                             HStack {
                                 Spacer()
                                 Text(profile.site == .psn ? "全部奖杯":"全部成就")
-                                Image(systemName:"chevron.right").font(.caption2)
+                                Image(systemName:"chevron.right").font(PlayLogUI.noteFont)
                                 Spacer()
                             }.font(.caption.bold()).foregroundStyle(.secondary).frame(minHeight:32)
                         }.padding(12).background(.white.opacity(0.05),in:.rect(cornerRadius:7)).contentShape(Rectangle())
@@ -450,7 +450,7 @@ struct AccountPanel:View {
             }
         } else if compareFailed {
             Button("本机游戏库暂不可读取，点此重试") {comparison+=1}
-        } else { ProgressView("正在核对游戏库") }
+        } else { GameLoadingLine("正在核对游戏库") }
     }
     @MainActor private func compareLibrary() async {
         guard base==nil,!profile.library.isEmpty else {return}
@@ -808,13 +808,13 @@ struct ImportSummary:View {
                     HStack {
                         Label("核对入库",systemImage:"tray.and.arrow.down").fixedSize()
                         Spacer()
-                        Text(pending).font(.caption).fixedSize()
+                        Text(pending).font(PlayLogUI.secondaryFont).fixedSize()
                     }
                     VStack(alignment:.leading,spacing:4) {
                         Label("核对入库",systemImage:"tray.and.arrow.down")
-                        Text(pending).font(.caption).fixedSize(horizontal:false,vertical:true)
+                        Text(pending).font(PlayLogUI.secondaryFont).fixedSize(horizontal:false,vertical:true)
                     }
-                }.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity,minHeight:34)
+                }.font(PlayLogUI.itemTitle).frame(maxWidth:.infinity,minHeight:34)
             }.buttonStyle(.glass).tint(site.ink)
                 .accessibilityValue("已选 \(selected) 款").accessibilityIdentifier("account.review")
         }

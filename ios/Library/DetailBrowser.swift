@@ -74,13 +74,11 @@ struct DetailBrowser:View {
                 Label(address.host ?? title,systemImage:"lock").lineLimit(1)
                 Spacer()
                 if session.loading {ProgressView().controlSize(.mini)}
-            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal).frame(height:32)
+            }.font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).padding(.horizontal).frame(height:32)
             Divider()
             DetailWebContent(session:session).overlay {
                 if session.failed {
-                    ContentUnavailableView {
-                        Label("网页暂时无法载入",systemImage:"network.slash")
-                    } description: {Text(address.host ?? title)} actions:{Button("重新载入"){session.open(address)}}
+                    GameStateView("网页暂时无法载入",systemImage:"network.slash",description:Text(address.host ?? title),action:"重新载入"){session.open(address)}
                     .background(.background)
                 }
             }

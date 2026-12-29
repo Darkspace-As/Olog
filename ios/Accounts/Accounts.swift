@@ -555,16 +555,16 @@ struct LoginSheet: View {
                 PlatformMark(site:profile.site,size:16).foregroundStyle(profile.site.ink)
                 Text(store).bold()
                 Text(address).lineLimit(1).foregroundStyle(.secondary)
-            }.font(.caption)
+            }.font(PlayLogUI.secondaryFont)
             if let other=LibrarySite.allCases.first(where:{$0 != profile.site && $0.accepts(browser.url)}) {
                 Text("当前页面属于 "+other.rawValue+"，不能读入 "+store+"。请返回该平台游戏库。")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(PlayLogUI.secondaryFont).foregroundStyle(.orange)
             }
             StoreBrowser(browser:browser,error:$error)
             if !automaticLocal {
             Text(automaticAllowed && profile.accessIssue?.requiresConfirmation != true
                  ? profile.site.hint:"自动检查已暂停，可点“读取游戏”。")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             if profile.page != nil {
                 HStack {
                     Button(profile.site.console ? "返回平台主页" : "返回 "+store+" 游戏库") {visitLibrary()}.disabled(busy)
@@ -598,22 +598,22 @@ struct LoginSheet: View {
         }
         if items.count>observed.count {
             LabeledContent("本次未显示，已保留",value:"\(items.count-observed.count) 项")
-            Text("已选数量包含历史勾选，可在下方分开核对。").font(.caption)
+            Text("已选数量包含历史勾选，可在下方分开核对。").font(PlayLogUI.secondaryFont)
         }
     }
     @ViewBuilder private var readingActions:some View {
         LabeledContent("本次含封面地址",value:"\(observedCovers) / \(observed.count) 项")
         if profile.site == .epic {
-            Text("按商品去重，匹配后优先显示 Steam 封面。").font(.caption).foregroundStyle(.secondary)
+            Text("按商品去重，匹配后优先显示 Steam 封面。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }else{
             Button("返回账号网页",action:continueReading).buttonStyle(.bordered)
         }
         if importResult.isEmpty {
-            Text("请确认账号后保存。").font(.caption).foregroundStyle(.secondary)
+            Text("请确认账号后保存。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }
         if profile.site == .epic {
             Text("已识别的 DLC 与其他商品保存在账号的独立列表。无法分类的订单保留 Epic 原始来源。")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }
         selectionList
     }
@@ -645,7 +645,7 @@ struct LoginSheet: View {
             ZStack {
                 Color.black.opacity(0.35).ignoresSafeArea()
                 VStack(alignment:.leading,spacing:15) {
-                    HStack {ProgressView();Text("更新 "+store+" 账号").font(.headline)}
+                    HStack {ProgressView();Text("更新 "+store+" 账号").font(PlayLogUI.sectionTitle)}
                     Divider()
                     Label("已进入平台页面",systemImage:"checkmark.circle.fill")
                     Label(progressText,systemImage:sending ? "checkmark.circle.fill":"arrow.triangle.2.circlepath")
@@ -654,7 +654,7 @@ struct LoginSheet: View {
                         ProgressView(value:Double(min(readCount,reportedTotal)),total:Double(reportedTotal))
                     } else { ProgressView().progressViewStyle(.linear) }
                     if !sending {Button("停止读取"){Task{await stopReading()}}.buttonStyle(.bordered).frame(minHeight:PlayLogUI.touchTarget)}
-                }.font(.subheadline).padding(PlayLogUI.section).frame(maxWidth:320)
+                }.font(PlayLogUI.bodyFont).padding(PlayLogUI.section).frame(maxWidth:320)
                  .background(.regularMaterial,in:.rect(cornerRadius:PlayLogUI.featureRadius)).padding()
             }
         }
@@ -667,7 +667,7 @@ struct LoginSheet: View {
                     if busy || !items.isEmpty || !error.isEmpty {
                         VStack(spacing:24) {
                             PlatformMark(site:profile.site,size:40)
-                            Text(!error.isEmpty ? "读取失败":(busy ? "正在读取 "+store:"读取完成")).font(.title2.bold())
+                            Text(!error.isEmpty ? "读取失败":(busy ? "正在读取 "+store:"读取完成")).font(PlayLogUI.pageTitle)
                             if busy {
                                 Text(progressText).monospacedDigit()
                                 if reportedTotal>0 {ProgressView(value:min(1,Double(readCount)/Double(reportedTotal)))}
@@ -932,7 +932,7 @@ struct Accounts: View {
         let authorized=browsers.filter(\.hasPublicOptIn)
         if pendingRevocation {
             Label("上次关闭未确认。相关账号已暂停检查，请重新关闭。",systemImage:"exclamationmark.triangle")
-                .font(.subheadline).accessibilityIdentifier("accounts.public.pendingRevocation")
+                .font(PlayLogUI.bodyFont).accessibilityIdentifier("accounts.public.pendingRevocation")
         }
         if authorized.count>1 {
             Menu {
@@ -1144,9 +1144,9 @@ struct Accounts: View {
             HStack(spacing:PlayLogUI.small) {
                 if let site=LibrarySite(rawValue:item.platform) {PlatformMark(site:site,size:28)}
                 VStack(alignment:.leading,spacing:4) {
-                    Text(item.platform+" · "+item.account).font(.subheadline.bold())
-                    Text(item.displayType+" · "+(profile?.regionLabel ?? "地区未提供")).font(.caption).foregroundStyle(.secondary)
-                    Text(item.synced>0 ? Date(timeIntervalSince1970:Double(item.synced)).formatted(date:.abbreviated,time:.shortened):"成功时间未记录").font(.caption2).foregroundStyle(.secondary)
+                    Text(item.platform+" · "+item.account).font(PlayLogUI.itemTitle)
+                    Text(item.displayType+" · "+(profile?.regionLabel ?? "地区未提供")).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
+                    Text(item.synced>0 ? Date(timeIntervalSince1970:Double(item.synced)).formatted(date:.abbreviated,time:.shortened):"成功时间未记录").font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text(item.games.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -1199,9 +1199,9 @@ struct Accounts: View {
                 }.frame(width:42,height:42).clipShape(.rect(cornerRadius:8))
                 VStack(alignment:.leading,spacing:3) {
                     Text(link.name ?? "Steam 账号").bold()
-                    Text("Steam · "+String(link.uid.suffix(6))).font(.caption).foregroundStyle(.secondary)
+                    Text("Steam · "+String(link.uid.suffix(6))).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     Text((link.synced > 0 ? "\(link.games) 款" : "未读到游戏")+" · "+(link.automatic == 1 ? "自动同步":"已暂停"))
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if syncing.contains(link.uid) { ProgressView() }
@@ -1222,7 +1222,7 @@ struct Accounts: View {
             }
             if link.failed == 1 {
                 Text(link.synced > 0 ? "最近同步失败，已保留此前数据。" : "账号已连接。请检查游戏详情可见性，无需重新登录。")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 Button("重试同步") { Task { await manage(link,"refresh") } }
                     .buttonStyle(.bordered).disabled(syncing.contains(link.uid))
             }
@@ -1368,12 +1368,12 @@ struct Accounts: View {
                 HStack(spacing:10) {
                     AccountBadge(profile:item,size:36,preferPlatform:true)
                     VStack(alignment:.leading,spacing:3) {
-                        Text(item.platformName).font(.subheadline.bold()).lineLimit(1)
+                        Text(item.platformName).font(PlayLogUI.itemTitle).lineLimit(1)
                         if let source=imports(for:item).first {
                             Text("\(source.games) 款").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                         if base==nil && item.hasPublicOptIn {
-                            GamePublicStatusLabel(account:item).font(.caption).foregroundStyle(.secondary)
+                            GamePublicStatusLabel(account:item).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                         }
                     }
                     Spacer(minLength:0)
@@ -1402,7 +1402,7 @@ struct Accounts: View {
         } label:{
             HStack(spacing:12) {
                 PlatformMark(site:site,size:26)
-                Text(site.rawValue).font(.headline)
+                Text(site.rawValue).font(PlayLogUI.sectionTitle)
                 Spacer()
                 Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
                 Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
@@ -1489,12 +1489,12 @@ struct Accounts: View {
                 Section {
                     if !automaticAllowed {
                         Label("自动检查已暂停，仍可手动更新",systemImage:"pause.circle")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(PlayLogUI.bodyFont).foregroundStyle(.secondary)
                     }
                     if refreshingID != nil {
                         HStack {ProgressView();Text(progress);Spacer();Button("停止"){stopRefresh()}}
                     } else {
-                        if !progress.isEmpty {Text(progress).font(.caption).foregroundStyle(.secondary)}
+                        if !progress.isEmpty {Text(progress).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
                         publicRefreshActions
                     }
                     revocationActions
@@ -1518,7 +1518,7 @@ struct Accounts: View {
                     Button {readProfiles()} label:{Label("账号暂不可写入 · 重试",systemImage:"arrow.clockwise")}
                 }
             }
-            if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if !message.isEmpty { Text(message).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary) }
             if !attempt.isEmpty { Button("取消等待",role:.cancel) { attempt = "";message = "已停止等待。若已完成授权，账号将在刷新后显示。" } }
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"导入来源"))
         .toolbar {
@@ -1536,7 +1536,7 @@ struct Accounts: View {
             if initialPlayer != nil {
                 if let item=route {panel(item)}
                 else if presented {
-                    ContentUnavailableView("无法读取账号",systemImage:"person.crop.circle.badge.exclamationmark",
+                    GameStateView("无法读取账号",systemImage:"person.crop.circle.badge.exclamationmark",
                         description:Text(message.isEmpty ? "账号已移除或档案已切换":message))
                 } else {ProgressView()}
             } else {sourcesList}
@@ -1704,8 +1704,8 @@ struct AccountPresentationPage:View {
                     HStack {
                         AccountBadge(profile:account)
                         VStack(alignment:.leading,spacing:3) {
-                            Text(account.bannerTitle).font(.subheadline.bold())
-                            Text(account.site.rawValue+" · "+account.alias).font(.caption).foregroundStyle(.secondary)
+                            Text(account.bannerTitle).font(PlayLogUI.itemTitle)
+                            Text(account.site.rawValue+" · "+account.alias).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button {
@@ -1811,7 +1811,7 @@ struct SteamImportScreen:View {
                     .contentTransition(.numericText())
                 if finished || failed {
                     Image(systemName:failed || partial ? "exclamationmark.circle.fill":(available ? "checkmark.circle.fill":"minus.circle"))
-                        .font(.caption).foregroundStyle(tone)
+                        .font(PlayLogUI.secondaryFont).foregroundStyle(tone)
                 }
             }
             if active && !failed && status.fraction(item)==nil {
@@ -1828,14 +1828,14 @@ struct SteamImportScreen:View {
                     HStack {
                         PlatformMark(site:.steam,size:32)
                         Text(status.failure != nil ? "读取失败":(status.done ? (status.missing>0 || status.supplementalIssue ? "已部分同步":"读取完成"):"正在同步 Steam"))
-                            .font(.title2.bold())
+                            .font(PlayLogUI.pageTitle)
                     }.padding(.top,24)
                     ForEach(SteamImportStatus.Stage.allCases,id:\.rawValue) {row($0)}
                     if status.missing>0 {
                         Text("还有 \(status.missing) 款待补读，已有记录已保留。").font(.callout).foregroundStyle(.orange)
                     }
                     if status.supplementalIssue {
-                        Text("游戏库已保存，部分附加资料暂未更新").font(.caption).foregroundStyle(.secondary)
+                        Text("游戏库已保存，部分附加资料暂未更新").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                     }
                     if let problem=status.failure {
                         Text(problem).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
@@ -2203,6 +2203,27 @@ struct SteamLoginSession:View {
     }
 }
 
+private struct LibraryDiagnosticGroup:View {
+    let title:String
+    let items:[Candidate]
+    @State private var query=""
+    var body:some View {
+        if !items.isEmpty {
+            NavigationLink {
+                let matches=items.filter{query.isEmpty || $0.displayTitle.localizedCaseInsensitiveContains(query) || $0.appId.contains(query)}
+                List(matches) { item in
+                    VStack(alignment:.leading,spacing:PlayLogUI.tiny) {
+                        Text(item.displayTitle).font(PlayLogUI.itemTitle)
+                        Text(item.appId).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:title))
+                 .searchable(text:$query,prompt:"搜索名称或编号")
+                 .overlay {if matches.isEmpty {GameStateView.search(text:query)}}
+            } label:{LabeledContent(title,value:"\(items.count) 款")}
+        }
+    }
+}
+
 private struct PlatformSyncOverview: View {
     let accounts:[BrowserProfile]
     let retry:(BrowserProfile)->Void
@@ -2215,28 +2236,21 @@ private struct PlatformSyncOverview: View {
                     if let last=profile.lastRead {
                         LabeledContent("最近读取",value:last.formatted(date:.abbreviated,time:.shortened))
                     }
-                    let included=profile.library.filter(AccountLibraryOverview.included)
-                    let missing=included.filter{$0.minutes==nil}
-                    let covers=included.filter{$0.cover.isEmpty && $0.catalogueID(for:profile.site)==nil}
-                    if !included.isEmpty {
-                        LabeledContent("平台时长",value:"\(included.count-missing.count) / \(included.count) 款")
-                        LabeledContent("封面来源",value:"\(included.count-covers.count) / \(included.count) 款")
-                        let retained=profile.library.filter{profile.observedFields != nil && profile.observedFields?[$0.id]==nil}
-                        if !retained.isEmpty {
-                            DisclosureGroup("本次未返回 · 已保留 \(retained.count) 款") {
-                                ForEach(retained,id:\.id){game in Text(game.displayTitle).font(.subheadline)}
-                            }
-                        }
-                        if !missing.isEmpty {
-                            DisclosureGroup("缺少平台时长") {
-                                ForEach(missing,id:\.id){game in Text(game.displayTitle).font(.subheadline)}
-                            }
-                        }
+                    let report=AccountLibraryOverview.Diagnostics(profile)
+                    if report.count>0 {
+                        LabeledContent("平台时长",value:"\(report.count-report.missingTime.count) / \(report.count) 款")
+                        LabeledContent("封面来源",value:"\(report.count-report.missingArt.count) / \(report.count) 款")
+                        LabeledContent("成就数据",value:"\(report.count-report.missingProgress.count) / \(report.count) 款")
+                        LibraryDiagnosticGroup(title:"本次未返回 · 已保留",items:report.retained)
+                        LibraryDiagnosticGroup(title:"缺少平台时长",items:report.missingTime)
+                        LibraryDiagnosticGroup(title:"缺少封面来源",items:report.missingArt)
+                        LibraryDiagnosticGroup(title:"成就进度未知",items:report.missingProgress)
                     }
                     if let gap=profile.pendingSteamCount,let total=profile.steamScanTotal {
                         ProgressView(value:Double(total-gap),total:Double(total)) {
                             Text("上次读取 \(total-gap) / \(total)").monospacedDigit()
                         }.tint(.orange)
+                        Text("平台总数相差 \(gap) 项，未提供缺失编号。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                         Button("补读 \(gap) 款",systemImage:"arrow.clockwise") {
                             retry(profile)
                             dismiss()
@@ -2246,7 +2260,7 @@ private struct PlatformSyncOverview: View {
                         if let count=profile.steamWishlistCount {LabeledContent("心愿单",value:"\(count) 款")}
                         if let names=profile.steamCartTitles,!names.isEmpty {
                             DisclosureGroup("购物车 · \(names.count) 项") {
-                                ForEach(names.indices,id:\.self) { index in Text(names[index]).font(.subheadline) }
+                                ForEach(names.indices,id:\.self) { index in Text(names[index]).font(PlayLogUI.bodyFont) }
                             }
                         } else if let count=profile.steamCartCount {LabeledContent("购物车",value:"\(count) 项")}
                     }

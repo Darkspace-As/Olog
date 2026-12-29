@@ -418,8 +418,8 @@ struct PlatformCapabilitiesPage:View {
                 HStack(alignment:.top,spacing:12) {
                     PlatformMark(site:site,size:24).foregroundStyle(site.ink).frame(width:38,height:38)
                     VStack(alignment:.leading,spacing:5) {
-                        Text(site == .nintendo ? "Nintendo Switch":site.rawValue).font(.headline)
-                        Text(capability(site)).font(.subheadline).foregroundStyle(.secondary)
+                        Text(site == .nintendo ? "Nintendo Switch":site.rawValue).font(PlayLogUI.sectionTitle)
+                        Text(capability(site)).font(PlayLogUI.bodyFont).foregroundStyle(.secondary)
                     }
                 }.padding(.vertical,4)
             }

@@ -119,6 +119,11 @@ enum PlayLogLayout: String, CaseIterable, Identifiable {
 /// surfaces, but not invent square cards or unrelated spacing scales.
 enum PlayLogUI {
     // Relative styles follow the user's text size, including accessibility sizes.
+    static let pageTitle = Font.title2.weight(.bold)
+    static let sectionTitle = Font.headline.weight(.semibold)
+    static let bodyFont = Font.subheadline
+    static let secondaryFont = Font.caption
+    static let largeValue = Font.system(.title2,design:.rounded,weight:.semibold).monospacedDigit()
     static let itemTitle = Font.subheadline.weight(.semibold)
     static let valueFont = Font.system(.headline,design:.rounded,weight:.semibold).monospacedDigit()
     static let columnFont = Font.caption.monospacedDigit()
@@ -138,7 +143,7 @@ enum PlayLogUI {
     static let compactRadius: CGFloat = 10
     static let controlRadius: CGFloat = 13
     static let compactHeight: CGFloat = 38
-    static let cardRadius: CGFloat = 21
+    static let cardRadius: CGFloat = panelRadius
     static let featureRadius: CGFloat = 24
     static let coverRadius: CGFloat = 12
     static let touchTarget: CGFloat = 44
@@ -155,16 +160,25 @@ enum PlayLogUI {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var insideGameCard = false
+}
+
 struct PlayLogCard: ViewModifier {
+    @Environment(\.insideGameCard) private var nested
     @Environment(\.playlogLayout) private var layout
     @Environment(\.playlogPalette) private var palette
     var hero = false
     var inset: CGFloat = PlayLogUI.standard
     func body(content: Content) -> some View {
-        content.padding(inset)
+        if nested && !hero {
+            content.frame(maxWidth:.infinity,alignment:.leading)
+        } else {
+        content.environment(\.insideGameCard,true).padding(inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(hero ? layout.heroSurface(palette) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
                         in: RoundedRectangle(cornerRadius: layout.radius, style: .continuous))
+        }
     }
 }
 
@@ -211,7 +225,7 @@ struct PlayLogEqualMetricRow: Layout {
 struct PlayLogSectionHeading: View {
     let title:String
     var body:some View {
-        Text(title).font(.headline)
+        Text(title).font(PlayLogUI.sectionTitle)
             .fixedSize(horizontal:false,vertical:true)
             .frame(maxWidth:.infinity,alignment:.leading)
             .accessibilityAddTraits(.isHeader)
@@ -416,7 +430,7 @@ struct PlayLogPageChrome: ViewModifier {
     let title: String
     var root = false
     @ViewBuilder func body(content:Content) -> some View {
-        let page = content.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        let page = content.environment(\.insideGameCard,false).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         if root {
             page
         } else {
@@ -429,7 +443,7 @@ struct PlayLogPageSurface: ViewModifier {
     @Environment(\.playlogLayout) private var layout
     @Environment(\.playlogPalette) private var palette
     func body(content:Content) -> some View {
-        content.background(layout.surface(palette))
+        content.environment(\.insideGameCard,false).background(layout.surface(palette))
     }
 }
 
@@ -617,6 +631,45 @@ extension EnvironmentValues {
     }
 }
 
+/// Use the same compact presentation in lazy stacks, overlays and lists.
+/// Preserve distinct actions for network errors, empty filters and first use.
+struct GameStateView:View {
+    let title:String
+    let icon:String
+    let detail:Text?
+    let action:String
+    let perform:(()->Void)?
+    init(_ title:String,systemImage:String="wifi.exclamationmark",description:Text?=nil,
+         action:String="重试",perform:(()->Void)?=nil) {
+        self.title=title;icon=systemImage;detail=description;self.action=action;self.perform=perform
+    }
+    static func search(text:String)->Self {
+        Self("没有匹配结果",systemImage:"magnifyingglass",description:text.isEmpty ? nil:Text(text))
+    }
+    var body:some View {
+        VStack(spacing:PlayLogUI.tight) {
+            Image(systemName:icon).font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(title).font(PlayLogUI.itemTitle)
+            if let detail {detail.font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
+            if let perform {
+                Button(action,action:perform).buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .font(PlayLogUI.itemTitle).frame(minHeight:PlayLogUI.touchTarget)
+            }
+        }.multilineTextAlignment(.center).padding(PlayLogUI.section).frame(maxWidth:.infinity)
+    }
+}
+
+struct GameLoadingLine:View {
+    let title:String
+    init(_ title:String){self.title=title}
+    var body:some View {
+        HStack(spacing:PlayLogUI.tight) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text(title).font(PlayLogUI.bodyFont).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity,minHeight:PlayLogUI.touchTarget)
+    }
+}
+
 struct GameLoadingSurface:View {
     let title:String
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -638,11 +691,16 @@ struct GameLoadingSurface:View {
     }
 }
 
+enum GameMotion {
+    static let selection = Animation.snappy(duration:0.24,extraBounce:0)
+}
+
 private struct GameSelectionFeedback<T:Equatable>:ViewModifier {
     let value:T
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @AppStorage("playlog.touchFeedback") private var feedback=true
     func body(content:Content)->some View {
-        content.sensoryFeedback(.selection,trigger:value) { _,_ in feedback }
+        content.animation(reduced ? nil:GameMotion.selection,value:value).sensoryFeedback(.selection,trigger:value) { _,_ in feedback }
     }
 }
 private struct ChangingGameNumber<T:Equatable>:ViewModifier {

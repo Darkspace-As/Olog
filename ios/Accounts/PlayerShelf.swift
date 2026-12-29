@@ -47,9 +47,9 @@ struct PlatformCaption:View {
     var body:some View {
         HStack(spacing:5) {
             if let site=LibrarySite(rawValue:name) {PlatformMark(site:site,size:13)}
-            else {Image(systemName:"gamecontroller").font(.caption2).accessibilityHidden(true)}
+            else {Image(systemName:"gamecontroller").font(PlayLogUI.noteFont).accessibilityHidden(true)}
             Text(name).fixedSize(horizontal:false,vertical:true)
-        }.font(.caption).foregroundStyle(.secondary)
+        }.font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
     }
 }
 
@@ -84,6 +84,23 @@ extension Candidate {
 }
 
 struct AccountLibraryOverview {
+    struct Diagnostics {
+        let count:Int
+        let retained,missingTime,missingArt,missingProgress:[Candidate]
+        init(_ profile:BrowserProfile) {
+            let games=profile.library.filter(AccountLibraryOverview.included)
+            count=games.count
+            let observed=profile.observedFields
+            retained=games.filter{observed != nil && observed?[$0.id]==nil}
+            missingTime=games.filter{TimeFilter.unknown.accepts($0)}
+            missingArt=games.filter { game in
+                guard game.catalogueID(for:profile.site)==nil,game.validatedSteamArtwork==nil else {return false}
+                guard let url=URL(string:game.cover),url.scheme=="https",url.host != nil else {return true}
+                return false
+            }
+            missingProgress=games.filter{!AccountLibraryOverview.validPair($0)}
+        }
+    }
     struct Bucket: Identifiable {
         let id: Int
         let label: String
@@ -402,7 +419,7 @@ struct AccountTimeDistribution: View {
             let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)):AnyLayout(HStackLayout())
             layout {
                 VStack(alignment:.leading,spacing:2) {
-                    Text("游戏数分布").font(.subheadline.bold())
+                    Text("游戏数分布").font(PlayLogUI.itemTitle)
                     Text("\(bins.reduce(0){$0+$1.count}) 款 · "+(price ? "人民币":"小时"))
                         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -422,14 +439,14 @@ struct AccountTimeDistribution: View {
                             Text(b.count.formatted()).font(.caption2.monospacedDigit()).contentTransition(.numericText())
                             RoundedRectangle(cornerRadius:3).fill((price ? Color.mint:.orange).gradient)
                                 .frame(maxWidth:24).frame(height:b.count==0 ? 0:max(2,96*CGFloat(b.count)/CGFloat(max(1,peak))))
-                            Text(b.label).lineLimit(1).minimumScaleFactor(0.6).font(.caption2).foregroundStyle(.secondary)
+                            Text(b.label).lineLimit(1).minimumScaleFactor(0.6).font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity).accessibilityElement(children:.combine)
                     }
                 }.frame(height:135,alignment:.bottom).background {
                     VStack(spacing:0) {ForEach(0..<4,id:\.self){_ in Spacer();Divider()}}.padding(.bottom,20)
                 }
             }
-        }.animation(reduced ? nil:.snappy,value:price)
+        }.animation(reduced ? nil:GameMotion.selection,value:price)
         .padding(12).background(.white.opacity(0.06),in:.rect(cornerRadius:7))
     }
 }
@@ -442,9 +459,9 @@ struct AccountAchievementSummary: View {
         VStack(alignment:.leading,spacing:10) {
             let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)):AnyLayout(HStackLayout())
             layout {
-                Text(site == .psn ? "我的奖杯":"我的成就").font(.headline).accessibilityIdentifier("account.progress.heading")
-                Text("解锁 "+(overview.knownEarned?.formatted() ?? "—")).font(.caption)
-                Text("完成度 "+(overview.completion.map{$0.formatted(.percent.precision(.fractionLength(1)))} ?? "—")).font(.caption)
+                Text(site == .psn ? "我的奖杯":"我的成就").font(PlayLogUI.sectionTitle).accessibilityIdentifier("account.progress.heading")
+                Text("解锁 "+(overview.knownEarned?.formatted() ?? "—")).font(PlayLogUI.secondaryFont)
+                Text("完成度 "+(overview.completion.map{$0.formatted(.percent.precision(.fractionLength(1)))} ?? "—")).font(PlayLogUI.secondaryFont)
             }
             if let rate=overview.completion {ProgressView(value:rate).tint(.orange)}
             let best=Array(overview.achievements().filter{($0.earned ?? 0)>0}.prefix(6))
@@ -483,7 +500,7 @@ struct AccountAchievementList: View {
                 .frame(width: 84, height: 48)
                 .clipShape(.rect(cornerRadius: PlayLogUI.coverRadius))
             VStack(alignment: .leading, spacing: PlayLogUI.tiny) {
-                Text(game.displayTitle).font(.subheadline.bold())
+                Text(game.displayTitle).font(PlayLogUI.itemTitle)
                 Text(game.trophyLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if let earned = game.earned, let total = game.total, total > 0, earned >= 0, earned <= total {
                     ProgressView(value: Double(earned), total: Double(total))
@@ -627,7 +644,7 @@ struct PlayerBanner:View {
     private func stat(_ value:String,_ caption:String)->some View {
         VStack(alignment:.leading,spacing:2){
             Text(value).font(PlayLogUI.valueFont).monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
-            Text(caption).font(.caption2).opacity(0.77)
+            Text(caption).font(PlayLogUI.noteFont).opacity(0.77)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
     @State private var estimate=AccountValue()
@@ -659,15 +676,15 @@ struct PlayerBanner:View {
                         if let region=profile.declaredRegion {Text(region)}
                     }
                     if profile.issue != nil {Text(profile.readStatus).foregroundStyle(.orange)}
-                }.font(.caption2).opacity(0.88)
+                }.font(PlayLogUI.noteFont).opacity(0.88)
             }
             Spacer(minLength:1)
             if compact {Image(systemName:"chevron.right").font(.caption.bold())}
             else if let d=profile.lastRead {
-                Text("更新于 \(d.formatted(.relative(presentation:.numeric).locale(Locale(identifier:"zh_CN"))))").font(.caption2).opacity(0.8)
+                Text("更新于 \(d.formatted(.relative(presentation:.numeric).locale(Locale(identifier:"zh_CN"))))").font(PlayLogUI.noteFont).opacity(0.8)
                     .accessibilityLabel("上次读取 "+d.formatted()).accessibilityIdentifier("account.synced")
             } else {
-                Text(profile.readStatus).font(.caption2).accessibilityIdentifier("account.synced")
+                Text(profile.readStatus).font(PlayLogUI.noteFont).accessibilityIdentifier("account.synced")
             }
         }
     }
@@ -695,18 +712,18 @@ struct PlayerBanner:View {
                 ForEach(0..<4,id:\.self){i in
                     HStack(spacing:4) {
                         Image(systemName:"trophy.fill").foregroundStyle(colors[i])
-                        Text(["白金","金","银","铜"][i]).font(.caption2)
+                        Text(["白金","金","银","铜"][i]).font(PlayLogUI.noteFont)
                         Text(tiers.isEmpty ? "未知":tiers.map{$0[i]}.reduce(0,+).formatted())
                     }.lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children:.combine)
                 }
             }.font(.caption.bold())
         } else if profile.site != .nintendo || profile.playerCard != nil {
             HStack(spacing:5) {
-                Text("好友 "+(profile.playerCard?.friendCount?.formatted() ?? "未知")).font(.caption2).opacity(0.9)
+                Text("好友 "+(profile.playerCard?.friendCount?.formatted() ?? "未知")).font(PlayLogUI.noteFont).opacity(0.9)
                 if profile.site == .steam,let code=profile.friendCode,!compact {
                     Spacer(minLength:2)
                     Button {UIPasteboard.general.string=code} label:{
-                        Label("好友代码 "+code,systemImage:"doc.on.doc").font(.caption).lineLimit(1)
+                        Label("好友代码 "+code,systemImage:"doc.on.doc").font(PlayLogUI.secondaryFont).lineLimit(1)
                     }.buttonStyle(.plain).accessibilityIdentifier("account.friendCode")
                 }
                 ForEach(Array((profile.playerCard?.friends ?? []).prefix(compact ? 8:4).enumerated()),id:\.offset) { _,text in
@@ -732,14 +749,14 @@ struct PlayerBanner:View {
                     Text(id).monospacedDigit().lineLimit(1).textSelection(.enabled)
                     Button {UIPasteboard.general.string=id} label:{Image(systemName:"doc.on.doc").frame(width:40,height:36)}
                         .accessibilityLabel("复制 ID").buttonStyle(.plain)
-                }.font(.caption)
+                }.font(PlayLogUI.secondaryFont)
             }
             if !compact,profile.site == .steam,profile.steamWishlistCount != nil || profile.steamCartCount != nil {
                 HStack {
                     if let count=profile.steamWishlistCount {Label("心愿单 "+count.formatted(),systemImage:"heart")}
                     Spacer()
                     if let count=profile.steamCartCount {Label("购物车 "+count.formatted(),systemImage:"cart")}
-                }.font(.caption)
+                }.font(PlayLogUI.secondaryFont)
             }
             if profile.site != .nintendo || profile.playerCard != nil {
                 social
@@ -778,7 +795,7 @@ struct AccountDeck:View {
         let active=platform==name
         let site=LibrarySite(rawValue:name)
         return Button {
-            withAnimation(reduced ? nil:.snappy) {select(name)}
+            withAnimation(reduced ? nil:GameMotion.selection) {select(name)}
         } label:{
             Group {
                 if let site { PlatformMark(site:site,size:17) }
@@ -803,7 +820,7 @@ struct AccountDeck:View {
                     HStack(spacing:PlayLogUI.tight) { ForEach(sites,id:\.self) {item($0)} }.scrollTargetLayout()
                 }.contentMargins(.horizontal,PlayLogUI.tight,for:.scrollContent).scrollTargetBehavior(.viewAligned)
                  .onChange(of:platform,initial:true) {_,value in
-                     withAnimation(reduced ? nil:.snappy) {proxy.scrollTo(value,anchor:.center)}
+                     withAnimation(reduced ? nil:GameMotion.selection) {proxy.scrollTo(value,anchor:.center)}
                  }
             }
             if hasPlayers {
@@ -875,7 +892,7 @@ struct AccountLibraryToolbar: View {
     var body:some View {
         VStack(spacing:PlayLogUI.small) {
             HStack {
-                Text("我的游戏").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("我的游戏").font(PlayLogUI.sectionTitle).accessibilityAddTraits(.isHeader)
                 Text(filtering ? "\(count) / \(total)":"\(count)")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer(minLength:PlayLogUI.tiny)
@@ -892,7 +909,7 @@ struct AccountLibraryToolbar: View {
                 } label:{
                     HStack(spacing:3) {
                         Text(timeFilter == .all ? "全部时长":timeFilter.rawValue)
-                        Image(systemName:"chevron.down").font(.caption2)
+                        Image(systemName:"chevron.down").font(PlayLogUI.noteFont)
                     }.font(.caption.bold()).padding(.horizontal,10).frame(height:PlayLogUI.compactHeight).background(.primary.opacity(0.10),in:.rect(cornerRadius:PlayLogUI.controlRadius)).frame(minHeight:44)
                 }.accessibilityIdentifier("account.timeFilter")
                 if !type.isAccessibilitySize {
@@ -901,7 +918,7 @@ struct AccountLibraryToolbar: View {
                 }
             }
             ShelfMetricControls(search:$search,order:$ordering,site:site,identifier:"account.library.search")
-        }.buttonStyle(.borderless).animation(reduced ? nil:.snappy,value:grid)
+        }.buttonStyle(.borderless).animation(reduced ? nil:GameMotion.selection,value:grid)
     }
 }
 
@@ -931,11 +948,11 @@ struct AccountFullLibraryPage: View {
             VStack(alignment:.leading,spacing:PlayLogUI.standard) {
                 AccountLibraryToolbar(count:items.count,total:games.count,search:$search,timeFilter:$timeFilter,ordering:$ordering,grid:$grid,site:profile.site)
                 if items.isEmpty {
-                    ContentUnavailableView("没有匹配的游戏",systemImage:"magnifyingglass")
+                    GameStateView("没有匹配的游戏",systemImage:"magnifyingglass")
                 } else {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:PlayLogUI.tight),count:columns),spacing:showingGrid ? PlayLogUI.tight:PlayLogUI.standard) {
                         ForEach(items){game in
-                            NavigationLink {
+                            GameArtworkLink {
                                 PlayerGamePage(profile:profile,game:profile.library.first(where:{$0.id==game.id}) ?? game,local:local,update:update)
                             } label:{
                                 AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest,ordering:ordering)
@@ -1022,7 +1039,7 @@ struct PlayerGamePage:View {
                             NavigationLink {original} label: {Label("平台档案",systemImage:"person.crop.circle")}
                         }
                     }
-            } else if loading {ProgressView("正在打开游戏详情")}
+            } else if loading {GameLoadingLine("正在打开游戏详情")}
             else {original}
         }.task(id:game.id) {
             defer {loading=false}
@@ -1065,7 +1082,7 @@ private struct PlayerProductRecord:View {
                 if game.earned != nil || game.total != nil {
                     VStack(alignment:.leading,spacing:PlayLogUI.tight) {
                         PlayLogSectionHeading(title:profile.site == .psn ? "奖杯进度":"成就进度")
-                        Text(game.trophyLabel).font(.title2.bold()).monospacedDigit()
+                        Text(game.trophyLabel).font(PlayLogUI.pageTitle).monospacedDigit()
                         if let earned=game.earned,let total=game.total,total>0,earned>=0,earned<=total {
                             ProgressView(value:Double(earned),total:Double(total)).tint(accent)
                         }
@@ -1075,7 +1092,7 @@ private struct PlayerProductRecord:View {
                     Link(destination:url) {
                         HStack(spacing:10) {
                             PlatformMark(site:.epic,size:22)
-                            Text("Epic 商店").font(.subheadline.bold())
+                            Text("Epic 商店").font(PlayLogUI.itemTitle)
                             Spacer()
                             Image(systemName:"arrow.up.right.square")
                         }.modifier(PlayLogCard(inset:PlayLogUI.small))
@@ -1087,9 +1104,9 @@ private struct PlayerProductRecord:View {
                     } label:{
                         HStack {
                             PlatformMark(site:.steam,size:22)
-                            Text(profile.site == .steam ? "游戏资料、DLC 与评测":"Steam 公共资料、DLC 与评测").font(.subheadline.bold())
+                            Text(profile.site == .steam ? "游戏资料、DLC 与评测":"Steam 公共资料、DLC 与评测").font(PlayLogUI.itemTitle)
                             Spacer()
-                            Image(systemName:"chevron.right").font(.caption)
+                            Image(systemName:"chevron.right").font(PlayLogUI.secondaryFont)
                         }.modifier(PlayLogCard(inset:PlayLogUI.small))
                     }.buttonStyle(.plain)
                     NavigationLink {
@@ -1178,7 +1195,7 @@ struct NewPlayerHero:View {
     var body:some View {
         HStack(spacing:6) {
             VStack(alignment:.leading,spacing:10) {
-                Text("导入来源").font(.headline)
+                Text("导入来源").font(PlayLogUI.sectionTitle)
                 Label("添加账号",systemImage:"plus.circle.fill")
                     .font(.caption.bold()).padding(.vertical,6).padding(.horizontal,10)
                     .background(.white.opacity(0.13),in:RoundedRectangle(cornerRadius:PlayLogUI.controlRadius))
@@ -1198,7 +1215,7 @@ struct NewPlayerHero:View {
             }
         }.foregroundStyle(.white).padding(20)
         .background(LinearGradient(colors:[Color(red:0.04,green:0.1,blue:0.21),Color(red:0.13,green:0.24,blue:0.50),.indigo],startPoint:.leading,endPoint:.bottomTrailing))
-        .clipShape(.rect(cornerRadius:10))
+        .clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
     }
 }
 struct PlatformTile:View {
@@ -1272,7 +1289,7 @@ struct BattleCardSettings:View {
             game.artwork(profile.site,resolution:.thumbnail).frame(width:72,height:42)
                 .clipShape(.rect(cornerRadius:PlayLogUI.segmentRadius))
             VStack(alignment:.leading,spacing:3) {
-                Text(game.displayTitle).font(.subheadline.bold()).lineLimit(2)
+                Text(game.displayTitle).font(PlayLogUI.itemTitle).lineLimit(2)
                 Text(shelfHours(game.minutes)+"  ·  "+game.trophyLabel).foregroundStyle(.secondary)
                     .font(.caption.monospacedDigit())
             }

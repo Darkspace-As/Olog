@@ -47,6 +47,9 @@ def main():
         declaration("Library/LibraryIndex.swift", "struct VersionIndex "),
         declaration("App/PlayLog.swift", "func playedSeconds("),
         declaration("Journal/PlayerJournal.swift", "struct GameMetadata:"),
+        declaration("Journal/PlayerJournal.swift", "struct CachedAchievement:"),
+        declaration("Journal/PlayerJournal.swift", "struct AchievementTotals "),
+        declaration("Journal/HomeDashboard.swift", "struct AchievementSummary "),
         declaration("Journal/Insights.swift", "struct ReportRanking:"),
         *(declaration("Journal/Insights.swift", name) for name in (
             "struct UsageBar:", "struct ReportBreakdown ", "struct UsageReportInput:", "struct UsageReportResult ", "struct CareerEvents ",
@@ -263,6 +266,22 @@ print("PASS: month end and 23/25-hour days retain exactly the original session d
 var timed=night
 timed.start=midnight
 let mix=HomeSnapshot(HomeInput(rows:[steam,timed],groups:[],profiles:[],day:day,calendar:cal))
+let splitWeek=HomeSnapshot(HomeInput(rows:[steam,night],groups:[],profiles:[],day:day,calendar:cal))
+precondition(splitWeek.recentDays.count==7 && splitWeek.recentDays.values.filter{!$0.isEmpty}.count==2)
+precondition(splitWeek.recentDays.values.flatMap{$0}.allSatisfy{$0.row.countsAsPlay})
+precondition(mix.recentDays[cal.startOfDay(for:day)]?.count==1)
+do {
+    let unlocks=[0,midnight-1,midnight,midnight+86400].map {
+        CachedAchievement.Entry(id:String($0),name:"Goal",icon:"",time:$0,rarity:2)
+    }
+    let cache=CachedAchievement(uid:"76561198000000000",appId:"71",title:"Test",updated:midnight+86401,total:6,unlocked:4,recent:unlocks)
+    let selected=AchievementSummary(rows:[night],profiles:[],snapshots:[cache],year:nil,calendar:cal,focus:day)
+    precondition(selected.latest.map(\.entry.time)==[midnight] && selected.notes.count==1)
+    let restored=AchievementSummary(rows:[night],profiles:[],snapshots:[cache],year:nil,calendar:cal)
+    precondition(restored.unlocks==3 && restored.notes.count==1)
+    print("PASS: day focus excludes unknown times and both adjacent dates, then restores recent unlocks")
+}
+print("PASS: seven local days link to clipped plays and never allocate platform lifetime hours")
 precondition(mix.libraryPlaytime?.seconds==7200 && mix.total==1200 && mix.today.seconds==1200)
 print("PASS: home retains two explicit sources, 2 hours platform and 20 minutes logged")
 do {
@@ -371,7 +390,20 @@ do {
     let ambiguous=ShelfArtIndex(rows:rows+[copy("Steam","11","test game")])
     precondition(ambiguous.art(gog,catalogue:catalogue)==nil)
     let summary=ShelfOverview(shelf(.all),quotes:[steam.id:1000,epic.id:900])
+    precondition(summary.shares.map(\.minutes).reduce(0,+)==summary.minutes)
+    precondition(summary.shares.first?.id=="Steam" && summary.shares.first?.minutes==120)
+    precondition(ShelfOverview(shelf(selected),quotes:[:]).shares.isEmpty)
+    print("PASS: platform shares reconcile to the merged total without counting duplicate copies")
     precondition(summary.games==2 && summary.cents==1000 && summary.priced==1)
+    var testAccount=BrowserProfile(site:.gog,alias:"Demo",id:UUID())
+    let known=Candidate(title:"Known",appId:"12",cover:"https://example.org/cover",minutes:0,earned:0,total:0)
+    let absent=Candidate(title:"Retained",appId:"14",cover:"")
+    try testAccount.receive([known,absent,Candidate(title:"Extra",appId:"15",cover:"",productKind:"dlc")])
+    try testAccount.receive([known])
+    let report=AccountLibraryOverview.Diagnostics(testAccount)
+    precondition(report.count==2 && report.retained==[absent])
+    precondition(report.missingTime==[absent] && report.missingProgress==[absent] && report.missingArt==[absent])
+    print("PASS: diagnostics distinguish retained records, missing fields, explicit zeros and DLC")
     var player=BrowserProfile(site:.gog,alias:"A",id:UUID())
     try player.receive([Candidate(title:gog.title,appId:"71",cover:"")])
     let original=player.library[0]

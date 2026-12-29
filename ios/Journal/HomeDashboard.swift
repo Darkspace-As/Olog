@@ -13,6 +13,7 @@ struct HomeDashboard: View {
     @Environment(\.playlogLayout) private var layout
     @Environment(\.scenePhase) private var phase
     @State private var day = Calendar.current.startOfDay(for: .now)
+    @State private var selectedDay:Date?
     @State private var source: HomeInput?
     @State private var result: HomeSnapshot?
 
@@ -28,7 +29,8 @@ struct HomeDashboard: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var platformRecent=[HomeGame]()
     private func recent(_ data:HomeSnapshot)->[HomeGame] {
-        data.recent.isEmpty ? platformRecent:data.recent
+        if let selectedDay {return data.recentDays[selectedDay] ?? []}
+        return data.recent.isEmpty ? platformRecent:data.recent
     }
     @MainActor private func loadPlatformRecent(_ target:HomeInput) async {
         guard scope=="local" else {platformRecent=[];return}
@@ -75,6 +77,8 @@ struct HomeDashboard: View {
             result = next
             if next.recent.isEmpty {await loadPlatformRecent(target)}
         }
+        .onChange(of:day){_,_ in selectedDay=nil}
+        .onChange(of:saved){_,_ in selectedDay=nil}
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in day = Calendar.current.startOfDay(for: .now) }
         .onChange(of: phase) { _, value in if value == .active { day = Calendar.current.startOfDay(for: .now) } }
     }
@@ -91,14 +95,14 @@ struct HomeDashboard: View {
             }.modifier(PlayLogCard(inset:4))
         } else if group.members.contains(.picks) {
             let posters=group.first == .resume
-            GameRail(title:group.first.title,games:posters ? data.library : recent(data),context:context,
-                     empty:posters ? "游戏库暂无游戏":"暂无游玩记录",poster:posters,open:open,picks:data.waiting)
+            GameRail(title:posters ? group.first.title:recentTitle,games:posters ? data.library : recent(data),context:context,
+                     empty:posters ? "游戏库暂无游戏":noPlays,poster:posters,open:open,picks:posters || selectedDay==nil ? data.waiting:nil)
         } else if group.members.contains(.statistics) {
             let showReport: @MainActor () -> Void = {
                 open(PlayLogRootRoute {PlayReport(rows:context.rows,identityRows:context.rows)})
             }
             if group.first == .week {
-                HomeHero(data:data,scope:scope,message:message,showReport:showReport)
+                HomeHero(data:data,scope:scope,message:message,focus:$selectedDay,showReport:showReport)
             } else {
                 LifetimeSummary(data:data,showReport:showReport)
             }
@@ -107,13 +111,18 @@ struct HomeDashboard: View {
         }
     }
 
+    private var recentTitle:String {
+        selectedDay.map{$0.formatted(.dateTime.month().day())+" · 继续游玩"} ?? TodayModule.recent.title
+    }
+    private var noPlays:String {selectedDay==nil ? "暂无游玩记录":"当天暂无游玩记录"}
+
     @ViewBuilder private func widget(_ module: TodayModule, _ data: HomeSnapshot) -> some View {
         switch module {
-        case .week: HomeHero(data: data, scope: scope, message: message)
+        case .week: HomeHero(data:data,scope:scope,message:message,focus:$selectedDay)
         case .resume: GameRail(title: module.title, games: data.library, context: context, empty: "游戏库暂无游戏", poster: true,open:open)
         case .tools: ToolShelf(scope: scope, rows: context.rows, home: true)
         case .goal: GoalCard(seconds: data.today.seconds, scope: scope)
-        case .recent: GameRail(title: module.title, games: recent(data), context: context)
+        case .recent: GameRail(title:recentTitle,games:recent(data),context:context,empty:noPlays)
         case .today: GameRail(title: module.title, games: data.today.games, context: context)
         case .month: GameRail(title: module.title, games: data.month.games, context: context, large: true)
         case .year: yearRail(data)
@@ -125,10 +134,10 @@ struct HomeDashboard: View {
         case .metrics: LifetimeSummary(data: data)
         case .timeline: GameRail(title: module.title, games: data.timeline, context: context)
         case .achievements:
-            AchievementPanel(rows: context.rows, scope: context.scope, year: nil).modifier(PlayLogCard())
+            AchievementPanel(rows: context.rows, scope: context.scope, year: nil,focus:selectedDay).modifier(PlayLogCard())
         default:
             VStack(alignment: .leading, spacing: 16) {
-                Label(module.title, systemImage: module.icon).font(.headline)
+                Label(module.title, systemImage: module.icon).font(PlayLogUI.sectionTitle)
                 metrics(module, data)
             }.modifier(PlayLogCard())
         }
@@ -141,19 +150,19 @@ struct HomeDashboard: View {
         case .streak:
             StatGrid(metrics: [("连续至今天", "\(data.streak) 天"), ("历史最长", "\(data.best) 天"), ("本月活跃", "\(data.monthActive) 天")])
         case .hours:
-            Text("本月 · 按实际游玩时间").font(.caption).foregroundStyle(.secondary)
+            Text("本月 · 按实际游玩时间").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             PlayBars(values: data.month.hours)
         case .monthly:
             StatGrid(metrics: [("时长", shortTime(data.month.seconds)), ("场次", "\(data.month.sessions) 场"), ("游戏", "\(data.month.games.count) 款")])
             if let first = data.month.ranking.first {
-                Label(first.title + " · " + shortTime(first.seconds), systemImage: "crown.fill").font(.subheadline)
+                Label(first.title + " · " + shortTime(first.seconds), systemImage: "crown.fill").font(PlayLogUI.bodyFont)
             }
         case .genres:
             GenreBars(ranking: data.year.ranking)
         case .milestones:
             ForEach([("累计小时", data.total / 3600), ("玩过游戏", data.played), ("最长连续天数", data.best)], id: \.0) { title, count in
                 let target = [1, 3, 7, 10, 30, 50, 100, 365, 500, 1000].first { $0 > count } ?? (count / 1000 + 1) * 1000
-                LabeledContent(title, value: "\(count) / \(target)").font(.subheadline)
+                LabeledContent(title, value: "\(count) / \(target)").font(PlayLogUI.bodyFont)
                 ProgressView(value: Double(count), total: Double(target))
             }
         case .series:
@@ -238,7 +247,7 @@ private struct ReviewShortcut:View {
                 .lineLimit(compact ? 1:2).minimumScaleFactor(0.8)
             if !compact {Spacer(minLength:1)}
             if !compact || density=="大号" {
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(subtitle).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).lineLimit(2)
             }
             if !compact {Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)}
         }.frame(maxWidth:.infinity,minHeight:compact && density != "紧凑" ? 60:44)
@@ -268,7 +277,7 @@ private struct LifetimeSummary: View {
             } label:{
                 HStack(spacing:4) {
                     Text(platform ? "平台累计":"已记录场次")
-                    Image(systemName:"chevron.up.chevron.down").font(.caption2)
+                    Image(systemName:"chevron.up.chevron.down").font(PlayLogUI.noteFont)
                 }.font(.caption.bold()).padding(.horizontal,12).frame(minHeight:44)
                     .glassEffect(.regular.interactive(),in:.capsule)
             }.buttonStyle(.plain).accessibilityIdentifier("home.total.source")
@@ -302,7 +311,7 @@ private struct LifetimeSummary: View {
                     VStack(spacing:6) {
                         RoundedRectangle(cornerRadius:4).strokeBorder(Color.primary.opacity(0.2))
                             .frame(width:20,height:73)
-                        Text(part.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.65)
+                        Text(part.title).font(PlayLogUI.noteFont).lineLimit(1).minimumScaleFactor(0.65)
                     }.frame(maxWidth:.infinity)
                 }
             }
@@ -337,7 +346,7 @@ private struct LifetimeSummary: View {
             bars.chartXSelection(value:$selectedPart)
         }
         if let selectedPart,let element=values.enumerated().first(where:{label($0.element,$0.offset)==selectedPart}) {
-            LabeledContent(element.element.title,value:shortTime(element.element.value)).font(.subheadline.bold())
+            LabeledContent(element.element.title,value:shortTime(element.element.value)).font(PlayLogUI.itemTitle)
         }
     }
     private var smallBars:Bool {mode == .vertical && type < .xxLarge && density != "大号" && seconds>0}
@@ -350,15 +359,15 @@ private struct LifetimeSummary: View {
                             Label("总游玩时间",systemImage:"clock.fill")
                             Image(systemName:"chevron.right").font(.caption2.bold())
                         }.frame(minHeight:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).font(.headline).accessibilityLabel("游玩统计").accessibilityIdentifier("today.statistics")
-                } else {Label("总游玩时间",systemImage:"clock.fill").font(.headline)}
+                    }.buttonStyle(.plain).font(PlayLogUI.sectionTitle).accessibilityLabel("游玩统计").accessibilityIdentifier("today.statistics")
+                } else {Label("总游玩时间",systemImage:"clock.fill").font(PlayLogUI.sectionTitle)}
                 Spacer()
                 HomeChartMenu(mode:$mode,identifier:"home.total.chart")
             }
             let summaryLayout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout())
             summaryLayout {
                 VStack(alignment:.leading,spacing:3) {
-                    Text(shortTime(seconds)).gameNumber(seconds).font(.system(.title2,design:.rounded,weight:.semibold))
+                    Text(shortTime(seconds)).gameNumber(seconds).font(PlayLogUI.largeValue)
                         .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
                     if smallBars {sourceMenu}
                 }
@@ -374,14 +383,14 @@ private struct LifetimeSummary: View {
                     PlayWheel(parts:values,ring:mode == .ring)
                 } else {
                     chart
-                    Text(platform ? "游玩时长 · 小时":"各时段累计时长 · 分钟").font(.caption2).foregroundStyle(.secondary)
+                    Text(platform ? "游玩时长 · 小时":"各时段累计时长 · 分钟").font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                 }
             }
             if platform,let library=data.libraryPlaytime {
-                Text((data.total>0 ? "":"平台累计  ·  ")+"玩过 \(library.played) 款").font(.caption).foregroundStyle(.secondary)
+                Text((data.total>0 ? "":"平台累计  ·  ")+"玩过 \(library.played) 款").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             } else {
                 Text("玩过 \(data.played) 款  ·  今年 \(data.year.games.count) 款  ·  最长连续 \(data.best) 天")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             }
         }.modifier(HomeChartSurface())
          .onChange(of:platform){_,_ in selectedPart=nil}
@@ -396,11 +405,11 @@ struct GenreBars: View {
     let ranking: [ReportRanking]
     var body: some View {
         let values = PlayBreakdown.genres(ranking, metadata: model.metadata, catalogue: model.catalogueGenres)
-        if values.isEmpty { Text("暂无已获取的类型资料").font(.subheadline).foregroundStyle(.secondary) }
+        if values.isEmpty { Text("暂无已获取的类型资料").font(PlayLogUI.bodyFont).foregroundStyle(.secondary) }
         else {
             if values.count>=3 {GenreRadar(values:Array(values.prefix(6)),ranking:ranking)}
             PlayBars(values: values, time: false)
-            Text("按有类型资料的游戏统计，一款游戏可属于多个类型。").font(.caption).foregroundStyle(.secondary)
+            Text("按有类型资料的游戏统计，一款游戏可属于多个类型。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }
     }
 }
@@ -416,9 +425,10 @@ struct AchievementSummary {
     let latest:[Unlock]
 
     init(rows: [Session], profiles: [PersonalProfile], snapshots: [CachedAchievement],
-         year: Int?, calendar: Calendar = .current) {
+         year: Int?, calendar: Calendar = .current, focus:Date?=nil) {
         func matches(_ time: Int) -> Bool {
             guard time > 0 else { return false }
+            if let focus,!calendar.isDate(Date(timeIntervalSince1970:Double(time)),inSameDayAs:focus) {return false}
             guard let year else { return true }
             return calendar.component(.year, from: Date(timeIntervalSince1970: Double(time))) == year
         }
@@ -434,7 +444,7 @@ struct AchievementSummary {
         latest=Array(dated.prefix(10))
         highlights = dated.prefix(3).map { $0.game.title + " · " + $0.entry.name }
         games = snapshots.filter { game in
-            game.total > 0 && (year == nil || game.recent.contains { matches($0.time) })
+            game.total > 0 && ((year == nil && focus == nil) || game.recent.contains { matches($0.time) })
         }.sorted { $0.unlocked > $1.unlocked }
         totals = AchievementTotals(games.map { ($0.unlocked, $0.total) })
     }
@@ -446,6 +456,7 @@ struct AchievementPanel: View {
     let rows: [Session]
     let scope: ActivityScope
     let year: Int?
+    var focus:Date?=nil
     @EnvironmentObject private var model: PlayerJournalModel
     @State private var snapshots = [CachedAchievement]()
     @State private var loaded: ActivityScope?
@@ -453,16 +464,16 @@ struct AchievementPanel: View {
     @State private var retry = 0
     var body: some View {
         let value = AchievementSummary(rows: rows, profiles: model.profiles,
-                                       snapshots: loaded == scope ? snapshots : [], year: year)
+                                       snapshots: loaded == scope ? snapshots : [], year: year,focus:focus)
         VStack(alignment: .leading, spacing: 14) {
-            Label(year == nil ? "游玩成就" : "年度成就", systemImage: "trophy.fill").font(.headline)
+            Label(focus.map{$0.formatted(.dateTime.month().day())+" · 成就"} ?? (year == nil ? "游玩成就" : "年度成就"), systemImage: "trophy.fill").font(PlayLogUI.sectionTitle)
             StatGrid(metrics: [("手记", "\(value.notes.count) 条"), ("完成挑战", "\(value.challenges) 项"),
                                ("已知解锁", scope.base == nil || failed || loaded != scope ? "—" : "\(value.unlocks) 个")])
             if scope.base==nil {
-                LocalSteamUnlocks(rows:rows,year:year)
+                LocalSteamUnlocks(rows:rows,year:year,focus:focus)
             }
             if year == nil && !value.latest.isEmpty {
-                Text("最近解锁").font(.subheadline.bold())
+                Text("最近解锁").font(PlayLogUI.itemTitle)
                 ScrollView(.horizontal,showsIndicators:false) {
                     LazyHStack(spacing:16) {
                         ForEach(Array(value.latest.enumerated()),id:\.offset) { _, hit in
@@ -475,12 +486,12 @@ struct AchievementPanel: View {
                                 let url=Int(hit.game.appId).flatMap{StoreSearch.achievementIcon(hit.entry.icon,appID:$0)}
                                 PublicArtwork(url:url,resolution:.thumbnail) {
                                     Image(systemName:"trophy.fill").foregroundStyle(.orange)
-                                }.frame(width:48,height:48).clipShape(.rect(cornerRadius:10))
+                                }.frame(width:48,height:48).clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
                                 VStack(alignment:.leading,spacing:3) {
-                                    Text(hit.entry.name).font(.subheadline.bold())
-                                    Text(hit.game.title).font(.caption).foregroundStyle(.secondary)
+                                    Text(hit.entry.name).font(PlayLogUI.itemTitle)
+                                    Text(hit.game.title).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                     Text(Date(timeIntervalSince1970:Double(hit.entry.time)),format:.dateTime.month().day().hour().minute())
-                                        .font(.caption2).foregroundStyle(.secondary)
+                                        .font(PlayLogUI.noteFont).foregroundStyle(.secondary)
                                 }.lineLimit(1)
                             }.frame(maxWidth:type.isAccessibilitySize ? 305:224,alignment:.leading)
                                 .accessibilityElement(children:.combine)
@@ -492,22 +503,22 @@ struct AchievementPanel: View {
             }
             if !value.games.isEmpty && density != "紧凑" {
                 Divider()
-                Text(year == nil ? "Steam · 当前进度" : "当年有解锁记录的游戏 · 当前进度").font(.subheadline.bold())
+                Text(year == nil ? "Steam · 当前进度" : "当年有解锁记录的游戏 · 当前进度").font(PlayLogUI.itemTitle)
                 StatGrid(metrics: [("已解锁", "\(value.totals.unlocked)"), ("成就总数", "\(value.totals.total)"), ("全成就", "\(value.totals.perfect) 份")])
                 ForEach(value.games.prefix(density=="大号" ? 8:4)) { item in
-                    LabeledContent(item.title, value: "\(item.unlocked) / \(item.total)").font(.caption)
+                    LabeledContent(item.title, value: "\(item.unlocked) / \(item.total)").font(PlayLogUI.secondaryFont)
                     ProgressView(value: Double(item.unlocked), total: Double(item.total))
                 }
             }
             ForEach(Array((year == nil ? []:value.highlights).enumerated()), id: \.offset) { _, line in
-                Label(line, systemImage: "checkmark.seal.fill").font(.subheadline)
+                Label(line, systemImage: "checkmark.seal.fill").font(PlayLogUI.bodyFont)
             }
             ForEach(value.notes.prefix(density=="紧凑" ? 1:(density=="大号" ? 6:3))) { note in
-                Label(note.title + " · " + (note.achievement ?? ""), systemImage: "pencil").font(.subheadline)
+                Label(note.title + " · " + (note.achievement ?? ""), systemImage: "pencil").font(PlayLogUI.bodyFont)
             }
-            if failed { Button("成就读取失败 · 重试") { retry += 1 }.buttonStyle(.borderless) }
+            if failed {GameStateView("成就读取失败"){retry+=1}}
             else if scope.base != nil {
-                Text("仅统计已同步且有解锁时间的近期 Steam 成就，按账号分别计数。").font(.caption).foregroundStyle(.secondary)
+                Text("仅统计已同步且有解锁时间的近期 Steam 成就，按账号分别计数。").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             }
         }
         .task(id: Request(scope: scope, attempt: retry)) { await load() }
@@ -574,12 +585,12 @@ struct GenreRadar:View {
                          .accessibilityLabel(item.title+"，\(item.value) 款")
                     }
                 }
-            }.frame(height:224).padding(.horizontal,16)
+            }.frame(height:224).padding(.horizontal,PlayLogUI.pageMargin)
             if let selected,values.contains(where:{$0.title==selected}) {
                 VStack(alignment:.leading,spacing:6) {
-                    Text(selected+" · 相关游戏").font(.subheadline.bold())
+                    Text(selected+" · 相关游戏").font(PlayLogUI.itemTitle)
                     ForEach(matches(selected)) {rank in
-                        LabeledContent(rank.title,value:shortTime(rank.seconds)).font(.caption)
+                        LabeledContent(rank.title,value:shortTime(rank.seconds)).font(PlayLogUI.secondaryFont)
                     }
                 }
             }
@@ -590,6 +601,7 @@ struct GenreRadar:View {
 private struct LocalSteamUnlocks:View {
     let rows:[Session]
     let year:Int?
+    let focus:Date?
     private struct Game:Identifiable {
         let account:BrowserProfile
         let product:Candidate
@@ -603,7 +615,14 @@ private struct LocalSteamUnlocks:View {
     }
     @State private var games=[Game]()
     @State private var latest=[Badge]()
+    private var visible:[Badge] {
+        guard let focus else {return Array(latest.prefix(12))}
+        return Array(latest.lazy.filter{badge in
+            Calendar.current.isDate(Date(timeIntervalSince1970:Double(badge.row.chronology)),inSameDayAs:focus)
+        }.prefix(12))
+    }
     @State private var retrieved:Date?
+    @State private var loadedRows:[Session]?
     private func target(_ game:Game)->some View {
         SteamPublicAchievementsPage(appID:game.number,title:game.product.title,account:game.account,
             duration:game.product.minutes.map{shortTime($0*60)},earned:game.product.earned,total:game.product.total)
@@ -611,22 +630,26 @@ private struct LocalSteamUnlocks:View {
     var body:some View {
         if year==nil {
             VStack(alignment:.leading,spacing:10) {
-                if !latest.isEmpty {
-                    Text("最近成就").font(.subheadline.bold())
+                let displayed=visible
+                if !displayed.isEmpty {
+                    Text("最近成就").font(PlayLogUI.itemTitle)
                     ScrollView(.horizontal,showsIndicators:false) {
                         LazyHStack(spacing:12) {
-                            ForEach(latest) { badge in
+                            ForEach(displayed) { badge in
                                 PlayLogRootLink(coverZoom:true) {AchievementDetails(row:badge.row,appID:badge.game.number,version:nil)} label:{
                                     VStack(spacing:6) {
                                         AchievementIcon(row:badge.row,appID:badge.game.number,side:58)
-                                        Text(badge.row.displayName).font(.caption).lineLimit(1)
+                                        Text(badge.row.displayName).font(PlayLogUI.secondaryFont).lineLimit(1)
                                     }.frame(width:78)
                                 }.buttonStyle(.plain)
                             }
                         }
                     }
+                } else if focus != nil {
+                    if retrieved != nil {Text("当天暂无已同步的解锁记录").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
+                    else {GameLoadingLine("读取近期成就")}
                 } else if !games.isEmpty {
-                    Text("Steam 成就进度").font(.subheadline.bold())
+                    Text("Steam 成就进度").font(PlayLogUI.itemTitle)
                     ScrollView(.horizontal,showsIndicators:false) {
                         LazyHStack(spacing:10) {
                             ForEach(games) {game in
@@ -645,7 +668,8 @@ private struct LocalSteamUnlocks:View {
         }
     }
     @MainActor private func load() async {
-        guard retrieved.map({Date.now.timeIntervalSince($0)>300}) ?? true else {return}
+        if loadedRows==rows,let retrieved,Date.now.timeIntervalSince(retrieved)<=300 {return}
+        retrieved=nil;latest=[];games=[];loadedRows=rows
         let snapshot=rows
         let list=await Task.detached(priority:.utility) {
             let players=(try? AccountLedger(scope:"local").read().accounts) ?? []
@@ -674,7 +698,7 @@ private struct LocalSteamUnlocks:View {
             guard !Task.isCancelled else {return}
             let filled=StoreSearch.enriched(unlocked,from:source ?? [])
             badges.append(contentsOf:filled.filter{$0.icon != nil}.map{Badge(game:game,row:$0)})
-            latest=Array(badges.sorted{$0.row.chronology>$1.row.chronology}.prefix(12))
+            latest=badges.sorted{$0.row.chronology>$1.row.chronology}
         }
         if !Task.isCancelled {retrieved = .now}
     }

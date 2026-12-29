@@ -318,7 +318,7 @@ struct PriceWatchPanel: View {
                 if !visibleFailure.isEmpty {Image(systemName:"arrow.clockwise")}
                 else if !visibleLoaded || visibleBusy {ProgressView().controlSize(.small)}
                 else {Image(systemName:visibleRow==nil ? "bookmark":"bookmark.fill")}
-            }.font(.subheadline.weight(.semibold)).frame(width:44,height:44)
+            }.font(PlayLogUI.itemTitle).frame(width:44,height:44)
         }.buttonStyle(.plain).foregroundStyle(visibleRow==nil ? Color.primary:accent)
          .disabled(visibleBusy || (!visibleLoaded && visibleFailure.isEmpty))
          .accessibilityLabel(!visibleFailure.isEmpty ? "重新读取收藏状态" : (visibleRow==nil ? "收藏并追踪价格":"已收藏，取消追踪"))
@@ -409,7 +409,7 @@ struct PriceWatchShelf: View {
                         HStack(spacing: 5) {
                             Image(systemName: "globe")
                             Text(SteamStore.regions[regionFilter] ?? "不限地区")
-                            Image(systemName: "chevron.down").font(.caption2)
+                            Image(systemName: "chevron.down").font(PlayLogUI.noteFont)
                         }.font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 42)
                             .background(Color.accentColor.opacity(0.1), in:RoundedRectangle(cornerRadius:6))
                     }.accessibilityIdentifier("wishlist.region")
@@ -422,7 +422,7 @@ struct PriceWatchShelf: View {
                         if mode == "订阅" {
                             let subscriptions=visibleGames.filter {regionFilter.isEmpty || $0.region==regionFilter}
                             if subscriptions.isEmpty && !loading {
-                                ContentUnavailableView("暂无订阅",systemImage:"bell")
+                                GameStateView("暂无订阅",systemImage:"bell")
                             }
                             ForEach(subscriptions) { row in
                                 NavigationLink {
@@ -430,18 +430,18 @@ struct PriceWatchShelf: View {
                                 } label:{
                                     HStack {
                                         VStack(alignment:.leading,spacing:4) {
-                                            Text(row.name).font(.subheadline.bold()).lineLimit(2)
-                                            Text((SteamStore.regions[row.region] ?? row.region)+(row.failed != 0 ? " · 报价未更新":"")).font(.caption).foregroundStyle(.secondary)
+                                            Text(row.name).font(PlayLogUI.itemTitle).lineLimit(2)
+                                            Text((SteamStore.regions[row.region] ?? row.region)+(row.failed != 0 ? " · 报价未更新":"")).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                         }
                                         Spacer()
-                                        Label(row.comingSoon == true ? "发行":"降价",systemImage:"bell.badge").font(.caption).fixedSize()
+                                        Label(row.comingSoon == true ? "发行":"降价",systemImage:"bell.badge").font(PlayLogUI.secondaryFont).fixedSize()
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(.plain)
                                 Divider()
                             }
                         } else {
-                            if visibleAlerts.totalUnread > 0 { Button("全部地区标为已读") { Task { await markSeen() } }.font(.subheadline).disabled(loading || marking) }
-                            if visibleAlerts.entries.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && (visibleAlerts.releases ?? []).filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { ContentUnavailableView("此地区暂无追踪提醒",systemImage:"bell",description:Text("收藏的游戏发行或出现同币种降价时，将在此提醒。")).frame(maxWidth: .infinity, minHeight: 300) }
+                            if visibleAlerts.totalUnread > 0 { Button("全部地区标为已读") { Task { await markSeen() } }.font(PlayLogUI.bodyFont).disabled(loading || marking) }
+                            if visibleAlerts.entries.filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && (visibleAlerts.releases ?? []).filter({regionFilter.isEmpty || $0.region==regionFilter}).isEmpty && !loading { GameStateView("此地区暂无追踪提醒",systemImage:"bell",description:Text("收藏的游戏发行或出现同币种降价时，将在此提醒。")).frame(maxWidth: .infinity, minHeight: 300) }
                             ForEach((visibleAlerts.releases ?? []).filter{regionFilter.isEmpty || $0.region==regionFilter}) { alert in
                                 NavigationLink {
                                     SteamDetail(seed:StoreItem(id:alert.appid,name:alert.name),entries:entries,base:base,key:key,shopRegion:alert.region)
@@ -449,7 +449,7 @@ struct PriceWatchShelf: View {
                                     VStack(alignment:.leading,spacing:6) {
                                         HStack { Text(alert.name).bold(); Spacer(); if !alert.seen { Circle().fill(.teal).frame(width:8,height:8) } }
                                         Label("已发行",systemImage:"calendar.badge.checkmark").foregroundStyle(.teal)
-                                        Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+                                        Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                     }.frame(maxWidth:.infinity,alignment:.leading)
                                 }.buttonStyle(.plain)
                                 Divider()
@@ -464,8 +464,8 @@ struct PriceWatchShelf: View {
                                             Spacer()
                                             if !alert.seen { Circle().fill(.teal).frame(width:8,height:8) }
                                         }
-                                        Text(SteamStore.money(alert.old,alert.currency)+" → "+alert.label).foregroundStyle(.teal).font(.subheadline.bold())
-                                        Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+                                        Text(SteamStore.money(alert.old,alert.currency)+" → "+alert.label).foregroundStyle(.teal).font(PlayLogUI.itemTitle)
+                                        Text((SteamStore.regions[alert.region] ?? alert.region)+" · "+Date(timeIntervalSince1970:Double(alert.stamp)).formatted(date:.abbreviated,time:.shortened)).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                                     }.frame(maxWidth:.infinity,alignment:.leading)
                                 }.buttonStyle(.plain)
                                 Divider()
@@ -507,7 +507,7 @@ struct DetailPriceHistory:View {
         let low=currency==row?.price?.currency ? row?.lowest?.label:nil
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text("近期价格").font(.headline)
+                Text("近期价格").font(PlayLogUI.sectionTitle)
                 Spacer()
                 if let current=game.amount,let currency=game.currency,let row,row.price?.currency==currency,
                    let mark=StoreSearch.lowMark(amount:current,low:row.lowest?.amount,
@@ -535,25 +535,25 @@ struct DetailPriceHistory:View {
                 }
                 if let first=samples.first,let last=samples.last {
                     let days=Calendar.current.dateComponents([.day],from:first.date,to:last.date).day ?? 0
-                    Text("\(samples.count) 次采样 · 跨度 \(days) 天").font(.caption).foregroundStyle(.secondary)
+                    Text("\(samples.count) 次采样 · 跨度 \(days) 天").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 }
                 ForEach(points.suffix(3).reversed()) {point in
                     HStack {
                         Text(point.date,format:.dateTime.year().month().day()).foregroundStyle(.secondary)
                         Spacer()
                         Text(point.label).monospacedDigit()
-                    }.font(.caption)
+                    }.font(PlayLogUI.secondaryFont)
                 }
             } else {
-                Text("暂无该地区的历史报价").font(.caption).foregroundStyle(.secondary)
+                Text("暂无该地区的历史报价").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             }
-            if row?.comingSoon==true {Text(releaseCountdown(row?.release)).font(.caption)}
+            if row?.comingSoon==true {Text(releaseCountdown(row?.release)).font(PlayLogUI.secondaryFont)}
         }.modifier(PlayLogCard())
     }
     private func value(_ text:String,_ label:String)->some View {
         VStack(alignment:.leading,spacing:3) {
             Text(text).font(.headline.monospacedDigit())
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
         }
     }
 }
@@ -576,17 +576,17 @@ struct PriceComparison:View {
             Spacer(minLength:2)
             if let price {
                 Text(price).font(.subheadline.bold().monospacedDigit())
-                if let code {Text(code).font(.caption2).foregroundStyle(.secondary)}
+                if let code {Text(code).font(PlayLogUI.noteFont).foregroundStyle(.secondary)}
             } else if pending && site != .steam {ProgressView().controlSize(.small)}
-            else {Text("暂无报价").font(.caption).foregroundStyle(.secondary)}
+            else {Text("暂无报价").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)}
         }.frame(minHeight:32)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
             HStack {
-                Text("平台比价").font(.headline)
+                Text("平台比价").font(PlayLogUI.sectionTitle)
                 Spacer()
-                Text(SteamStore.regions[region] ?? region.uppercased()).font(.caption).foregroundStyle(.secondary)
+                Text(SteamStore.regions[region] ?? region.uppercased()).font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
                 Button {retry+=1} label:{Image(systemName:"arrow.clockwise").frame(width:44,height:44)}
                     .disabled(pending).accessibilityLabel("刷新其他平台报价")
             }
