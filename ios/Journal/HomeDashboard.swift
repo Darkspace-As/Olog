@@ -236,7 +236,6 @@ private struct LifetimeSummary: View {
     var showReport:(@MainActor ()->Void)?=nil
     @Environment(\.playlogPalette) private var palette
     @Environment(\.playlogLayout) private var layout
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     @AppStorage("playlog.hero.total.chart") private var mode:HomeHero.Mode = .horizontal
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -363,10 +362,7 @@ private struct LifetimeSummary: View {
                 Text("玩过 \(data.played) 款  ·  今年 \(data.year.games.count) 款  ·  最长连续 \(data.best) 天")
                     .font(.caption).foregroundStyle(.secondary)
             }
-        }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
-         .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
-         .foregroundStyle(layout.heroInk)
-         .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
+        }.modifier(HomeChartSurface())
          .onChange(of:platform){_,_ in selectedPart=nil}
          .onChange(of:mode){_,_ in selectedPart=nil}
          .gameSelection(mode)

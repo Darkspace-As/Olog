@@ -74,6 +74,25 @@ function minutes(text){
  const extra=mins && mins.index>hours.index && +mins[1]<60 && Number.isInteger(+n) ? +mins[1] : 0
  return Math.round(+n*60)+extra
 }
+// Accept only product-level measurements with an explicit unit. Generic
+// duration, order totals and account-wide stats are not a game's playtime.
+function productMinutes(product){
+ for(const source of [product,product.stats,product.playtime]){
+  if(!source||typeof source!=='object'||Array.isArray(source))continue
+  const field=(keys,max)=>{
+   for(const key of keys){
+    const raw=source[key]
+    const n=typeof raw==='string'&&/^\d{1,10}$/.test(raw)?Number(raw):raw
+    if(Number.isSafeInteger(n)&&n>=0&&n<=max)return n
+   }
+  }
+  const mins=field(['playtimeMinutes','playtime_minutes','playTimeMinutes','totalPlaytimeMinutes','totalTimePlayedMinutes'],100000000)
+  if(mins!=null)return mins
+  const seconds=field(['playtimeSeconds','playtime_seconds','playTimeSeconds','totalPlaytimeSeconds','totalTimePlayedSeconds'],6000000000)
+  if(seconds!=null)return Math.floor(seconds/60)
+ }
+ if(typeof product.playtime==='string')return minutes(product.playtime)
+}
 if(consolePage){
  // Only visible game rows. Never collect order numbers, email or payment details.
  const selector=platform==='PSN' ? '#gamesTable tr, .game-row' : platform==='Xbox' ?
@@ -477,7 +496,11 @@ if(consolePage){
     const id=card.getAttribute('data-product-id')
     const title=card.querySelector('.product-tile__title, .product-row__title')?.textContent?.trim()
     const art=card.querySelector('img')
-    if(title && /^\d+$/.test(id)) add(title,id,[art?.currentSrc,art?.getAttribute?.('data-src'),art?.src])
+    if(title && /^\d+$/.test(id)){
+     add(title,id,[art?.currentSrc,art?.getAttribute?.('data-src'),art?.src])
+     const shown=minutes(card.querySelector('.playtime, .play-time, [data-testid="playtime"]')?.textContent)
+     if(shown!=null)games.get(id).minutes=shown
+    }
    }
    if(!games.size)throw error
    break
@@ -498,7 +521,7 @@ if(consolePage){
    add(game.title,game.id,[game.image,game.images?.logo,game.images?.background])
    const entry=games.get(String(game.id))
    if(game.currencyCode==='CNY' && Number.isSafeInteger(game.listPriceInCents) && game.listPriceInCents>=0 && game.listPriceInCents<=100000000)entry.listCNY=game.listPriceInCents
-   const duration=game.playtimeMinutes??game.playtime_minutes
+   const duration=productMinutes(game)
    if(Number.isSafeInteger(duration)&&duration>=0&&duration<=100000000)entry.minutes=duration
    const kind=typeof game.productType==='string'?game.productType.toLowerCase():''
    if(['dlc','addon','expansion'].includes(kind))entry.productKind='dlc'
@@ -522,10 +545,10 @@ if(consolePage){
    if(/cancel|refund|fail|pending|chargeback|revers/i.test(String(order.orderStatus||order.status)))continue
    if(!Array.isArray(order.items))throw Error('format')
    for(const item of order.items){
-    const images=Array.isArray(item.keyImages)?item.keyImages:[]
+    const images=[item.keyImages,item.images,item.catalogItem?.keyImages].filter(Array.isArray).flat()
     const preferred=['DieselGameBoxTall','OfferImageTall','DieselGameBox','OfferImageWide','Thumbnail']
     const art=preferred.map(type=>images.find(i=>i?.type===type)?.url)
-    add(item.description||item.title,item.catalogItemId||item.offerId,[...art,item.imageUrl,item.image,...images.map(i=>i?.url)])
+    add(item.description||item.title,item.catalogItemId||item.offerId,[...art,item.imageUrl,item.image?.url,item.image,item.thumbnail,...images.map(i=>i?.url)])
     // Only classify explicit product-type fields. A title is not evidence that
     // an order was for a base game, extension or consumable.
     const rawKind=String(item.productType||item.offerType||'').toLowerCase().replace(/[^a-z]/g,'')
@@ -538,7 +561,7 @@ if(consolePage){
     const entry=games.get(String(item.catalogItemId||item.offerId))
     // Only explicit per-product statistics. Order totals and paid amounts are not catalogue value.
     const validStat=(v,max=100000000)=>Number.isSafeInteger(v)&&v>=0&&v<=max
-    const duration=item.playtimeMinutes??item.playtime_minutes
+    const duration=productMinutes(item)
     if(validStat(duration)&&entry.minutes==null)entry.minutes=duration
     const xp=item.earnedXP??item.unlockedXP,cap=item.totalXP
     if(validStat(xp)&&entry.points==null&&(cap==null||(validStat(cap)&&cap>=xp))){

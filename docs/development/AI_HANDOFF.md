@@ -1,5 +1,9 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-29 · Games 账号与推荐
+
+[交接和回归证据](../product/PLAYLOG-ACCOUNT-CARDS.md)。延续 Build 19。下一次设备验收先复核账号卡和两排控件滚动、长列表分页、跨平台封面、真实时长、刷新及重启后的估值。
+
 ## 2026-12-29 · OneLog 0.4 Build 19
 
 [游戏模块交接](../product/PLAYLOG-BUILD19.md)。游戏开发分支 Games，整合设备预览分支 review/onelog-f-build19。保护应用切换与其他模块。新增按账号读取、成就展示及日期筛选的用例。后续优先实测大库授权、图标与解锁时间、横向翻页和返回连续性。

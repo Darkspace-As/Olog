@@ -839,15 +839,21 @@ private struct FootprintTimeline:View {
     @State private var first=Calendar.current.date(byAdding:.day,value:-29,to:.now) ?? Date.now
     @State private var last=Date.now
     @State private var days:[FootprintDay]?
+    @ViewBuilder private var dateRange:some View {
+        DatePicker("从",selection:$first,in:Date(timeIntervalSince1970:0)...last,displayedComponents:.date)
+        DatePicker("至",selection:$last,in:first...Date.now,displayedComponents:.date)
+    }
     private struct Input:Equatable {let rows:[Session],first:Date,last:Date,calendar:Calendar}
     private var filters:some View {
         VStack(spacing:8) {
             Picker("范围",selection:$custom) {
                 Text("按月").tag(false);Text("自选日期").tag(true)
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.segmented).controlSize(.small).font(.footnote)
             if custom {
-                DatePicker("从",selection:$first,in:Date(timeIntervalSince1970:0)...last,displayedComponents:.date)
-                DatePicker("至",selection:$last,in:first...Date.now,displayedComponents:.date)
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:10) {dateRange.fixedSize(horizontal:true,vertical:false)}
+                    VStack(spacing:4) {dateRange}
+                }.font(.footnote).datePickerStyle(.compact).controlSize(.small)
             } else {
                 let cal=Calendar.current
                 let month=cal.dateInterval(of:.month,for:selected)?.start ?? selected
@@ -856,7 +862,7 @@ private struct FootprintTimeline:View {
                         Image(systemName:"chevron.left").frame(width:44,height:44)
                     }.accessibilityLabel("上个月")
                     Spacer()
-                    Text(month,format:.dateTime.year().month(.wide)).font(.headline)
+                    Text(month,format:.dateTime.year().month(.wide)).font(.subheadline.weight(.medium))
                     Spacer()
                     Button {selected=cal.date(byAdding:.month,value:1,to:month) ?? selected} label:{
                         Image(systemName:"chevron.right").frame(width:44,height:44)
@@ -879,7 +885,7 @@ private struct FootprintTimeline:View {
                         PlayLogRootLink {DayActivityPage(snapshot:day.snapshot,day:day.id)} label:{
                             VStack(alignment:.leading,spacing:4) {
                                 ForEach(Array(day.events.prefix(4).enumerated()),id:\.element.id) {i,event in
-                                    DayTimelineRow(event:event,first:i==0,last:i==min(4,day.events.count)-1)
+                                    DayTimelineRow(event:event,first:i==0,last:i==min(4,day.events.count)-1,compact:true)
                                 }
                                 if day.events.count>4 {Text("全部 \(day.events.count) 项").font(.caption)}
                             }
@@ -935,6 +941,51 @@ private struct FootprintRanking:View {
     }
 }
 
+/// A single year runs left to right. Keep month drill-down without turning
+/// individual day-sized pixels into tiny tap targets.
+private struct CareerHeatmap:View {
+    let days:[PlayDay]
+    let rows:[Session]
+    @Environment(\.playlogAccent) private var accent
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
+    var body:some View {
+        let calendar=Calendar.current
+        let months=Dictionary(grouping:days){calendar.component(.month,from:$0.id)}
+        let leading=days.first.map{(calendar.component(.weekday,from:$0.id)-calendar.firstWeekday+7)%7} ?? 0
+        let columns=max(1,(leading+days.count+6)/7)
+        let peak=Double(max(1,days.map(\.seconds).max() ?? 0))
+        HStack(spacing:0) {
+            ForEach(months.keys.sorted(),id:\.self) { month in
+                let dates=months[month] ?? []
+                PlayLogRootLink {MonthDrillDown(rows:rows,dates:dates)} label:{
+                    VStack(spacing:4) {
+                        Text(String(month)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Color.clear.frame(height:52)
+                    }.frame(maxWidth:.infinity).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                 .accessibilityLabel("\(month) 月，"+shortTime(dates.reduce(0){$0+$1.seconds}))
+            }
+        }.overlay(alignment:.bottom) {
+            Canvas {context,size in
+                let width=size.width/CGFloat(columns)
+                let height=size.height/7
+                for (i,day) in days.enumerated() {
+                    let cell=i+leading
+                    let bounds=CGRect(x:CGFloat(cell/7)*width,y:CGFloat(cell%7)*height,
+                                      width:width,height:height).insetBy(dx:0.6,dy:0.6)
+                    let strength=sqrt(Double(day.seconds)/peak)
+                    let color=day.seconds>0 ? accent.opacity(0.28+0.72*strength):Color.secondary.opacity(0.13)
+                    context.fill(Path(roundedRect:bounds,cornerRadius:1),with:.color(color))
+                    if differentiate && day.seconds>0 {
+                        context.fill(Path(ellipseIn:bounds.insetBy(dx:1,dy:1)),with:.color(.primary))
+                    }
+                }
+            }.frame(height:52).allowsHitTesting(false).accessibilityHidden(true)
+        }.accessibilityIdentifier("career.heatmap")
+    }
+}
+
 private struct FootprintYear:View {
     let context:GameContext
     let links:[GameGroup]
@@ -974,7 +1025,14 @@ private struct FootprintYear:View {
         let rows=context.rows
         let request=AnnualReportInput(rows:rows,identityRows:rows,links:links,profiles:profiles,year:year,calendar:.current)
         Section {
-            Stepper(String(year)+" 年",value:$year,in:1970...Calendar.current.component(.year,from:Date.now))
+            HStack(spacing:0) {
+                Button {year-=1} label:{Image(systemName:"minus").frame(width:44,height:44)}
+                    .disabled(year<=1970).accessibilityLabel("上一年")
+                Text(String(year)+" 年").font(.subheadline.bold()).monospacedDigit()
+                    .frame(maxWidth:.infinity).accessibilityIdentifier("career.year")
+                Button {year+=1} label:{Image(systemName:"plus").frame(width:44,height:44)}
+                    .disabled(year>=Calendar.current.component(.year,from:Date.now)).accessibilityLabel("下一年")
+            }.buttonStyle(.borderless)
             if let annual {
                 StatGrid(metrics:[("年度游玩",shortTime(annual.seconds)),("活跃天数","\(annual.active) 天"),("玩过游戏","\(annual.ranking.count) 款")])
             } else {ProgressView()}
@@ -986,7 +1044,15 @@ private struct FootprintYear:View {
         }
         if let annual {
             Section {AchievementPanel(rows:rows,scope:context.scope,year:year)}
-            Section("活跃日历") {YearCalendar(root:true,days:annual.days,rows:rows)}
+            Section {
+                CareerHeatmap(days:annual.days,rows:rows)
+            } header:{
+                HStack {
+                    Text("活跃日历")
+                    Spacer()
+                    Text("\(annual.days.count) 天").monospacedDigit()
+                }
+            }
             Section("游戏偏好") {
                 let values=preferences(annual.ranking)
                 GenreRadar(values:values,ranking:annual.ranking)

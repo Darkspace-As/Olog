@@ -130,12 +130,72 @@ enum DiscoveryFeed {
     }
 }
 
+/// The cached first page may already be in the hero. A page with no *visible* games
+/// still advances, but a server repeating the same products must not spin forever.
+struct RecommendationPages {
+    private(set) var next:Int?=0
+    private var pages=Set<[Int]>()
+    private var seen=Set<Int>()
+    private(set) var items=[StoreItem]()
+
+    mutating func receive(start:Int,products:[StoreItem],following:Int?,excluding:Set<Int>) {
+        guard start==next else {return}
+        let ids=products.map(\.id)
+        if !ids.isEmpty && !pages.insert(ids.sorted()).inserted {next=nil;return}
+        let fresh=DiscoveryFeed.recommended(["热销":products],owned:excluding,genres:[],period:0)
+        for item in fresh where seen.insert(item.id).inserted {items.append(item)}
+        next=following.flatMap{$0>start ? $0:nil}
+    }
+}
+
+struct RecommendationTail<Batch:View>:View {
+    let region:String
+    let excluding:Set<Int>
+    @ViewBuilder let batch:([StoreItem])->Batch
+    @State private var pages=RecommendationPages()
+    @State private var failed=false
+    @State private var visible=false
+
+    @MainActor private func advance() async {
+        guard visible,!failed,let cursor=pages.next else {return}
+        do {
+            // Give the footer a layout pass after appending. Cancel if it moved off screen.
+            try await Task.sleep(for:.milliseconds(140))
+            guard visible else {return}
+            let response=try await StoreSearch.page(board:"热销",query:"",region:region,start:cursor)
+            try Task.checkCancellation()
+            pages.receive(start:cursor,products:response.hits.map(SteamStore.searchItem),
+                          following:response.next,excluding:excluding)
+        } catch {
+            if !Task.isCancelled {failed=true}
+        }
+    }
+    var body:some View {
+        let games=pages.items.filter{!excluding.contains($0.id)}
+        ForEach(Array(stride(from:0,to:games.count,by:6)),id:\.self) { index in
+            batch(Array(games[index..<min(games.count,index+6)]))
+        }
+        if pages.next != nil {
+            Group {
+                if failed {
+                    Button("继续加载推荐") {failed=false}.buttonStyle(.bordered)
+                } else {
+                    ProgressView().accessibilityLabel("加载更多推荐")
+                }
+            }.frame(maxWidth:.infinity,minHeight:44)
+             .onScrollVisibilityChange(threshold:0.1) {visible=$0}
+             .task(id:visible && !failed ? pages.next:nil) {await advance()}
+        }
+    }
+}
+
 struct DiscoveryList: View {
     let title: String
     let items: [StoreItem]
     let context: GameContext
     let region: String
     let owned: Set<Int>
+    var recommendationExclusions:Set<Int>?=nil
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
@@ -149,6 +209,17 @@ struct DiscoveryList: View {
                             DiscoverTile(item: item, row: true, isOwned: owned.contains(item.id))
                         }
                     }.buttonStyle(.plain)
+                }
+                if let blocked=recommendationExclusions {
+                    RecommendationTail(region:region,excluding:blocked) { games in
+                        ForEach(games) {item in
+                            NavigationLink {
+                                SteamDetail(seed:item,entries:context.rows,base:context.base,key:context.key,shopRegion:region)
+                            } label:{
+                                DiscoverTile(item:item,row:true,isOwned:false)
+                            }.buttonStyle(.plain)
+                        }
+                    }.id(region)
                 }
             }.padding(.horizontal, 14)
         }.modifier(PlayLogPageChrome(title: title))

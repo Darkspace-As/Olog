@@ -165,13 +165,13 @@ struct Discover: View {
         }.buttonStyle(.plain)
     }
 
-    private func more(_ title: String, board: String? = nil, items: [StoreItem] = []) -> some View {
+    private func more(_ title: String, board: String? = nil, items: [StoreItem] = [], excluding:Set<Int>?=nil) -> some View {
         PlayLogRootLink {
             if let board {
                 DiscoveryBoard(context: context, region: region, owned: owned, seeds: visibleGroups, board: .constant(board), platform: .constant(.steam), pageTitle: title)
                     .modifier(PlayLogPageChrome(title: title))
             } else {
-                DiscoveryList(title: title, items: items, context: context, region: region, owned: owned)
+                DiscoveryList(title:title,items:items,context:context,region:region,owned:owned,recommendationExclusions:excluding)
             }
         } label: {
             HStack(spacing: 3) { Text("更多"); Image(systemName: "chevron.right").font(.caption2) }
@@ -250,8 +250,9 @@ struct Discover: View {
 
     @ViewBuilder private var recommendations: some View {
         let choices = picks
+        let excluded=owned.union(matchesForScope.keys).union(choices.map(\.id))
         let banners = Array(choices.prefix(6))
-        if let active=banners.first(where:{$0.id==featuredID}) ?? banners.first {
+        if !banners.isEmpty {
             VStack(spacing: 5) {
                 HStack(spacing:9) {
                     PlayLogSectionHeading(title:"为你推荐")
@@ -262,7 +263,7 @@ struct Discover: View {
                             .accessibilityIdentifier("discover.page")
                     }
                     Spacer(minLength:0)
-                    more("为你推荐", items: choices)
+                    more("为你推荐",items:choices,excluding:excluded)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
@@ -280,7 +281,7 @@ struct Discover: View {
                  .onChange(of:banners.map(\.id)) {_,ids in
                      if let featuredID,!ids.contains(featuredID) {self.featuredID=ids.first}
                  }
-            }.artworkWash(Array(GameImages.sources(active.header,steam:active.id,shape:.hero).prefix(1)))
+            }
         }
         shortcuts
         if stale && !visibleGroups.isEmpty {
@@ -321,12 +322,17 @@ struct Discover: View {
                     }.scrollTargetLayout()
                 }.scrollTargetBehavior(.viewAligned)
             }
-            if choices.count > banners.count {
-                HStack { Text("为你推荐更多").font(.headline.bold()); Spacer(); more("为你推荐更多", items: Array(choices.dropFirst(banners.count))) }
-                ForEach(Array(stride(from: banners.count, to: choices.count, by: 6).prefix(4)), id: \.self) { index in
-                    grid(Array(choices.dropFirst(index).prefix(6)))
-                }
+            let remainder=Array(choices.dropFirst(banners.count))
+            HStack {
+                Text("为你推荐更多").font(.headline.bold())
+                Spacer()
+                more("为你推荐更多",items:remainder,excluding:excluded)
             }
+            ForEach(Array(stride(from:0,to:remainder.count,by:6)),id:\.self) { index in
+                grid(Array(remainder.dropFirst(index).prefix(6)))
+            }
+            RecommendationTail(region:region,excluding:excluded) {games in grid(games)}
+                .id(ticket)
         }
     }
 
@@ -597,7 +603,6 @@ private struct DetailGallery: View {
             }
         }.onChange(of: pictures) { _, _ in selected = visible }
          .gameSelection(visible)
-         .artworkWash(visible.flatMap{URL(string:$0)}.map{[$0]} ?? [])
          .fullScreenCover(isPresented:$fullScreen) {
             NavigationStack {
                 TabView(selection:Binding(get:{visible ?? ""},set:{selected=$0})) {

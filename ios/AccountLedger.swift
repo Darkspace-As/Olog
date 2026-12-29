@@ -37,7 +37,7 @@ struct Candidate: Codable, Identifiable, Equatable {
     }
     func catalogueID(for site:LibrarySite)->Int? {
         if site == .steam {return Self.steamProduct(appId)}
-        guard site == .epic,canMatchBaseGame,let id=steamMetadataID,(1...Int(UInt32.max)).contains(id) else {return nil}
+        guard site == .epic || site == .gog,canMatchBaseGame,let id=steamMetadataID,(1...Int(UInt32.max)).contains(id) else {return nil}
         return id
     }
     var productKind:String?
@@ -310,11 +310,11 @@ struct BrowserProfile: Codable, Identifiable {
     // Transfer files can retain the source device's lastRead. They cannot
     // authorize disclosing its titles to a public catalogue on this device.
     var mayAutoMatchCatalogue:Bool {
-        site == .epic && lastRead != nil && (transferID == nil || observedFields != nil) &&
+        (site == .epic || site == .gog) && lastRead != nil && (transferID == nil || observedFields != nil) &&
             issue == nil && accessIssue == nil
     }
     func catalogueCandidates(now:Date=Date(),force:Bool=false,limit:Int=10000) -> [Candidate] {
-        guard site == .epic,limit>0 else {return []}
+        guard site == .epic || site == .gog,limit>0 else {return []}
         let checks=catalogueChecks ?? [:], selected=checked
         let due=library.filter { game in
             guard selected.contains(game.id),game.productKind != "dlc",game.productKind != "other",
@@ -334,12 +334,12 @@ struct BrowserProfile: Codable, Identifiable {
     // A catalogue result never changes an account ID, product ID, selection,
     // existing native artwork, or any platform playtime/achievement.
     mutating func completeCatalogue(_ candidate:Candidate,steamID:Int?,artwork:String?=nil,nativeArtwork:String?=nil,steamTitle:String?=nil,now:Date=Date()) throws {
-        guard site == .epic,checked.contains(candidate.id),
+        guard site == .epic || site == .gog,checked.contains(candidate.id),
               let index=library.firstIndex(where:{$0.id==candidate.id && $0.title==candidate.title && $0.epicStoreURL==candidate.epicStoreURL}),
               library[index].productKind != "dlc",library[index].productKind != "other" else {throw LedgerError.stale}
         var next=library
         if let nativeArtwork {
-            guard let product=next[index].epicStoreURL,product==candidate.epicStoreURL,
+            guard site == .epic,let product=next[index].epicStoreURL,product==candidate.epicStoreURL,
                   Candidate.epicProductURL(product) != nil,Candidate.epicArtworkURL(nativeArtwork) != nil else {throw LedgerError.invalid}
             if next[index].cover.isEmpty {next[index].cover=nativeArtwork}
         }
@@ -372,7 +372,7 @@ struct BrowserProfile: Codable, Identifiable {
 
     // Update only an existing empty cover, never a historical time or user art.
     func catalogueArtwork(existing:[Session],product:String) -> [Session] {
-        guard site == .epic,checked.contains(product),
+        guard site == .epic || site == .gog,checked.contains(product),
               let game=library.first(where:{$0.id==product}),!game.cover.isEmpty,
               game.steamMetadataID != nil || (game.epicStoreURL != nil && Candidate.epicArtworkURL(game.cover) != nil) else {return []}
         let matches=existing.filter{$0.kind=="library" && $0.platform==site.rawValue && $0.account==alias && $0.appId==product}
@@ -701,15 +701,31 @@ struct CatalogueVersionIndex:Equatable {
     private var epicURLs=[Key:URL]()
     private var artwork=[Key:String]()
     private var customArt=Set<Key>()
+    private var eligible=Set<Key>()
+    func allowsCoverSearch(_ row:Session)->Bool {
+        guard let product=row.appId,let alias=row.account else {return false}
+        let key=Key(platform:row.platform,account:alias,product:product)
+        return eligible.contains(key) && !customArt.contains(key) && records[key]?.title==row.title
+    }
+    func hasCustomCover(_ row:Session)->Bool {
+        guard let product=row.appId,let alias=row.account else {return false}
+        return customArt.contains(Key(platform:row.platform,account:alias,product:product))
+    }
     init(_ profiles:[BrowserProfile]) {
         for profile in profiles {
+            let checked=profile.checked
             for game in profile.library {
                 let key=Key(platform:profile.site.rawValue,account:profile.alias,product:game.id)
                 records[key]=game
-                if profile.site == .epic,let id=game.catalogueID(for:profile.site) {
-                    matches[key]=id
-                    if profile.chosenCovers?.contains(game.id)==true { customArt.insert(key) }
-                    else { artwork[key]=game.validatedSteamArtwork }
+                if profile.chosenCovers?.contains(game.id)==true {customArt.insert(key)}
+                if profile.mayAutoMatchCatalogue,checked.contains(game.id),game.canMatchBaseGame {
+                    eligible.insert(key)
+                }
+                if profile.site == .epic || profile.site == .gog,let id=game.catalogueID(for:profile.site) {
+                    // GOG catalogue hints supply artwork only. Its explicit, scoped
+                    // user link remains authoritative for details and ownership.
+                    if profile.site == .epic {matches[key]=id}
+                    artwork[key]=game.validatedSteamArtwork
                     if let title=game.steamMetadataTitle {names[key]=title}
                 }
                 if profile.site == .epic,let value=game.epicStoreURL,let url=Candidate.epicProductURL(value) {epicURLs[key]=url}
@@ -725,7 +741,9 @@ struct CatalogueVersionIndex:Equatable {
         return epicURLs[Key(platform:row.platform,account:row.account ?? "",product:product)]
     }
     func steamArt(_ row:Session)->(Int,String?)? {
-        guard let product=row.appId,let id=steamID(row) else {return nil}
+        guard let product=row.appId else {return nil}
+        let hint=row.platform=="GOG" ? record(row)?.catalogueID(for:.gog):nil
+        guard let id=steamID(row) ?? hint else {return nil}
         let key=Key(platform:row.platform,account:row.account ?? "",product:product)
         guard !customArt.contains(key) else {return nil}
         return (id,artwork[key])

@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+**游戏模块 · Build 19 后续源码**　[账号卡、推荐分页、热力图与本地检查](product/PLAYLOG-ACCOUNT-CARDS.md)
+
 **游戏模块 · Build 19**　[Steam 部分保存、成就图标与墙、踪迹三视图、回归记录](product/PLAYLOG-BUILD19.md)
 
 **游戏模块 · 方案 F**　[六阶段与 40 项验收清单](product/PLAYLOG-PLAN-F.md) · Games 源码，待原生验证

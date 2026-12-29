@@ -175,6 +175,19 @@ struct PlayWheel: View {
     }
 }
 
+/// Both cards resolve their material and foreground in the same color scheme.
+struct HomeChartSurface:ViewModifier {
+    @Environment(\.playlogLayout) private var layout
+    @Environment(\.playlogPalette) private var palette
+    @Environment(\.colorScheme) private var scheme
+    func body(content:Content)->some View {
+        content.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+            .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
+            .foregroundStyle(layout.heroInk)
+            .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
+    }
+}
+
 struct HomeHero: View {
     @Environment(\.dynamicTypeSize) private var type
     enum Mode: String, CaseIterable { case number = "数字", vertical = "柱形图", horizontal = "条形图", pie = "饼图", ring = "环形图" }
@@ -239,7 +252,7 @@ struct HomeHero: View {
                 if let showReport {
                     Button(action:showReport) {
                         Label("游玩统计",systemImage:"chart.xyaxis.line")
-                            .labelStyle(.iconOnly).frame(minWidth:44,minHeight:44)
+                            .labelStyle(.iconOnly).homeChartControl()
                     }.buttonStyle(.plain).accessibilityIdentifier("today.statistics")
                 }
                 HomeChartMenu(mode:$mode,identifier:"home.chart")
@@ -247,7 +260,7 @@ struct HomeHero: View {
             HStack(alignment:.bottom,spacing:10) {
                 VStack(alignment:.leading,spacing:4) {
                     Text(shortTime(period.seconds)).gameNumber(period.seconds)
-                        .font(.system(.largeTitle,design:.rounded,weight:.bold))
+                        .font(.system(.title,design:.rounded,weight:.bold))
                         .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
                     Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场"+(message.isEmpty ? "":"  ·  "+message))
                         .font(.caption).foregroundStyle(layout.heroSecondary)
@@ -296,15 +309,7 @@ struct HomeHero: View {
                     Label("\(data.played) 款玩过",systemImage:"gamecontroller.fill")
                 }.font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
             }
-        }.foregroundStyle(layout.heroInk)
-        .background(alignment:.topTrailing) {
-            if !layout.neutralHero,let leader=(period.games.first ?? data.library.first) {
-                let row=leader.row
-                GameCover(title:row.title,source:row.cover ?? "",steam:row.platform=="Steam" ? Int(row.appId ?? ""):nil,shape:.hero)
-                    .opacity(0.19).mask(LinearGradient(colors:[.black,.clear],startPoint:.topTrailing,endPoint:.bottomLeading))
-                    .clipShape(.rect(cornerRadius:6))
-            }
-        }.modifier(PlayLogCard(hero: true))
+        }.modifier(HomeChartSurface())
         .gameSelection(selection).gameSelection(weekly)
         .onChange(of:weekly){_,_ in selection=nil}
         .animation(reduceMotion ? nil:.snappy,value:weekly)
@@ -369,6 +374,14 @@ private struct GoalEditor: View {
     }
 }
 
+private extension View {
+    func homeChartControl()->some View {
+        font(.subheadline.bold()).frame(width:44,height:PlayLogUI.compactHeight)
+            .glassEffect(.regular.interactive(),in:.capsule)
+            .frame(height:44).contentShape(Rectangle())
+    }
+}
+
 struct HomeChartMenu:View {
     @Binding var mode:HomeHero.Mode
     let identifier:String
@@ -387,9 +400,7 @@ struct HomeChartMenu:View {
                 ForEach(HomeHero.Mode.allCases,id:\.self){item in Text(item.rawValue).tag(item)}
             }
         } label:{
-            Image(systemName:symbol).font(.subheadline.bold()).frame(width:44,height:PlayLogUI.compactHeight)
-                .glassEffect(.regular.interactive(),in:.capsule)
-                .frame(height:44).contentShape(Rectangle())
+            Image(systemName:symbol).homeChartControl()
         }.buttonStyle(.plain).accessibilityLabel("表现形式").accessibilityValue(mode.rawValue).accessibilityIdentifier(identifier)
     }
 }

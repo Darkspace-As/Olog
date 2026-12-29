@@ -43,6 +43,14 @@ async function main(){
  await assert.rejects(read('GOG',gog,replies([{...page([1]),page:2}])),/unexpected page/)
  const loaded=await read('GOG',gog,replies([page([1]),page([2])]))
  assert.equal(JSON.parse(loaded).length,2)
+ const epicProducts=JSON.parse(await read('Epic',epic,replies([{orders:[{items:[
+  {offerId:'1',title:'One',stats:{totalTimePlayedSeconds:9360},catalogItem:{keyImages:[{type:'OfferImageWide',url:'https://cdn.epicgames.com/game.jpg'}]}},
+  {offerId:'2',title:'Two',playtime_minutes:'0'},
+  {offerId:'3',title:'Three',playtime:4600,duration:3600,stats:{playtimeSeconds:-8}},
+  {offerId:'4',title:'Four',playtime:'2 小时 30 分钟'}
+ ]}]}])))
+ assert.deepEqual(epicProducts.map(g=>g.minutes),[156,0,undefined,150])
+ assert.equal(epicProducts[0].cover,'https://cdn.epicgames.com/game.jpg')
  await assert.rejects(read('Epic',epic,replies([{orders:[],hasMore:true}])),/pagination/)
  await assert.rejects(read('Epic',epic,replies([{orders:[{items:[{offerId:'1',title:'Example'}]}],nextPageToken:'x'},{orders:[]}])) ,/pagination/)
  console.log('PASS: account cards, time formats, GOG page drift and interrupted Epic pages')

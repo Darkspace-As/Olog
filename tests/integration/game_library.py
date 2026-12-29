@@ -3,6 +3,8 @@
 Run python3 -m tests.integration.game_library. No app, UI framework or login.
 """
 import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from tests.integration.game_accounts import model_sources
 from tests.integration.game_recovery import ROOT, declaration
@@ -35,7 +37,7 @@ def main():
         *(declaration("Library/Library.swift", name) for name in (
             "private func hours(", "struct SteamGameActivity:", "struct SteamAccountActivity:",
             "struct SteamObservation ", "enum ShelfReading ", "struct ShelfSelection:",
-            "struct ShelfGame:", "struct ShelfQuery:", "struct ShelfResult ",
+            "struct ShelfArtIndex ", "struct ShelfGame:", "struct ShelfQuery:", "struct ShelfResult ", "struct ShelfOverview ", "func shelfHours(",
         )),
         "enum SteamActivityService {\n" + activity[activity.index("    static func index("):],
         *(declaration("Library/GameGroups.swift", name) for name in (
@@ -68,6 +70,23 @@ def main():
         declaration("Journal/HomeGames.swift", "struct GOGMatch:"),
         declaration("Library/Discover.swift", "struct DetailAccountScope "),
         declaration("Library/DiscoveryFeed.swift", "enum DiscoveryFeed "),
+        declaration("Library/DiscoveryFeed.swift", "struct RecommendationPages "),
+        declaration("Accounts/PlayerShelf.swift","struct AccountPlayback "),
+        declaration("Accounts/PlayerShelf.swift","struct AccountValue "),
+        declaration("Accounts/PlayerShelf.swift","struct AccountPriceInput:"),
+        declaration("Accounts/PlayerShelf.swift","struct PlayerStats "),
+        declaration("Library/Library.swift","private actor ShelfCoverSearch "),
+        """actor ReferencePrices {
+            static let shared=ReferencePrices()
+            private var calls=0
+            func quotes(_ ids:[Int],refresh:Bool) async throws ->[Int:Int] {
+                calls+=1
+                if calls==3 {throw LedgerError.stale}
+                return Dictionary(uniqueKeysWithValues:ids.map{($0,refresh ? 8000:7000)})
+            }
+            func count()->Int {calls}
+        }""",
+        declaration("Accounts/PlayerShelf.swift","@MainActor final class AccountPriceBook "),
         r"""
 do {
     let html=#"<div class="achieveRow" data-api-name="KEY"><img src="bad" data-src="//cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/42/h.jpg"><h3>启航</h3><h5>A &amp; B</h5><span class="achieveUnlockTime">已解锁 2026</span><div class="achievePercent">5,3%</div></div><div class="achieveRow hidden"><img src="https://invalid.example/apps/42/wrong.jpg"><h3>隐藏成就</h3></div>"#
@@ -310,6 +329,80 @@ precondition(last.map(\.id)==[8])
 precondition(DiscoveryFeed.recommended(section,owned:[4,5,6,7,8],genres:[],period:0).isEmpty)
 let key=GOGMatch(gog,scope:"local")!
 let pref=key.setting(107,in:Data())
+do {
+    var stream=RecommendationPages()
+    stream.receive(start:0,products:sellers,following:25,excluding:Set(1...8))
+    precondition(stream.items.isEmpty && stream.next==25)
+    stream.receive(start:25,products:[StoreItem(id:9,name:"Nine"),StoreItem(id:10,name:"Skip")],following:50,excluding:[10])
+    stream.receive(start:25,products:[StoreItem(id:88,name:"Late")],following:100,excluding:[])
+    stream.receive(start:50,products:[StoreItem(id:9,name:"Nine"),StoreItem(id:11,name:"Eleven")],following:75,excluding:[])
+    precondition(stream.items.map(\.id)==[9,11] && stream.next==75)
+    stream.receive(start:75,products:[StoreItem(id:11,name:"Eleven"),StoreItem(id:9,name:"Nine")],following:100,excluding:[])
+    precondition(stream.next==nil && stream.items.count==2)
+    print("PASS: recommendation cursor advances beyond owned pages, ignores stale replies, stops repeated pages")
+}
+do {
+    let art=ShelfArtIndex(rows:rows)
+    precondition(art.art(gog,catalogue:catalogue)?.0==71 && art.art(dlc,catalogue:catalogue)==nil)
+    let manual=ShelfArtIndex(rows:rows,links:GOGMatch.links(pref),scope:"local")
+    precondition(manual.art(gog,catalogue:catalogue)?.0==107)
+    let ambiguous=ShelfArtIndex(rows:rows+[copy("Steam","11","test game")])
+    precondition(ambiguous.art(gog,catalogue:catalogue)==nil)
+    let summary=ShelfOverview(shelf(.all),quotes:[steam.id:1000,epic.id:900])
+    precondition(summary.games==2 && summary.cents==1000 && summary.priced==1)
+    var player=BrowserProfile(site:.gog,alias:"A",id:UUID())
+    try player.receive([Candidate(title:gog.title,appId:"71",cover:"")])
+    let original=player.library[0]
+    try player.completeCatalogue(original,steamID:220)
+    let idx=CatalogueVersionIndex([player])
+    precondition(idx.steamArt(gog)?.0==220 && idx.steamID(gog)==nil && player.library[0].minutes==nil)
+    precondition(AccountPlayback(player,rows:[session,session,steam]).fallback["71"]==1)
+    precondition(AccountPlayback(player,rows:[gog,session,steam]).fallback["71"]==90)
+    var zero=original
+    zero.minutes=0
+    precondition(AccountPlayback(player,rows:[gog]).displayed(zero).minutes==0)
+    precondition(shelfHours(nil)=="未知" && shelfHours(0)=="0h")
+    var alias=player
+    alias.games=[original,Candidate(title:original.title,appId:"999",cover:"")]
+    var anonymous=session
+    anonymous.appId=nil
+    precondition(AccountPlayback(alias,rows:[anonymous]).fallback.isEmpty)
+    let display=AccountPlayback(player,rows:[session,session])
+    let stats=PlayerStats(player.library.map(display.displayed),site:.gog)
+    precondition(stats.minutes==1 && player.library[0].minutes==nil)
+    print("PASS: artwork hints and manual GOG choices, time and price isolation, deduplicated records, real zero")
+}
+do {
+    let quote=AccountPriceInput(steamAccount)
+    let price=try await quote.resolve(previous:nil,refresh:false){ ids in
+        precondition(ids==[71]);return [71:5599]
+    }
+    let retained=try await quote.resolve(previous:price,refresh:true){_ in [:]}
+    precondition(retained.prices["71"]==5599)
+    let changed=try await quote.resolve(previous:price,refresh:true){_ in [71:6600]}
+    precondition(changed.prices["71"]==6600 && price.prices["71"]==5599)
+    let suite="price-test-"+UUID().uuidString
+    let defaults=UserDefaults(suiteName:suite)!
+    defer {defaults.removePersistentDomain(forName:suite)}
+    let book=AccountPriceBook(defaults:defaults)
+    let initial=try await book.estimate(quote,refresh:.distantPast)
+    let same=try await book.estimate(quote,refresh:.distantPast)
+    let count=await ReferencePrices.shared.count()
+    precondition(count==1 && initial.prices==same.prices && same.prices["71"]==7000)
+    let update=try await book.estimate(quote,refresh:.distantFuture)
+    precondition(update.prices["71"]==8000)
+    do {
+        _=try await book.estimate(quote,refresh:.distantFuture)
+        fatalError("failed refresh was committed")
+    } catch LedgerError.stale {}
+    let kept=try await book.estimate(quote,refresh:.distantPast)
+    precondition(kept.prices==update.prices)
+    let reopened=AccountPriceBook(defaults:defaults)
+    let restoredValue=try await reopened.estimate(quote,refresh:.distantPast)
+    let calls=await ReferencePrices.shared.count()
+    precondition(calls==3 && restoredValue.prices==update.prices)
+    print("PASS: valuation reuse, explicit refresh, missing price and failed refresh keep a consistent snapshot")
+}
 precondition(GOGMatch.links(pref)[key]==107)
 precondition(GOGMatch.links(key.setting(nil,in:pref)).isEmpty)
 precondition(DiscoveryFeed.mapped([gog],scope:"elsewhere",links:pref,groups:[],index:catalogue).isEmpty)
@@ -397,8 +490,15 @@ do {
 }
 """,
     ]
-    subprocess.run(["swift", "-"], input="\n".join(parts), text=True,
-                   encoding="utf-8", cwd=ROOT.parent, check=True, timeout=120)
+    # Compile this Foundation-only fixture separately. Interpreting the async
+    # script can spend the entire test timeout in Swift's JIT on Linux.
+    with TemporaryDirectory(prefix="onelog-library-") as directory:
+        source = Path(directory) / "main.swift"
+        binary = Path(directory) / "library-tests"
+        source.write_text("\n".join(parts), encoding="utf-8")
+        subprocess.run(["swiftc", str(source), "-o", str(binary)],
+                       cwd=ROOT.parent, check=True, timeout=120)
+        subprocess.run([str(binary)], cwd=ROOT.parent, check=True, timeout=60)
 
 
 if __name__ == "__main__":
