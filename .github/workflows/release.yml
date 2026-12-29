@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 20 device and iPhone checks (GameLog fixes)
+name: OneLog 0.4 build 21 device and iPhone checks (GameLog A-J)
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -8,12 +8,12 @@ permissions:
 jobs:
   simulator:
     if: ${{ !contains(github.event.head_commit.message, '[device only]') }}
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 62
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 04e434052b499f16f9a1105483f011457ce4e4bb
+          ref: cf329f19a02d5685276c23212ab7d722e011ed8f
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -49,10 +49,28 @@ jobs:
           from pathlib import Path
           p=Path('ios-ui-tests/NavigationUITests.swift')
           mark='    @MainActor func testV47VisualRootEvidence() {'
-          code="""    @MainActor func testPlayerAndCareerD() {
+          code="""    @MainActor func testLinkedHomeAndProfile() {
                   let app=launch()
+                  selectRoot(app,"首页")
+                  tap(app,"home.trend.today")
+                  XCTAssertTrue(app.buttons["home.trend.today"].firstMatch.isSelected)
+                  evidence(app,"home-seven-day-focus")
+                  tap(app,"home.trend.today")
+                  XCTAssertFalse(app.buttons["home.trend.today"].firstMatch.isSelected)
                   selectRoot(app,"我的")
+                  tap(app,"profile.all")
+                  XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"profile.summary").firstMatch.waitForExistence(timeout:10))
                   evidence(app,"profile-all")
+                  let more=app.buttons["profile.accounts"].firstMatch
+                  app.swipeUp()
+                  app.swipeUp()
+                  for _ in 0..<6 {
+                      app.swipeDown()
+                      if more.isHittable {break}
+                  }
+                  XCTAssertTrue(more.isHittable)
+                  XCTAssertTrue(app.buttons["profile.all"].firstMatch.isHittable)
+                  evidence(app,"profile-after-scroll")
                   tap(app,"library.platform.Steam")
                   evidence(app,"profile-steam")
                   tap(app,"library.platform.Epic")
@@ -79,11 +97,12 @@ jobs:
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "cb7600813a9224d059bd01286cd09b2d98ea24d4"
+          test "$(git rev-parse HEAD:ios)" = "43931076be38b20a500c3db187b04355837aa338"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "04e434052b499f16f9a1105483f011457ce4e4bb"
+          test "$(git rev-parse HEAD)" = "cf329f19a02d5685276c23212ab7d722e011ed8f"
           xcodegen generate
           xcrun simctl list runtimes
+          xcrun simctl list devices available
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
           echo "SIM=$device" >> "$GITHUB_ENV"
           xcrun swiftc -parse App/*.swift Accounts/*.swift Library/*.swift Design/*.swift Journal/*.swift Sync/*.swift
@@ -172,7 +191,7 @@ jobs:
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          run platforms "$u/testV47VisualRootEvidence" "$u/testPlayerAndCareerD"
+          run platforms "$u/testV47VisualRootEvidence" "$u/testLinkedHomeAndProfile"
           xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
           run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testDayStatisticsAndWishlistHierarchy"
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
@@ -199,7 +218,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 04e434052b499f16f9a1105483f011457ce4e4bb
+          ref: cf329f19a02d5685276c23212ab7d722e011ed8f
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -234,7 +253,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "04e434052b499f16f9a1105483f011457ce4e4bb"
+          test "$(git rev-parse HEAD)" = "cf329f19a02d5685276c23212ab7d722e011ed8f"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -249,11 +268,11 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.darkspace.playlog
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 20
-          test "$(git rev-parse HEAD:ios)" = "cb7600813a9224d059bd01286cd09b2d98ea24d4"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build20-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build20-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build20-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 21
+          test "$(git rev-parse HEAD:ios)" = "43931076be38b20a500c3db187b04355837aa338"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build21-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build21-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build21-unsigned.ipa > SHA256SUMS)
           test ! -f "$app/embedded.mobileprovision"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.4"
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "26.0"
@@ -266,9 +285,9 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device20
+          name: device21
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build20-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build21-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
@@ -276,6 +295,6 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/OneLog-0.4-Build20-unsigned.ipa
+          path: ${{ runner.temp }}/OneLog-0.4-Build21-unsigned.ipa
           archive: false
           if-no-files-found: error
