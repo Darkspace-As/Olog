@@ -907,12 +907,16 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         }
     }
 
-    var body: some View {
+    private var rootTabs:some View {
         TabView(selection:$activeTab) {
             ForEach(NavigationGlyph.ordered(tabOrder),id:\.self) { tab in
                 Tab(tab.title, systemImage: tab.symbol, value: tab) { page(tab).environment(\.compactTabGlyph,tab) }
             }
         }.modifier(PlayLogNativeTabs()).environmentObject(versionGroups).environmentObject(personal).environment(\.playlogArchive,archiveId).environment(\.playlogProof,archiveChanged ? nil : historyProof).tint(palette.accent).environment(\.playlogAccent,palette.accent).environment(\.playlogLayout,layout).environment(\.playlogPalette,palette).environment(\.playlogGlass,appearanceGlass).environment(\.colorScheme, themeMode.scheme ?? systemScheme)
+    }
+
+    private var journalPresentation:some View {
+        rootTabs
         .safeAreaInset(edge:.top) {
             if !connected && localReadFailed {
                 Button {loadLocal()} label:{
@@ -955,6 +959,10 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 EntryEditor(entry:item.original,library:rows.filter { $0.deleted != true && ($0.kind == "library" || $0.countsAsPlay) },submit:{try await submit($0,draft:item)},canDelete:rows.contains(where:{ $0.id == item.id }),localMode:!connected)
             }
         }
+    }
+
+    private var journalUpdates:some View {
+        journalPresentation
         .onChange(of:folderSync.changed) {_,_ in if !connected {loadLocal()} }
         .onReceive(NotificationCenter.default.publisher(for:GamePublicRunner.libraryChanged)) { _ in
             if !connected && mobilePhase == .active {pendingAccountReload=true}
@@ -964,21 +972,33 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             pendingAccountReload=false
             if !connected && mobilePhase == .active {playerReload+=1;loadLocal()}
         }
-        .environment(\.computerLibrary,computers)
-        .onReceive(NotificationCenter.default.publisher(for:.computerVaultChanged)) {_ in computerRevision += 1}
-        .task(id:computerRevision) {
-            do {
-                let latest=try await ComputerSnapshot.read()
-                guard !Task.isCancelled else {return}
-                computers=latest
-                computerPlays=latest.supplement(rows)
-            } catch {
-                if !Task.isCancelled {computers.warning="电脑档案读取失败，请检查备份"}
+    }
+
+    private func loadComputerGames() async {
+        do {
+            let latest=try await ComputerSnapshot.read()
+            guard !Task.isCancelled else {return}
+            computers=latest
+            computerPlays=latest.supplement(rows)
+        } catch {
+            if !Task.isCancelled {computers.warning="电脑档案读取失败，请检查备份"}
+        }
+    }
+
+    private var computerUpdates:some View {
+        journalUpdates
+            .environment(\.computerLibrary,computers)
+            .onReceive(NotificationCenter.default.publisher(for:Notification.Name.computerVaultChanged)) { _ in
+                computerRevision += 1
             }
-        }
-        .onChange(of:rows) { _,latest in
-            if !computers.activity.isEmpty {computerPlays=computers.supplement(latest)}
-        }
+            .task(id:computerRevision) {await loadComputerGames()}
+            .onChange(of:rows) { _,latest in
+                if !computers.activity.isEmpty {computerPlays=computers.supplement(latest)}
+            }
+    }
+
+    var body:some View {
+        computerUpdates
         .task(id: mobilePhase) { await resumeSession() }
         .task(id: folderPolling) {
             guard folderPolling else { return }
