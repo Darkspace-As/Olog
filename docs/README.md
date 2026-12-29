@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+[Build 21 · A–J 改动、操作与验收](product/PLAYLOG-BUILD21.md)
+
 [Build 20 后续 · Steam 同步、平台栏与成就](product/PLAYLOG-BUILD20-FOLLOWUP.md)
 
 **游戏方案 D**　[Build 20 操作场景与验证记录](product/PLAYLOG-BUILD20.md)

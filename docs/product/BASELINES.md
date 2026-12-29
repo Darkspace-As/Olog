@@ -1,5 +1,9 @@
 # 固定运行截图与操作次数基准
 
+## 2026-12-29 · 游戏界面与数据联动
+
+[Build 21 · A–J 改动、操作与验收](PLAYLOG-BUILD21.md)
+
 ## 2026-12-29 · 游戏反馈跟进
 
 [Build 20 后续 · Steam 同步、平台栏与成就](PLAYLOG-BUILD20-FOLLOWUP.md)
