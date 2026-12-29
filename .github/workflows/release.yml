@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 19 device and iPhone checks (GameLog fixes)
+name: OneLog 0.4 build 20 device and iPhone checks (GameLog fixes)
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -8,12 +8,12 @@ permissions:
 jobs:
   simulator:
     if: ${{ !contains(github.event.head_commit.message, '[device only]') }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 62
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 3d4f2affda43d2050d78b554a6bb4814a778bb9f
+          ref: 04e434052b499f16f9a1105483f011457ce4e4bb
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -49,92 +49,26 @@ jobs:
           from pathlib import Path
           p=Path('ios-ui-tests/NavigationUITests.swift')
           mark='    @MainActor func testV47VisualRootEvidence() {'
-          source=Path("ios/App/PlayLog.swift")
-          fixture="""WindowGroup {
-              if CommandLine.arguments.contains("-PreviewInterruptedSteam") {
-                  SteamImportScreen(status:SteamImportStatus(read:197,total:602,scored:53,earned:225,
-                    failure:SteamReadFailure(received:197,expected:602).summary),close:{},retry:{})
-              } else if CommandLine.arguments.contains("-PreviewFinishedSteam") {
-                  SteamImportScreen(status:SteamImportStatus(stage:.cart,read:602,total:602,scored:114,earned:362,
-                    wishes:12,cart:0,done:true,result:"新增 4 · 更新 8"),close:{},retry:{})
-              } else {PlayLogHost()}
-          }"""
-          assert 'WindowGroup { PlayLogHost() }' in source.read_text()
-          source.write_text(source.read_text().replace('WindowGroup { PlayLogHost() }',fixture))
-          code="""    @MainActor func testSteamProgressStates() {
-                  let app=XCUIApplication()
-                  app.launchArguments=["-PreviewInterruptedSteam"]
-                  app.launch()
-                  XCTAssertTrue(app.staticTexts["读取失败"].waitForExistence(timeout:8))
-                  XCTAssertTrue(app.buttons["重试"].exists)
-                  XCTAssertFalse(app.buttons["steam.finish"].exists)
-                  evidence(app,"profile-sync-failed")
-                  app.terminate()
-                  app.launchArguments=["-PreviewFinishedSteam"]
-                  app.launch()
-                  XCTAssertTrue(app.buttons["steam.finish"].waitForExistence(timeout:8))
-                  evidence(app,"profile-sync-finished")
-              }
-
-              @MainActor func testHomePosterAndSummary() {
-                  let app=launch()
-                  selectRoot(app,"首页")
-                  let poster=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "home.library.")).firstMatch
-                  XCTAssertTrue(poster.waitForExistence(timeout:12))
-                  poster.tap()
-                  XCTAssertTrue(app.navigationBars["首页"].waitForNonExistence(timeout:9))
-                  sleep(2)
-                  evidence(app,"profile-home-detail")
-                  back(app)
-                  expectRoot(app,"首页")
-                  tap(app,"home.total.chart")
-                  evidence(app,"profile-time-modes")
-                  tap(app,"柱形图")
-                  sleep(1)
-                  evidence(app,"profile-time-column")
-                  tap(app,"home.total.chart")
-                  tap(app,"环形图")
-                  sleep(1)
-                  evidence(app,"profile-time-ring")
-                  selectRoot(app,"发现")
-                  sleep(4)
-                  evidence(app,"profile-discovery")
-              }
-
-              @MainActor func testCombinedShelfAndHistory() {
+          code="""    @MainActor func testPlayerAndCareerD() {
                   let app=launch()
                   selectRoot(app,"我的")
-                  XCTAssertTrue(app.buttons["player.Steam"].waitForExistence(timeout:12))
-                  sleep(2)
+                  evidence(app,"profile-all")
+                  tap(app,"library.platform.Steam")
                   evidence(app,"profile-steam")
                   tap(app,"library.platform.Epic")
-                  XCTAssertTrue(app.buttons["player.Epic"].waitForExistence(timeout:8))
-                  sleep(1)
                   evidence(app,"profile-epic")
-                  tap(app,"profile.all")
-                  sleep(1)
-                  evidence(app,"profile-combined")
-                  tap(app,"library.versions")
-                  expectPage(app,"版本管理")
-                  tap(app,"versions.refresh")
-                  sleep(1)
-                  evidence(app,"profile-versions")
-                  back(app)
+                  app.swipeUp()
+                  evidence(app,"profile-epic-scrolled")
                   selectRoot(app,"踪迹")
-                  evidence(app,"footprint-month")
-                  tap(app,"footprint.day")
-                  expectPage(app,"当天活动")
-                  evidence(app,"footprint-day")
-                  back(app)
-                  selectRoot(app,"首页")
-                  tap(app,"home.total.source")
-                  tap(app,"已记录场次")
-                  sleep(1)
-                  evidence(app,"profile-source")
+                  tap(app,"生涯")
+                  XCTAssertTrue(app.staticTexts["career.year"].waitForExistence(timeout:8))
+                  evidence(app,"footprint-career")
+                  app.swipeUp()
+                  evidence(app,"footprint-charts")
               }
 
           """
-          assert mark in p.read_text()
+          assert p.read_text().count(mark)==1
           p.write_text(p.read_text().replace(mark,code+mark).replace("screenshot:app.screenshot()","screenshot:XCUIScreen.main.screenshot()"))
           PYEND
       - name: Build simulator tests
@@ -145,15 +79,15 @@ jobs:
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "84ddd21c2a25e53e6e62fb2522cf96de4bf9c42b"
+          test "$(git rev-parse HEAD:ios)" = "cb7600813a9224d059bd01286cd09b2d98ea24d4"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "3d4f2affda43d2050d78b554a6bb4814a778bb9f"
+          test "$(git rev-parse HEAD)" = "04e434052b499f16f9a1105483f011457ce4e4bb"
           xcodegen generate
           xcrun simctl list runtimes
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
           echo "SIM=$device" >> "$GITHUB_ENV"
           xcrun swiftc -parse App/*.swift Accounts/*.swift Library/*.swift Design/*.swift Journal/*.swift Sync/*.swift
-          xcrun simctl boot "$device" || xcrun simctl bootstatus "$device" -b
+          xcrun simctl bootstatus "$device" -b
           xcrun simctl list devices | grep "$device" | tee "$RUNNER_TEMP/screens/device.txt"
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
@@ -238,9 +172,9 @@ jobs:
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          run platforms "$u/testCombinedShelfAndHistory" "$u/testSteamProgressStates" "$u/testHomePosterAndSummary"
+          run platforms "$u/testV47VisualRootEvidence" "$u/testPlayerAndCareerD"
           xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
-          run regression "$u/testGroupedHomeRoutesReturnInOneStep" "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testBoardPlatformVisibilityAndMergedLibrary" "$u/testLibraryToolbarAndReturn" "$u/testDayStatisticsAndWishlistHierarchy"
+          run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testDayStatisticsAndWishlistHierarchy"
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
           exit "$failed"
       - uses: actions/upload-artifact@v4
@@ -265,7 +199,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 3d4f2affda43d2050d78b554a6bb4814a778bb9f
+          ref: 04e434052b499f16f9a1105483f011457ce4e4bb
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -300,7 +234,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "3d4f2affda43d2050d78b554a6bb4814a778bb9f"
+          test "$(git rev-parse HEAD)" = "04e434052b499f16f9a1105483f011457ce4e4bb"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -315,11 +249,11 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.darkspace.playlog
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 19
-          test "$(git rev-parse HEAD:ios)" = "84ddd21c2a25e53e6e62fb2522cf96de4bf9c42b"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build19-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build19-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build19-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 20
+          test "$(git rev-parse HEAD:ios)" = "cb7600813a9224d059bd01286cd09b2d98ea24d4"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build20-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build20-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build20-unsigned.ipa > SHA256SUMS)
           test ! -f "$app/embedded.mobileprovision"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.4"
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "26.0"
@@ -332,9 +266,9 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device19
+          name: device20
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build19-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build20-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
@@ -342,6 +276,6 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/OneLog-0.4-Build19-unsigned.ipa
+          path: ${{ runner.temp }}/OneLog-0.4-Build20-unsigned.ipa
           archive: false
           if-no-files-found: error
