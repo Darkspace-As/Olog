@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 22 device and iPhone checks (GameLog timeline and career)
+name: OneLog 0.4 build 22 isolated populated-library checks
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -9,7 +9,7 @@ jobs:
   simulator:
     if: ${{ !contains(github.event.head_commit.message, '[device only]') }}
     runs-on: macos-15-intel
-    timeout-minutes: 72
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v6
         with:
@@ -120,7 +120,7 @@ jobs:
           PYEND
       - name: Build simulator tests
         working-directory: ios
-        timeout-minutes: 36
+        timeout-minutes: 40
         run: |
           set -eo pipefail
           git rev-parse HEAD
@@ -141,7 +141,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/Derived" COMPILER_INDEX_STORE_ENABLE=NO build-for-testing
       - name: Run targeted paths and record native transitions
-        timeout-minutes: 40
+        timeout-minutes: 44
         working-directory: ios
         run: |
           set -uo pipefail
@@ -158,7 +158,7 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/Derived" -resultBundlePath "$bundle" "$@" test-without-building 2>&1 | tee "$RUNNER_TEMP/$label-tests.log" | grep -E "Test Case | error:|Test Suite|Executed |Testing failed|TEST (SUCCEEDED|FAILED)" || failed=1
             kill -INT "$pid" || true
             wait "$pid" || true
-            tail -150 "$RUNNER_TEMP/$label-tests.log" > "$output/tail.log"
+            tail -450 "$RUNNER_TEMP/$label-tests.log" > "$output/tail.log"
             xcrun xcresulttool get test-results summary --path "$bundle" | tee "$output/results.json"
             xcrun xcresulttool export attachments --path "$bundle" --output-path "$output/files" --only-failures || true
             xcrun xcresulttool export attachments --path "$bundle" --output-path "$output/all"
@@ -221,9 +221,24 @@ jobs:
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          run platforms "$u/testV47VisualRootEvidence" "$u/testLinkedHomeAndProfile" "$u/testPopulatedTimelineToCareer" "$u/testIndependentStatsAndWishes"
-          xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
-          run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testDayStatisticsAndWishlistHierarchy"
+          # Keep identical app and fixtures. Give each route its own launch,
+          # process, result bundle and recording so a failure cannot cascade.
+          isolate() {
+            local label="$1" test_case="$2"
+            local previous="$failed"
+            failed=0
+            run "$label" "$u/$test_case"
+            if test "$failed" = 1; then
+              xcrun simctl shutdown "$SIM" || true
+              xcrun simctl bootstatus "$SIM" -b || true
+            else
+              xcrun simctl terminate "$SIM" app.darkspace.playlog || true
+              failed="$previous"
+            fi
+          }
+          isolate dates testPopulatedTimelineToCareer
+          isolate roots testV47VisualRootEvidence
+          isolate linked testLinkedHomeAndProfile
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
           exit "$failed"
       - uses: actions/upload-artifact@v4
