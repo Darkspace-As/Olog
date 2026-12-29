@@ -2,6 +2,44 @@ import XCTest
 @testable import PlayLog
 
 final class TodayTests:XCTestCase {
+    func testFootprintMonthAndCustomDatesAreIndependent() throws {
+        var cal=Calendar(identifier:.gregorian)
+        cal.timeZone=try XCTUnwrap(TimeZone(identifier:"America/Los_Angeles"))
+        let today=try XCTUnwrap(cal.date(from:DateComponents(year:2024,month:3,day:20,hour:19)))
+        let leap=try XCTUnwrap(cal.date(from:DateComponents(year:2024,month:2,day:29)))
+        var range=FootprintRange(now:today,calendar:cal)
+        let february=range.days(for:leap,calendar:cal)
+        XCTAssertEqual(february.upperBound,leap)
+        XCTAssertEqual(cal.component(.day,from:february.lowerBound),1)
+        range.custom=true
+        XCTAssertEqual(cal.dateComponents([.day],from:range.first,to:range.last).day,29)
+        range.setStart(leap.addingTimeInterval(35000),calendar:cal)
+        let chosen=range.days(for:today,calendar:cal)
+        XCTAssertEqual(chosen.lowerBound,leap)
+        range.custom=false
+        XCTAssertEqual(range.days(for:leap,calendar:cal),february)
+        range.custom=true
+        XCTAssertEqual(range.days(for:leap,calendar:cal),chosen)
+        range.setEnd(february.lowerBound,today:today,calendar:cal)
+        XCTAssertEqual(range.first,range.last)
+        range.setEnd(today.addingTimeInterval(86400),today:today,calendar:cal)
+        XCTAssertEqual(range.last,cal.startOfDay(for:today))
+        range.setStart(today.addingTimeInterval(86400),calendar:cal)
+        XCTAssertEqual(range.first,range.last)
+    }
+
+    func testEmptyCareerKeepsFullYearWhenSwitchingYears() {
+        let calendar=Calendar(identifier:.gregorian)
+        for year in [2024,2025,2024] {
+            let report=AnnualReportInput(rows:[],identityRows:[],links:[],profiles:[],year:year,calendar:calendar).result()
+            XCTAssertEqual(report.days.count,year==2024 ? 366:365)
+            XCTAssertEqual(report.months,Array(repeating:0,count:12))
+            XCTAssertEqual(report.seconds,0)
+            XCTAssertEqual(report.active,0)
+            XCTAssertTrue(report.ranking.isEmpty)
+        }
+    }
+
     func testPlanFLayoutUpgradeDoesNotChangeHiddenModules() throws {
         let before=TodayLayout.standard(dashboard:true)
         let raw=try JSONEncoder().encode(before)

@@ -792,9 +792,9 @@ struct FootprintDashboard:View {
     let context:GameContext
     @Binding var selected:Date
     @State private var section="日历"
+    @State private var range=FootprintRange()
     @EnvironmentObject private var groups:GameGroupsModel
     @EnvironmentObject private var journal:PlayerJournalModel
-    @Environment(\.accessibilityReduceMotion) private var reduced
     private var calendar:Calendar {.current}
     @ViewBuilder private func dayContent(_ day:DayActivitySnapshot) ->some View {
         let events=day.timeline(on:selected)
@@ -820,46 +820,58 @@ struct FootprintDashboard:View {
             Picker("踪迹视图",selection:$section) {
                 ForEach(["日历","时间轴","生涯"],id:\.self) {Text($0).tag($0)}
             }.pickerStyle(.segmented).padding(.horizontal,PlayLogUI.pageMargin)
-            if section=="时间轴" {
-                FootprintTimeline(rows:context.rows,selected:$selected)
-            } else {
-                List {
-                    if section=="日历" {dayContent(DayActivitySnapshot(rows:context.rows,day:selected))}
-                    else {
+            .gameSelection(section)
+            // Do not animate an outgoing List of live date controls over another
+            // List while its charts are being inserted. Keep the picker native.
+            List {
+                if section=="时间轴" {
+                    FootprintTimeline(rows:context.rows,selected:$selected,range:$range)
+                } else {
+                    if section=="日历" {
+                        dayContent(DayActivitySnapshot(rows:context.rows,day:selected))
+                    } else {
                         FootprintYear(context:context,links:groups.snapshot.groups,profiles:journal.profiles)
                     }
                     if let month=calendar.dateInterval(of:.month,for:section=="日历" ? selected:.now) {
                         FootprintRanking(context:context,month:month,links:groups.snapshot.groups)
                     }
-                }.modifier(PlayLogListChrome()).id(section)
-            }
-        }.animation(reduced ? nil:.easeInOut(duration:0.2),value:section)
-            .modifier(PlayLogPageSurface()).gameSelection(section)
+                }
+            }.modifier(PlayLogListChrome())
+             .transaction(value:section) { $0.animation=nil }
+        }.modifier(PlayLogPageSurface())
     }
 }
 
 private struct FootprintTimeline:View {
     let rows:[Session]
     @Binding var selected:Date
-    @State private var custom=false
-    @State private var first=Calendar.current.date(byAdding:.day,value:-29,to:.now) ?? Date.now
-    @State private var last=Date.now
+    @Binding var range:FootprintRange
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var days:[FootprintDay]?
-    @ViewBuilder private var dateRange:some View {
-        DatePicker("从",selection:$first,in:Date(timeIntervalSince1970:0)...last,displayedComponents:.date)
-        DatePicker("至",selection:$last,in:first...Date.now,displayedComponents:.date)
+    @State private var loaded:Input?
+    private struct Input:Equatable {let rows:[Session],dates:ClosedRange<Date>,calendar:Calendar}
+
+    private var dateRange:some View {
+        let cal=Calendar.current
+        let today=cal.startOfDay(for:.now)
+        let start=Binding(get:{range.first},set:{range.setStart($0,calendar:cal)})
+        let end=Binding(get:{range.last},set:{range.setEnd($0,today:today,calendar:cal)})
+        let earliest=min(cal.startOfDay(for:Date(timeIntervalSince1970:0)),range.first)
+        let layout=typeSize >= .xLarge ? AnyLayout(VStackLayout(spacing:4)):AnyLayout(HStackLayout(spacing:8))
+        return layout {
+            DatePicker("从",selection:start,in:earliest...range.last,displayedComponents:.date)
+                .accessibilityIdentifier("footprint.from")
+            DatePicker("至",selection:end,in:range.first...max(today,range.last),displayedComponents:.date)
+                .accessibilityIdentifier("footprint.through")
+        }.font(.footnote).datePickerStyle(.compact).controlSize(.small)
     }
-    private struct Input:Equatable {let rows:[Session],first:Date,last:Date,calendar:Calendar}
     private var filters:some View {
         VStack(spacing:8) {
-            Picker("范围",selection:$custom) {
+            Picker("范围",selection:$range.custom) {
                 Text("按月").tag(false);Text("自选日期").tag(true)
             }.pickerStyle(.segmented).controlSize(.small).font(.footnote)
-            if custom {
-                ViewThatFits(in:.horizontal) {
-                    HStack(spacing:10) {dateRange.fixedSize(horizontal:true,vertical:false)}
-                    VStack(spacing:4) {dateRange}
-                }.font(.footnote).datePickerStyle(.compact).controlSize(.small)
+            if range.custom {
+                dateRange
             } else {
                 let cal=Calendar.current
                 let month=cal.dateInterval(of:.month,for:selected)?.start ?? selected
@@ -879,34 +891,34 @@ private struct FootprintTimeline:View {
     }
     var body:some View {
         let cal=Calendar.current
-        let month=cal.dateInterval(of:.month,for:selected)
-        let input=Input(rows:rows,first:custom ? first:(month?.start ?? selected),
-                        last:custom ? last:(month?.end.addingTimeInterval(-1) ?? selected),calendar:cal)
-        List {
-            Section {filters}
-            if let days {
-                if days.isEmpty {GameStateView("这段时间暂无记录",systemImage:"calendar")}
-                ForEach(days) {day in
-                    Section {
-                        PlayLogRootLink {DayActivityPage(snapshot:day.snapshot,day:day.id)} label:{
-                            VStack(alignment:.leading,spacing:4) {
-                                ForEach(Array(day.events.prefix(4).enumerated()),id:\.element.id) {i,event in
-                                    DayTimelineRow(event:event,first:i==0,last:i==min(4,day.events.count)-1,compact:true)
-                                }
-                                if day.events.count>4 {Text("全部 \(day.events.count) 项").font(PlayLogUI.secondaryFont)}
-                            }
-                        }
-                    } header:{Text(day.id,format:.dateTime.year().month().day().weekday())}
+        let input=Input(rows:rows,dates:range.days(for:selected,calendar:cal),calendar:cal)
+        Section {
+            filters.task(id:input) {
+                guard loaded != input else {return}
+                let worker=Task.detached(priority:.userInitiated) {
+                    FootprintDay.timeline(input.rows,from:input.dates.lowerBound,through:input.dates.upperBound,calendar:input.calendar)
                 }
-            } else {ProgressView()}
-        }.modifier(PlayLogListChrome()).task(id:input) {
-            days=nil
-            let worker=Task.detached(priority:.userInitiated) {
-                FootprintDay.timeline(input.rows,from:input.first,through:input.last,calendar:input.calendar)
+                let next=await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
+                guard !Task.isCancelled else {return}
+                days=next
+                loaded=input
             }
-            let next=await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
-            if !Task.isCancelled {days=next}
         }
+        if loaded==input,let days {
+            if days.isEmpty {GameStateView("这段时间暂无记录",systemImage:"calendar")}
+            ForEach(days) {day in
+                Section {
+                    PlayLogRootLink {DayActivityPage(snapshot:day.snapshot,day:day.id)} label:{
+                        VStack(alignment:.leading,spacing:4) {
+                            ForEach(Array(day.events.prefix(4).enumerated()),id:\.element.id) {i,event in
+                                DayTimelineRow(event:event,first:i==0,last:i==min(4,day.events.count)-1,compact:true)
+                            }
+                            if day.events.count>4 {Text("全部 \(day.events.count) 项").font(PlayLogUI.secondaryFont)}
+                        }
+                    }
+                } header:{Text(day.id,format:.dateTime.year().month().day().weekday())}
+            }
+        } else {ProgressView()}
     }
 }
 
@@ -1021,6 +1033,7 @@ private struct FootprintYear:View {
     @Environment(\.playlogAccent) private var accent
     @State private var year=Calendar.current.component(.year,from:Date.now)
     @State private var annual:AnnualReportResult?
+    @State private var loaded:AnnualReportInput?
     @State private var period:Int?
     @State private var selectedMonth:Int?
     @State private var previous:AnnualReportResult?
@@ -1094,25 +1107,30 @@ private struct FootprintYear:View {
                 Button {year+=1} label:{Image(systemName:"plus").frame(width:44,height:44)}
                     .disabled(year>=Calendar.current.component(.year,from:Date.now)).accessibilityLabel("下一年")
             }.buttonStyle(.borderless)
+            .task(id:request) {
+                guard loaded != request else {return}
+                loaded=nil;annual=nil;period=nil;selectedMonth=nil;previous=nil
+                let task=Task.detached(priority:.userInitiated){request.result()}
+                let result=await withTaskCancellationHandler(operation:{await task.value},onCancel:{task.cancel()})
+                guard !Task.isCancelled else {return}
+                annual=result
+                if request.year>1970 {
+                    let prior=AnnualReportInput(rows:request.rows,identityRows:request.identityRows,links:request.links,
+                        profiles:request.profiles,year:request.year-1,calendar:request.calendar)
+                    let worker=Task.detached(priority:.utility){prior.result()}
+                    let value=await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
+                    guard !Task.isCancelled else {return}
+                    previous=value
+                }
+                loaded=request
+            }.task(id:context.scope) {
+                let scope=context.scope
+                guard scope.base != nil,let value=try? await journal.achievementCenter(expected:scope),!Task.isCancelled else {return}
+                dated=value;countedScope=scope
+            }
             if let annual {
                 StatGrid(metrics:[("年度游玩",shortTime(annual.seconds)),("活跃天数","\(annual.active) 天"),("玩过游戏","\(annual.ranking.count) 款")])
             } else {ProgressView()}
-        }.task(id:request) {
-            annual=nil;period=nil;selectedMonth=nil;previous=nil
-            let task=Task.detached(priority:.userInitiated){request.result()}
-            let result=await withTaskCancellationHandler(operation:{await task.value},onCancel:{task.cancel()})
-            guard !Task.isCancelled else {return}
-            annual=result
-            if request.year>1970 {
-                let prior=AnnualReportInput(rows:request.rows,identityRows:request.identityRows,links:request.links,
-                    profiles:request.profiles,year:request.year-1,calendar:request.calendar)
-                let value=await Task.detached(priority:.utility){prior.result()}.value
-                if !Task.isCancelled {previous=value}
-            }
-        }.task(id:context.scope) {
-            let scope=context.scope
-            guard scope.base != nil,let value=try? await journal.achievementCenter(expected:scope),!Task.isCancelled else {return}
-            dated=value;countedScope=scope
         }
         if let annual {
             Section {AchievementPanel(rows:rows,scope:context.scope,year:year)}
@@ -1122,8 +1140,8 @@ private struct FootprintYear:View {
                 HStack {
                     Text("活跃日历")
                     Spacer()
-                    Text("\(annual.days.count) 天").monospacedDigit()
-                }
+                    Text(String(annual.days.count)+" 天").monospacedDigit().accessibilityIdentifier("career.days")
+                }.accessibilityElement(children:.contain)
             }
             Section("月度趋势") {monthly(annual)}
             Section("游戏偏好") {

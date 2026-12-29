@@ -249,6 +249,18 @@ precondition(twoDays.count==2 && twoDays.first?.id==day && twoDays[0].events.las
 let oneDay=FootprintDay.timeline([night],from:day,through:day,calendar:cal)
 precondition(oneDay.count==1 && oneDay[0].events.count==2)
 print("PASS: history dates, midnight clipping, saved imports, achievement notes and unknown dates")
+var span=FootprintRange(now:day,calendar:cal)
+span.custom=true
+span.setStart(day.addingTimeInterval(125),calendar:cal)
+let chosenSpan=span.days(for:day,calendar:cal)
+precondition(chosenSpan.lowerBound==day && chosenSpan.upperBound==day)
+span.custom=false
+precondition(span.days(for:day,calendar:cal).contains(day))
+span.custom=true
+precondition(span.days(for:day.addingTimeInterval(86400),calendar:cal)==chosenSpan)
+span.setEnd(day.addingTimeInterval(-86400),today:day,calendar:cal)
+precondition(span.first==span.last && span.last==day)
+print("PASS: footprint calendar day bounds, selection retention and range clamping")
 var local=Calendar(identifier:.gregorian)
 local.timeZone=TimeZone(identifier:"America/Los_Angeles")!
 for (month,date,hours) in [(3,8,23),(11,1,25),(1,31,24)] {
