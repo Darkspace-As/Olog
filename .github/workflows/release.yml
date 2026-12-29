@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 22 isolated populated-library checks
+name: OneLog 0.4 build 23 device and iPhone checks (GameLog local and combined profile)
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -9,11 +9,11 @@ jobs:
   simulator:
     if: ${{ !contains(github.event.head_commit.message, '[device only]') }}
     runs-on: macos-15-intel
-    timeout-minutes: 80
+    timeout-minutes: 72
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 5e47d9db322c445c72845a1695625062ec9246b6
+          ref: 64d09afcf905d0af1742e1a3113a46a9246c5499
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -49,69 +49,28 @@ jobs:
           from pathlib import Path
           p=Path('ios-ui-tests/NavigationUITests.swift')
           mark='    @MainActor func testV47VisualRootEvidence() {'
-          code="""    @MainActor func testLinkedHomeAndProfile() {
-                  let app=launch()
-                  selectRoot(app,"首页")
-                  tap(app,"home.trend.today")
-                  XCTAssertTrue(app.buttons["home.trend.today"].firstMatch.isSelected)
-                  evidence(app,"home-seven-day-focus")
-                  tap(app,"home.trend.today")
-                  XCTAssertFalse(app.buttons["home.trend.today"].firstMatch.isSelected)
-                  selectRoot(app,"我的")
-                  tap(app,"profile.all")
-                  XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"profile.summary").firstMatch.waitForExistence(timeout:10))
-                  evidence(app,"profile-all")
-                  let more=app.buttons["profile.accounts"].firstMatch
-                  app.swipeUp()
-                  app.swipeUp()
-                  for _ in 0..<6 {
-                      app.swipeDown()
-                      if more.isHittable {break}
-                  }
-                  XCTAssertTrue(more.isHittable)
-                  XCTAssertTrue(app.buttons["profile.all"].firstMatch.isHittable)
-                  evidence(app,"profile-after-scroll")
-                  tap(app,"library.platform.Steam")
-                  evidence(app,"profile-steam")
-                  tap(app,"library.platform.Epic")
-                  evidence(app,"profile-epic")
-                  app.swipeUp()
-                  evidence(app,"profile-epic-scrolled")
-                  selectRoot(app,"踪迹")
-                  tap(app,"生涯")
-                  XCTAssertTrue(app.staticTexts["career.year"].waitForExistence(timeout:8))
-                  evidence(app,"footprint-career")
-                  app.swipeUp()
-                  evidence(app,"footprint-charts")
-              }
-
-              @MainActor func testPopulatedTimelineToCareer() {
-                  let app=launch()
-                  selectRoot(app,"踪迹")
-                  tap(app,"时间轴")
-                  tap(app,"自选日期")
-                  XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout:8))
-                  evidence(app,"footprint-seeded-dates")
-                  tap(app,"生涯")
-                  XCTAssertTrue(app.staticTexts["career.year"].waitForExistence(timeout:8))
-                  XCTAssertFalse(app.datePickers.firstMatch.exists)
-                  evidence(app,"footprint-seeded-year")
-              }
-
-              @MainActor func testIndependentStatsAndWishes() {
+          code="""    @MainActor func testSeededArchive() {
                   let app=launch()
                   selectRoot(app,"我的")
-                  tap(app,"profile.devices")
-                  expectPage(app,"设备与平台统计")
-                  evidence(app,"profile-seeded-devices")
+                  tap(app,"profile.space")
+                  tap(app,"本地游戏")
+                  tap(app,"computer.game.5a57a9a9-fd77-4756-8d6e-c1cd60acc703:53db02aa-36cc-4e8c-840f-2ac78598f487")
+                  expectPage(app,"Synthetic A8 Game")
+                  evidence(app,"profile-pc-detail")
                   back(app)
                   expectRoot(app,"我的")
-                  tap(app,"profile.wishlist")
-                  expectPage(app,"降价与发行提醒")
-                  XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"wishlist.region").firstMatch.waitForExistence(timeout:8))
-                  evidence(app,"profile-seeded-wishes")
+                  tap(app,"profile.space")
+                  tap(app,"全部游戏")
+                  tap(app,"多版本")
+                  evidence(app,"profile-combined-versions")
+                  tap(app,"combined.work")
+                  expectPage(app,"艾尔登法环")
+                  evidence(app,"profile-versions-detail")
                   back(app)
-                  expectRoot(app,"我的")
+                  tap(app,"profile.space")
+                  tap(app,"平台游戏")
+                  XCTAssertTrue(app.buttons["profile.accounts"].waitForExistence(timeout:8))
+                  evidence(app,"profile-platform")
               }
 
           """
@@ -120,28 +79,28 @@ jobs:
           PYEND
       - name: Build simulator tests
         working-directory: ios
-        timeout-minutes: 40
+        timeout-minutes: 36
         run: |
           set -eo pipefail
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "0c1c7b33165ed6bcfdbe82873ca95714f2c0628c"
+          test "$(git rev-parse HEAD:ios)" = "ab78c2b8184003ebd7389dc6cc90f2ca5bf3caa9"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "5e47d9db322c445c72845a1695625062ec9246b6"
+          test "$(git rev-parse HEAD)" = "64d09afcf905d0af1742e1a3113a46a9246c5499"
           xcodegen generate
           xcrun simctl list runtimes
           xcrun simctl list devices available
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPhone")))')
           echo "SIM=$device" >> "$GITHUB_ENV"
-          xcrun swiftc -parse App/*.swift Accounts/*.swift Library/*.swift Design/*.swift Journal/*.swift Sync/*.swift
+          xcrun swiftc -parse Agent/*.swift App/*.swift Accounts/*.swift Library/*.swift Design/*.swift Journal/*.swift Sync/*.swift
           xcrun simctl bootstatus "$device" -b
           xcrun simctl list devices | grep "$device" | tee "$RUNNER_TEMP/screens/device.txt"
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/Derived" COMPILER_INDEX_STORE_ENABLE=NO build-for-testing
       - name: Run targeted paths and record native transitions
-        timeout-minutes: 44
+        timeout-minutes: 40
         working-directory: ios
         run: |
           set -uo pipefail
@@ -158,7 +117,7 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/Derived" -resultBundlePath "$bundle" "$@" test-without-building 2>&1 | tee "$RUNNER_TEMP/$label-tests.log" | grep -E "Test Case | error:|Test Suite|Executed |Testing failed|TEST (SUCCEEDED|FAILED)" || failed=1
             kill -INT "$pid" || true
             wait "$pid" || true
-            tail -450 "$RUNNER_TEMP/$label-tests.log" > "$output/tail.log"
+            tail -150 "$RUNNER_TEMP/$label-tests.log" > "$output/tail.log"
             xcrun xcresulttool get test-results summary --path "$bundle" | tee "$output/results.json"
             xcrun xcresulttool export attachments --path "$bundle" --output-path "$output/files" --only-failures || true
             xcrun xcresulttool export attachments --path "$bundle" --output-path "$output/all"
@@ -215,30 +174,28 @@ jobs:
           (d/('accounts-'+hashlib.sha256(b'local').hexdigest()+'.json')).write_text(json.dumps(dict(version=1,revision=1,accounts=profiles)))
           (d/'playlog-local.json').write_text(json.dumps(rows))
           PYEND
+          node - "$dir/Library/Application Support" <<'NODE'
+          const fs=require("fs"),path=require("path"),crypto=require("crypto"),core=require("./AgentExchangeCore.js");
+          const sha=s=>crypto.createHash("sha256").update(s).digest("hex");
+          const p=core.previewEnvelope(fs.readFileSync("../ios-tests/agent-metadata.json","utf8"),sha);
+          const {ledger}=core.plan("",p.manifest,p.records,p.digest,sha,"json");
+          const archive=Object.values(ledger.devices)[0],source=Object.values(archive.games)[0];
+          const product={provider:"Steam",game_id:source.row.id,profile_id:null,product_id:"1245620"};
+          archive.products[JSON.stringify(["Steam",null,"1245620"])]={cursor:source.cursor,row:product};
+          const dest=path.join(process.argv[2],"PlayLogAgent-v1");
+          fs.mkdirSync(dest,{recursive:true});
+          fs.writeFileSync(path.join(dest,"index.json"),JSON.stringify(ledger));
+          NODE
           xcrun simctl launch "$SIM" app.darkspace.playlog
           sleep 10
           mkdir -p "$RUNNER_TEMP/screens/seeded"
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          # Keep identical app and fixtures. Give each route its own launch,
-          # process, result bundle and recording so a failure cannot cascade.
-          isolate() {
-            local label="$1" test_case="$2"
-            local previous="$failed"
-            failed=0
-            run "$label" "$u/$test_case"
-            if test "$failed" = 1; then
-              xcrun simctl shutdown "$SIM" || true
-              xcrun simctl bootstatus "$SIM" -b || true
-            else
-              xcrun simctl terminate "$SIM" app.darkspace.playlog || true
-              failed="$previous"
-            fi
-          }
-          isolate dates testPopulatedTimelineToCareer
-          isolate roots testV47VisualRootEvidence
-          isolate linked testLinkedHomeAndProfile
+          run spaces "$u/testProfileSpaceSwitch"
+          run editions "$u/testSeededArchive"
+          xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
+          run regression "-only-testing:PlayLogTests/AgentArchiveTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testProfileSpaceSwitch" "$u/testV47VisualRootEvidence"
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
           exit "$failed"
       - uses: actions/upload-artifact@v4
@@ -263,7 +220,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 5e47d9db322c445c72845a1695625062ec9246b6
+          ref: 64d09afcf905d0af1742e1a3113a46a9246c5499
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -298,7 +255,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "5e47d9db322c445c72845a1695625062ec9246b6"
+          test "$(git rev-parse HEAD)" = "64d09afcf905d0af1742e1a3113a46a9246c5499"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -313,11 +270,11 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.darkspace.playlog
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 22
-          test "$(git rev-parse HEAD:ios)" = "0c1c7b33165ed6bcfdbe82873ca95714f2c0628c"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build22-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build22-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build22-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 23
+          test "$(git rev-parse HEAD:ios)" = "ab78c2b8184003ebd7389dc6cc90f2ca5bf3caa9"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build23-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build23-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build23-unsigned.ipa > SHA256SUMS)
           test ! -f "$app/embedded.mobileprovision"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.4"
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "26.0"
@@ -330,9 +287,9 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device22
+          name: device23
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build22-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build23-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
@@ -340,6 +297,6 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/OneLog-0.4-Build22-unsigned.ipa
+          path: ${{ runner.temp }}/OneLog-0.4-Build23-unsigned.ipa
           archive: false
           if-no-files-found: error
