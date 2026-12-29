@@ -38,6 +38,34 @@ async function run() {
       '<div data-testid="game-card" data-appid="77"><span data-testid="game-title">Second</span></div>')
     assert.deepEqual(steam.map(x => [x.appId,x.minutes]), [['620',125],['77',undefined]])
 
+    const indexed = await parse('Steam','https://steamcommunity.com/id/fixture/games/?tab=all',
+      '<p>全部游戏 (2)</p><div data-index="0"><h3>Play only</h3><a href="steam://run/500">Play</a></div>' +
+      '<div data-index="1"><h3>No link</h3><div style="background-image:url(https://shared.fastly.steamstatic.com/steam/apps/501/header.jpg)"></div></div>' +
+      '<aside><div data-index="2"><h3>Ad</h3><a href="steam://run/33">Play</a></div></aside>')
+    assert.deepEqual(indexed.map(x => x.appId),['500','501'])
+    await page.setContent('<p>所有游戏 (3)</p><div class="gameListRow" data-appid="11"><h3>One</h3></div>')
+    const feed=await page.evaluate(async raw=>{
+      const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor
+      const read=new AsyncFunction('platform','location','fetch','foregroundSteam',raw)
+      const url=new URL('https://steamcommunity.com/id/fixture/games/?tab=all')
+      const xml='<gamesList><customURL>fixture</customURL><games>'+
+        [11,12,13].map(id=>'<game><appID>'+id+'</appID><name>Example '+id+'</name><hoursOnRecord>2.5</hoursOnRecord></game>').join('')+
+        '</games></gamesList>'
+      return JSON.parse(await read('Steam',url,async ()=>new Response(xml),true))
+    },source)
+    assert.deepEqual(feed.map(x=>x.appId),['11','12','13'])
+    assert.equal(feed[1].minutes,150)
+    await page.setContent('<div id="application_config" data-userinfo=\'{"logged_in":true,"profile_url":"https://steamcommunity.com/id/fixture/"}\'></div>'+
+      '<div data-accountcart=\'{"line_items":[{"packageid":1},{"bundleid":4}]}\'></div>')
+    const shop=await page.evaluate(async raw=>{
+      const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor
+      const read=new AsyncFunction('platform','location','fetch','owner','canonical','requestData',raw)
+      const url=new URL('https://store.steampowered.com/cart/')
+      return JSON.parse(await read('SteamStore',url,async ()=>new Response(JSON.stringify({rgOwnedApps:[11],rgWishlist:[22,33]})),'id/fixture','',true))
+    },source)
+    assert.deepEqual(shop,{state:'matched',owned:[11],wishes:[22,33],wishCount:2,cart:2})
+    console.log('PASS: indexed Steam games, XML fallback, wishlist and cart without header counts')
+
     // A nested scrolling element with recycled CSS-module cards. The first
     // 197 games expose playtime. The remaining cards have titles and art only.
     const longList = await parse('Steam','https://steamcommunity.com/id/fixture/games/?tab=all',

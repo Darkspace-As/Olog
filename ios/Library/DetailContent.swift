@@ -92,10 +92,9 @@ struct DetailMetricGrid:View {
                     Text(metric.1).font(.caption2).foregroundStyle(.secondary)
                         .lineLimit(size.isAccessibilitySize ? 2:1).minimumScaleFactor(0.74)
                 }.padding(.vertical,10).padding(.horizontal,3).frame(maxWidth:.infinity)
-                    .background(Color.secondary.opacity(0.07),in:.rect(cornerRadius:10))
                     .accessibilityElement(children:.combine)
             }
-        }
+        }.modifier(PlayLogCard(inset:6))
     }
 }
 

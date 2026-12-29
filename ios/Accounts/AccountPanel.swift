@@ -84,7 +84,9 @@ struct AccountPanel:View {
     }
     private var canReadPublic:Bool {base==nil && profile.hasPublicRefresh}
     private func refreshAccount() {
-        if canReadPublic {lookup=profile.externalID}
+        // A manual Steam update includes the store and requires this profile's
+        // web session. Background refresh remains public and opt-in.
+        if canReadPublic && profile.site != .steam {lookup=profile.externalID}
         else {openWeb()}
     }
     @State private var lookup:String?
@@ -208,12 +210,12 @@ struct AccountPanel:View {
         Section {
             if profile.library.isEmpty {
                 Button {refreshAccount()} label:{
-                    Label(canReadPublic ? "更新公开游戏与时长":(profile.site == .psn ? "读取公开奖杯与游戏" :
+                    Label(profile.site == .steam ? "更新 Steam 游戏与商店":canReadPublic ? "更新公开游戏与时长":(profile.site == .psn ? "读取公开奖杯与游戏" :
                         (profile.site == .nintendo ? "登录 Nintendo 并读取购买记录" : (profile.site == .gog ? "登录 GOG 读取购买库":"打开网页并更新"))),systemImage:"arrow.clockwise")
                 }.disabled(lookup != nil)
             }
             if canReadPublic && profile.site == .steam {
-                Button {openWeb()} label:{Label("登录 Steam 读取私人游戏库",systemImage:"person.crop.circle.badge.checkmark")}.disabled(lookup != nil)
+                Button {lookup=profile.externalID} label:{Label("仅更新公开游戏与时长",systemImage:"globe")}.disabled(lookup != nil)
             }
             if base==nil && profile.hasPublicRefresh {
                 Toggle("自动更新公开游戏",isOn:Binding(get:{profile.publicRefreshEnabled},set:{ enabled in

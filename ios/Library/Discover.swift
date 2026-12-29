@@ -185,7 +185,7 @@ struct Discover: View {
             SteamDetail(seed: item, entries: entries, base: base, key: key, shopRegion: region)
         } label: {
             if banner {
-                DiscoverBanner(item: item).aspectRatio(textSize.isAccessibilitySize ? 1.2:1.85, contentMode: .fit)
+                DiscoverBanner(item: item).aspectRatio(textSize.isAccessibilitySize ? 1.05:1.58, contentMode: .fit)
             } else {
                 DiscoverTile(item: item, row: row, isOwned: owned.contains(item.id), chart: chart,
                              otherStore:matchesForScope[item.id]?.first(where:{$0.platform != "Steam"})?.platform)
@@ -303,7 +303,7 @@ struct Discover: View {
                     }.scrollTargetLayout()
                 }.scrollTargetBehavior(.paging)
                  .scrollPosition(id:$featuredID,anchor:.center)
-                 .aspectRatio(textSize.isAccessibilitySize ? 1.2:1.85, contentMode: .fit)
+                 .aspectRatio(textSize.isAccessibilitySize ? 1.05:1.58, contentMode: .fit)
                  .id(region)
                  .onChange(of:region) {_,_ in featuredID=nil}
                  .onChange(of:banners.map(\.id)) {_,ids in
@@ -1209,7 +1209,7 @@ struct SteamDetail: View {
         }.buttonStyle(.plain).accessibilityHint("筛选"+facet.title)
     }
     private var detailTags:some View {
-        let flags = Array(zip(game.featureLabels, [StoreSearch.Facet.language, .multiplayer, .online]))
+        let flags = zip(game.featureLabels, [StoreSearch.Facet.language, .multiplayer, .online]).filter{$0.0.hasPrefix("支持")}
         return ScrollView(.horizontal,showsIndicators:false) {
             HStack(spacing:6) {
                 ForEach(Array(flags.enumerated()), id: \.offset) { _, flag in
@@ -1379,11 +1379,21 @@ struct SteamDetail: View {
                             Image(systemName:"chevron.right").font(.caption)
                         }
                         Text(verbatim:game.description.isEmpty ? "Steam 暂未提供简介":game.description)
-                            .font(.subheadline).lineSpacing(4).lineLimit(4)
+                            .font(.subheadline).lineSpacing(3).lineLimit(3)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 Divider()
-                facts
+                DisclosureGroup {
+                    facts.padding(.top,6)
+                } label:{
+                    HStack {
+                        Text("发行与平台").font(.subheadline.weight(.medium))
+                        Spacer()
+                        if metadata("发行日期") != "—" {
+                            Text(metadata("发行日期")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.frame(minHeight:40)
+                }
                 if game.productType=="dlc",let parent=game.parentAppID {
                     NavigationLink {
                         AnyView(SteamDetail(seed:StoreItem(id:parent,name:"本体游戏"),entries:entries,base:base,key:key,shopRegion:region))
@@ -1392,7 +1402,13 @@ struct SteamDetail: View {
                 Divider()
                 mediaLink
             }
-            DetailSection { shortcuts }
+            contentPanel {
+                DisclosureGroup {
+                    shortcuts.padding(.top,6)
+                } label:{
+                    Label("更多游戏资料",systemImage:"square.grid.2x2").font(.subheadline.weight(.medium)).frame(minHeight:40)
+                }
+            }
             RelatedGamesStrip(game:game,entries:entries,region:region,base:base,key:key)
         }
     }
@@ -1405,7 +1421,10 @@ struct SteamDetail: View {
                     ReviewBalance(total:total,positive:positive).modifier(PlayLogCard())
                 }.buttonStyle(.plain).accessibilityLabel("好评 \(positive) 条，差评 \(total-positive) 条，查看评测")
             }
-            DetailMetricGrid(values:indicators).accessibilityIdentifier("detail.allMetrics")
+            let available=indicators.filter{$0.0 != "—" && !$0.0.isEmpty}
+            if !available.isEmpty {
+                DetailMetricGrid(values:available).accessibilityIdentifier("detail.allMetrics")
+            }
             contentPanel {
                 NavigationLink {
                     let local=progressScope==personalViewScope
@@ -1420,12 +1439,13 @@ struct SteamDetail: View {
                 } label:{
                     VStack(alignment:.leading,spacing:4) {
                         nextLabel(game.achievementTotal.map{"游戏成就 · \($0) 项"} ?? "游戏成就","trophy")
-                        if !game.achievementSamples.isEmpty {
+                        let currentProduct=sourceProduct ?? (progressScope==personalViewScope ? progressRecord:nil)
+                        if catalogPlatform=="Steam",let value=DetailHighlights.progress(currentProduct) {
+                            Label(value.0,systemImage:"checkmark.circle").foregroundStyle(accent).font(.caption.monospacedDigit())
+                        } else if !game.achievementSamples.isEmpty {
                             HStack(spacing:8) {
                                 ForEach(game.achievementSamples.prefix(5)) { row in
-                                    PublicArtwork(url:row.icon.flatMap{URL(string:$0)},resolution:.thumbnail) {
-                                        Image(systemName:"trophy").foregroundStyle(.secondary)
-                                    }.frame(width:40,height:40).clipShape(.rect(cornerRadius:8)).accessibilityLabel(row.name)
+                                    AchievementIcon(row:row,appID:game.id,side:40)
                                 }
                             }
                         }

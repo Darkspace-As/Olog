@@ -132,7 +132,8 @@ private struct GamePlayerPanel:View {
 
     private var candidate:Candidate? {
         if let sourceProduct {return sourceProduct}
-        guard let id=version?.appId else {return nil}
+        guard version != nil || !sessions.isEmpty else {return nil}
+        let id=version?.appId ?? String(game.id)
         return profile?.library.first{$0.appId==id}
     }
     private var canReadSteam:Bool {
@@ -171,18 +172,24 @@ private struct GamePlayerPanel:View {
     @MainActor private func read() async {
         let scope=context.base==nil ? "local":context.archive
         if let sourceAccount {profile=sourceAccount}
-        else if let scope,!account.isEmpty {
-            let owner=account,site=platform
+        else if let scope,hasPersonal {
+            let owner=account,site=platform,product=String(game.id)
             let match=await Task.detached(priority:.utility) {
-                (try? AccountLedger(scope:scope).read().accounts)?.first{$0.site.rawValue==site && $0.alias==owner}
+                let candidates=((try? AccountLedger(scope:scope).read().accounts) ?? []).filter {
+                    $0.site.rawValue==site && (owner.isEmpty ? $0.library.contains(where:{$0.id==product}):$0.alias==owner)
+                }
+                return candidates.count==1 ? candidates.first:nil
             }.value
             guard !Task.isCancelled else {return}
             profile=match
         }
-        if context.base==nil,platform=="Steam",let owner=AchievementCatalogue.owner(profile,appID:game.id) {
-            if let rows=try? await StoreSearch.playerAchievements(game.id,owner:owner,earned:progress.earned,total:progress.total),!Task.isCancelled {
-                localProgress=rows
-            }
+        if context.base==nil,platform=="Steam",let profile,let owner=AchievementCatalogue.owner(profile,appID:game.id) {
+            loading=true;unavailable=false
+            defer {if !Task.isCancelled {loading=false}}
+            let rows=try? await profile.personalAchievements(game.id,owner:owner,earned:progress.earned,total:progress.total)
+            guard !Task.isCancelled else {return}
+            if let rows,rows.contains(where:{$0.unlocked != nil}) {localProgress=rows}
+            unavailable=progress.earned.map{$0>0 && (rows?.filter{$0.unlocked==true}.count ?? 0)<$0} ?? (rows==nil)
             return
         }
         guard canReadSteam,let base=context.base,let number=UInt32(exactly:game.id) else {return}
@@ -247,7 +254,8 @@ private struct GamePlayerPanel:View {
                                     personalRows:individual,startOnWall:wall)
     }
     private var achievements:some View {
-        let list=AchievementCatalogue.combined(availableCatalogue,personal:individual)
+        let list=StoreSearch.verifiedProgress(AchievementCatalogue.combined(availableCatalogue,personal:individual),
+                                              earned:platform=="Steam" ? progress.earned:nil,total:progress.total)
         let ordered=AchievementCatalogue.select(list,mode:"全部",query:"",order:.recent,rate:.all,showHidden:true)
         return VStack(alignment:.leading,spacing:10) {
             HStack(spacing:14) {
@@ -446,7 +454,7 @@ private struct DetailCollectibles:View {
         }.frame(minHeight:44).contentShape(Rectangle())
     }
     private func entry(_ title:String,_ symbol:String,_ url:URL)->some View {
-        SteamCollectibleShelf(title:title,appID:game.id,official:url,owner:AchievementCatalogue.owner(profile,appID:game.id)) {
+        SteamCollectibleShelf(title:title,appID:game.id,official:url,owner:AchievementCatalogue.owner(profile,appID:game.id),profile:profile) {
             row(title,symbol,saved[title].map{"\($0) 件"})
         }
     }
@@ -490,7 +498,8 @@ private struct DetailCollectibles:View {
         }.task(id:scopeKey) {
             saved=scopeKey.flatMap{UserDefaults.standard.dictionary(forKey:$0) as? [String:Int]} ?? [:]
         }
-        entry("游戏徽章","medal",URL(string:"https://steamcommunity.com/my/gamecards/\(game.id)/")!)
+        let cardsOwner=AchievementCatalogue.owner(profile,appID:game.id) ?? "my"
+        entry("游戏徽章","medal",URL(string:"https://steamcommunity.com/\(cardsOwner)/gamecards/\(game.id)/")!)
             .accessibilityIdentifier("stats.badges")
         entry("Steam 点数物品","sparkles",URL(string:"https://store.steampowered.com/points/shop/app/\(game.id)")!)
             .accessibilityIdentifier("stats.points")
@@ -502,6 +511,8 @@ private struct SteamCollectibleShelf<Heading:View>:View {
     let appID:Int
     let official:URL
     let owner:String?
+    let profile:BrowserProfile?
+    @State private var retry=0
     @ViewBuilder let heading:()->Heading
     @State private var items=[StoreSearch.Collectible]()
     @State private var loading=true
@@ -511,6 +522,11 @@ private struct SteamCollectibleShelf<Heading:View>:View {
             PublicArtwork(url:item.icon,fallback:backup,fit:true,resolution:.thumbnail) {
                 Image(systemName:"photo").foregroundStyle(.secondary)
             }.frame(width:68,height:68)
+                .overlay(alignment:.bottomTrailing) {
+                    if item.earned==true {
+                        Image(systemName:"checkmark.circle.fill").foregroundStyle(.white,.green).accessibilityLabel("已获得")
+                    }
+                }
             Text(item.name).font(.caption).lineLimit(2)
             if let points=item.points {Text("\(points) 点").font(.caption2).foregroundStyle(.secondary)}
         }.frame(width:88)
@@ -532,6 +548,13 @@ private struct SteamCollectibleShelf<Heading:View>:View {
         VStack(alignment:.leading,spacing:8) {
             NavigationLink {catalogue} label:{heading()}.buttonStyle(.plain)
             if loading {ProgressView().controlSize(.small)}
+            else if items.isEmpty {
+                HStack {
+                    Text("暂未读到图鉴").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("重试"){retry+=1}.font(.caption.bold())
+                }
+            }
             if !items.isEmpty {
                 ScrollView(.horizontal,showsIndicators:false) {
                     LazyHStack(alignment:.top,spacing:6) {
@@ -542,10 +565,20 @@ private struct SteamCollectibleShelf<Heading:View>:View {
                 }
             }
         }.modifier(PlayLogCard(inset:12))
-        .task(id:[String(appID),owner ?? "",title]) {
+        .task(id:[String(appID),owner ?? "",profile?.id.uuidString ?? "",title,String(retry)]) {
             items=[];loading=true
-            let page=try? await StoreSearch.shop(appID,badges:title=="游戏徽章",owner:owner)
-            if !Task.isCancelled {items=page ?? [];loading=false}
+            let badges=title=="游戏徽章"
+            async let definitions=try? await StoreSearch.shop(appID,badges:badges,owner:owner)
+            var observed=[StoreSearch.Collectible]()
+            if badges,let profile,let owner,
+               let html=try? await profile.communityRows(appID,owner:owner,badges:true),
+               let rows=try? StoreSearch.gameBadges(html,appID:appID),!Task.isCancelled {
+                observed=rows;items=rows
+            }
+            let page=await definitions
+            guard !Task.isCancelled else {return}
+            items=StoreSearch.badgeProgress(page ?? [],observed:observed)
+            loading=false
         }
     }
 }

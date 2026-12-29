@@ -310,7 +310,10 @@ enum StoreSearch {
         let image=try pattern(#"(?:\b(?:data-src|data-original|data-lazy-src|src)\s*=\s*["']|url\(\s*["']?)((?:https:)?//[^"'\s)]+)"#)
         let rate=try pattern(#"\bachievePercent\b[^>]*>(?:\s|<[^>]+>)*(\d{1,3}(?:[.,]\d+)?)\s*%"#)
         let time=try pattern(#"\bachieveUnlockTime\b[^>]*>(.*?)</(?:div|span)>"#)
-        let stamp=try pattern(#"\bdata-(?:unlock-time|unlocktime|timestamp)=["']([0-9]{1,11})["']"#)
+        let stamp=try pattern(#"\bdata-(?:unlock-time|unlocktime)\s*=\s*["']([0-9]{1,11})["']"#)
+        let status=try pattern(#"\bdata-(?:achieved|unlocked)\s*=\s*["'](true|false|1|0)["']"#)
+        let classes=try pattern(#"\bclass\s*=\s*["']([^"']*)["']"#)
+        let dated=try pattern(#"(\d{1,2}:\d{2})"#)
         let key=try pattern(#"\bdata-(?:apiname|api-name)=["']([^"']+)["']"#)
         func first(_ regex:NSRegularExpression,in input:String)->String? {
             guard let match=regex.firstMatch(in:input,range:NSRange(input.startIndex...,in:input)),
@@ -349,13 +352,19 @@ enum StoreSearch {
             if personal {
                 let stampValue=first(stamp,in:row).flatMap(Int.init)
                 let text=plain(first(time,in:row) ?? "")
-                let confirmed=text.lowercased().hasPrefix("unlocked ") || text.contains("解锁于") || text.contains("解锁日期") || text.contains("解锁时间") || text.hasPrefix("于 ") && text.contains("解锁") || text.contains("已解锁") || text.hasPrefix("解锁时间") || text.hasSuffix(" 解锁")
-                if let value=stampValue,value>0,value<=Int(Date.now.timeIntervalSince1970)+300 {item.stamp=value}
-                if confirmed {item.dateText=String(text.prefix(90));item.sortTime=unlockSortKey(text)}
-                if confirmed || item.stamp != nil || tag.range(of:#"\b(unlocked|achieved)\b"#,options:.regularExpression) != nil {
-                    item.unlocked=true
-                } else if tag.range(of:#"\b(locked|unachieved)\b"#,options:.regularExpression) != nil {
-                    item.unlocked=false
+                let words=Set((first(classes,in:tag) ?? "").split(whereSeparator:\.isWhitespace).map(String.init))
+                let explicit=first(status,in:tag)
+                let negative=explicit=="0" || explicit=="false" || !words.isDisjoint(with:["locked","unachieved"]) ||
+                    text.contains("未解锁") || text.lowercased().contains("not unlocked")
+                let confirmed = !text.isEmpty && (first(dated,in:text) != nil || text.lowercased().hasPrefix("unlocked ") ||
+                    text.contains("已解锁") || text.contains("解锁于") || text.contains("解锁日期") || text.hasSuffix("解锁"))
+                if negative {item.unlocked=false}
+                else {
+                    if let value=stampValue,value>0,value<=Int(Date.now.timeIntervalSince1970)+300 {item.stamp=value}
+                    if confirmed {item.dateText=String(text.prefix(90));item.sortTime=unlockSortKey(text)}
+                    if confirmed || item.stamp != nil || explicit=="true" || explicit=="1" || !words.isDisjoint(with:["unlocked","achieved"]) {
+                        item.unlocked=true
+                    }
                 }
             }
             item.apiName=first(key,in:tag)?.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -399,6 +408,12 @@ enum StoreSearch {
         guard slug.range(of:"^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$",options:.regularExpression) != nil else {return false}
         return html.contains("/public/images/apps/\(appID)/") || html.contains("/community_assets/images/apps/\(appID)/")
     }
+    static func publicProductData(_ url:URL,limit:Int) async ->Data? {
+        guard url.scheme=="https",["api.steampowered.com","store.steampowered.com"].contains(url.host ?? ""),
+              let (raw,response)=try? await publicSession.data(for:URLRequest(url:url,timeoutInterval:3)),
+              (response as? HTTPURLResponse)?.statusCode==200,response.url==url,raw.count<=limit else {return nil}
+        return raw
+    }
     static func playerAchievements(_ appID:Int,owner:String,earned:Int?,total:Int?) async throws->[PublicAchievement] {
         guard appID>0,appID<=Int(UInt32.max),
               owner.range(of:"^(profiles/[0-9]{17}|id/[A-Za-z0-9_-]{1,64})$",options:.regularExpression) != nil,
@@ -416,7 +431,11 @@ enum StoreSearch {
     static func verifiedProgress(_ rows:[PublicAchievement],earned:Int?,total:Int?)->[PublicAchievement] {
         // Inferring the remaining locks requires an exact, complete personal count.
         let count=rows.filter{$0.unlocked==true}.count
-        guard total==rows.count,let earned,earned==count else {return rows}
+        guard total==rows.count,let earned,!rows.isEmpty else {return rows}
+        if earned==rows.count,!rows.contains(where:{$0.unlocked==false}) {
+            return rows.map {row in var entry=row;entry.unlocked=true;return entry}
+        }
+        guard earned==count else {return rows}
         return rows.map { row in
             var entry=row
             if entry.unlocked==nil {entry.unlocked=false}
@@ -554,16 +573,54 @@ enum StoreSearch {
         let name:String
         let icon:URL
         let points:Int?
+        var earned:Bool?=nil
     }
     static func collectibleIcon(_ source:String,appID:Int)->URL? {
         let base="https://shared.fastly.steamstatic.com/community_assets/images/items/\(appID)/"
         if source.range(of:#"^[A-Za-z0-9_-]{1,128}\.(png|gif|jpg|webp|jpeg)$"#,options:.regularExpression) != nil {
             return URL(string:base+source)
         }
-        guard let url=URL(string:source),url.scheme=="https",url.port==nil,url.user==nil,url.password==nil,
-              url.host?.hasSuffix(".steamstatic.com")==true,url.path.contains("/images/items/\(appID)/"),
+        guard let url=URL(string:source.hasPrefix("//") ? "https:"+source:source),url.scheme=="https",url.port==nil,url.user==nil,url.password==nil,
+              let host=url.host,host.hasSuffix(".steamstatic.com") || host.hasSuffix(".steamusercontent.com") || host=="steamcdn-a.akamaihd.net",
+              url.path.contains("/images/items/\(appID)/"),
               !url.path.contains(".."),["png","jpg","gif","webp","jpeg"].contains(url.pathExtension.lowercased()) else {return nil}
-        return url
+        return URL(string:"https://"+host+url.path)
+    }
+
+    // Either the badge itself or its wrapper can carry the class. Do not
+    // interpret trading card artwork, next-level previews or foil ads as earned.
+    static func gameBadges(_ html:String,appID:Int)throws->[Collectible] {
+        guard appID>0,html.utf8.count<=3_000_000 else {throw Issue.format}
+        let tags=try NSRegularExpression(pattern:#"(?is)<(?:img|div|span)\b[^>]{0,1800}\bclass\s*=\s*["'][^"']*\b(?:badge_icon|badge_icon_small|badge_icon_inner|badge_gamecard_pagebadge_icon)\b[^"']*["'][^>]{0,1800}>"#)
+        let image=try NSRegularExpression(pattern:#"(?is)<img\b[^>]{0,1600}>"#)
+        let src=try NSRegularExpression(pattern:#"(?i)\b(?:data-src|src)\s*=\s*["']([^"' ]+)["']"#)
+        let earned=try NSRegularExpression(pattern:#"(?i)\bdata-earned=["'](?:1|true)["']"#)
+        let body=html as NSString
+        var result=[String:Collectible](),order=[String]()
+        for match in tags.matches(in:html,range:NSRange(location:0,length:body.length)).prefix(300) {
+            let start=match.range.location
+            let range=NSRange(location:start,length:min(2200,body.length-start))
+            guard let img=image.firstMatch(in:html,range:range),img.range.location<=NSMaxRange(match.range)+320,
+                  let attr=src.firstMatch(in:html,range:img.range),
+                  let icon=collectibleIcon(body.substring(with:attr.range(at:1)),appID:appID) else {continue}
+            let combined=NSRange(location:start,length:NSMaxRange(img.range)-start)
+            let done=earned.firstMatch(in:html,range:combined) != nil
+            let id=icon.lastPathComponent
+            if result[id]==nil {order.append(id)}
+            if result[id]?.earned != true {
+                result[id]=Collectible(id:id,name:"游戏徽章",icon:icon,points:nil,earned:done ? true:nil)
+            }
+        }
+        return order.compactMap{result[$0]}
+    }
+    static func badgeProgress(_ definitions:[Collectible],observed:[Collectible])->[Collectible] {
+        let earned=Set(observed.filter{$0.earned==true}.map(\.id))
+        let ids=Set(definitions.map(\.id))
+        return definitions.map {item in
+            var copy=item
+            if earned.contains(copy.id) {copy.earned=true}
+            return copy
+        }+observed.filter{!ids.contains($0.id)}
     }
     static func collectibles(_ data:Data,appID:Int,badges:Bool) throws ->[Collectible] {
         guard data.count<=6_000_000,appID>0,
@@ -583,13 +640,25 @@ enum StoreSearch {
                 if let json=item["item_key_values"] as? String {
                     values=(try? JSONSerialization.jsonObject(with:Data(json.utf8))) as? [String:Any]
                 }
-                if let images=values?["level_images"] as? [String:String] {
-                    let names=values?["level_names"] as? [String:String]
-                    for level in images.keys.sorted() {
-                        guard let raw=images[level],let url=collectibleIcon(raw,appID:appID),
-                              seen.insert(url.lastPathComponent).inserted else {continue}
-                        output.append(Collectible(id:url.lastPathComponent,name:names?[level] ?? "等级 "+level,icon:url,points:nil))
+                func byLevel(_ input:Any?)->[String:String] {
+                    if let keyed=input as? [String:String] {return keyed}
+                    if let array=input as? [Any] {
+                        var keyed=[String:String]()
+                        for (i,value) in array.enumerated() {
+                            if let text=value as? String {keyed[String(i)]=text}
+                        }
+                        return keyed
                     }
+                    return [:]
+                }
+                let badge=values?["badge_data"] as? [String:Any] ?? values ?? item
+                let images=byLevel(badge["level_images"])
+                let names=byLevel(badge["level_names"])
+                for level in images.keys.sorted(by:{ $0.localizedStandardCompare($1) == .orderedAscending }) {
+                    guard let raw=images[level],let url=collectibleIcon(raw,appID:appID),
+                          seen.insert(url.lastPathComponent).inserted else {continue}
+                    let label=names[level].flatMap(nonemptyQuery) ?? "等级 "+level
+                    output.append(Collectible(id:url.lastPathComponent,name:String(label.prefix(100)),icon:url,points:nil))
                 }
             }
             let images=["item_image_large","item_image_small","item_image","item_image_composed","item_image_small_composed","item_image_large_composed"]
@@ -622,19 +691,22 @@ enum StoreSearch {
             cursor=next
         }
         try Task.checkCancellation()
-        // A public profile can also publish its badge image. No web-view
-        // cookies, account credentials or private inventory requests.
+        if badges,output.isEmpty {
+            let payload:[String:Any]=["appid":appID,"language":"schinese","keyvalues_as_json":true]
+            let raw=try JSONSerialization.data(withJSONObject:payload)
+            parts.queryItems=[URLQueryItem(name:"input_json",value:String(decoding:raw,as:UTF8.self))]
+            if let url=parts.url,let (data,response)=try? await publicSession.data(for:URLRequest(url:url,timeoutInterval:6)),
+               response.url==url,(response as? HTTPURLResponse)?.statusCode==200 {
+                output=(try? collectibles(data,appID:appID,badges:true)) ?? []
+            }
+        }
+        try Task.checkCancellation()
         if badges,output.isEmpty,let owner,
            owner.range(of:"^(profiles/[0-9]{17}|id/[A-Za-z0-9_-]{1,64})$",options:.regularExpression) != nil,
            let url=URL(string:"https://steamcommunity.com/\(owner)/gamecards/\(appID)/?l=schinese") {
             let (data,response)=try await publicSession.data(for:URLRequest(url:url,timeoutInterval:7))
             guard response.url==url,data.count<3_000_000,let html=String(data:data,encoding:.utf8) else {throw Issue.format}
-            let pattern=try NSRegularExpression(pattern:#"(?is)class=["'][^"']*\bbadge_icon\b[^"']*["'][^>]{0,600}(?:>\s*<img[^>]{0,500})?src=["']([^"']+)["']"#)
-            for match in pattern.matches(in:html,range:NSRange(html.startIndex...,in:html)) {
-                guard let range=Range(match.range(at:1),in:html),let icon=collectibleIcon(String(html[range]),appID:appID),
-                      seen.insert(icon.lastPathComponent).inserted else {continue}
-                output.append(Collectible(id:icon.lastPathComponent,name:"游戏徽章",icon:icon,points:nil))
-            }
+            output=try gameBadges(html,appID:appID)
         }
         return output
     }

@@ -76,6 +76,117 @@ extension BrowserProfile {
         return WKWebView(frame:.zero,configuration:config)
     }
 
+    // Reuse only this profile's isolated store. Validate the final player
+    // path after redirects and return just the rendered rows, never page state.
+    @MainActor func communityRows(_ appID:Int,owner:String,badges:Bool) async throws ->String {
+        guard AchievementCatalogue.owner(self,appID:appID)==owner,appID>0 else {throw LedgerError.identity}
+        let path=badges ? "gamecards/\(appID)":"stats/\(appID)"
+        guard let url=URL(string:"https://steamcommunity.com/\(owner)/\(path)/?l=schinese"+(badges ? "":"&tab=achievements")) else {throw LedgerError.invalid}
+        let view=makeBrowser()
+        view.frame=CGRect(x:0,y:0,width:1024,height:768)
+        view.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:7))
+        defer {view.stopLoading()}
+        let script = #"""
+        if(location.origin!=='https://steamcommunity.com'||!location.pathname.startsWith('/'+owner+'/'))return null
+        const query=badges?'.badge_current,.badge_empty,.badge_icon,.badge_info_unlocked,.badge_gamecard_pagebadge':'.achieveRow,.achievement_row'
+        const out=[]
+        let length=0
+        for(const row of document.querySelectorAll(query)){
+          if(row.parentElement?.closest(query))continue
+          const el=row.cloneNode(true)
+          for(const node of el.querySelectorAll('script,style,form,input,iframe,button'))node.remove()
+          for(const node of [el,...el.querySelectorAll('*')]){
+            for(const attr of Array.from(node.attributes)){
+              if(!/^(class|src|alt|title|data-(?:src|original|lazy-src|unlock-time|unlocktime|timestamp|api-name|apiname|unlocked|achieved|earned))$/.test(attr.name))node.removeAttribute(attr.name)
+            }
+          }
+          if(badges){
+            for(const img of [el,...el.querySelectorAll('img')]){
+              if(!img.matches('img'))continue
+              const block=img.closest('.badge_current,.badge_info_unlocked,.badge_gamecard_pagebadge')
+              if(block&&!block.querySelector('.badge_empty,.badge_not_earned')&&!img.closest('.badge_empty,.badge_not_earned,.badge_next')&&
+                 (block.matches('.badge_info_unlocked')||block.querySelector('.badge_info_unlocked,.badge_unlock_date'))){
+                img.setAttribute('data-earned','true')
+              }
+            }
+          }
+          const html=el.outerHTML
+          length+=html.length
+          if(length>4000000||out.length>=5000)return null
+          out.push(html)
+        }
+        return out.join('\n')
+        """#
+        for _ in 0..<28 {
+            try await Task.sleep(for:.milliseconds(280))
+            guard let final=view.url,final.scheme=="https",final.host=="steamcommunity.com",final.port==nil,
+                  final.user==nil,final.password==nil,final.path.hasPrefix("/"+owner+"/") else {continue}
+            guard !view.isLoading else {continue}
+            guard let fragment=try? await view.callAsyncJavaScript(script,arguments:["owner":owner,"badges":badges],
+                    in:nil,contentWorld:.defaultClient) as? String,!fragment.isEmpty,fragment.utf8.count<=4_000_000,
+                  final==view.url else {break}
+            let valid=badges ? final.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))==owner+"/"+path :
+                StoreSearch.statisticsPath(final,appID:appID,owner:owner,html:fragment)
+            guard valid else {throw LedgerError.identity}
+            return fragment
+        }
+        throw StoreSearch.Issue.unavailable
+    }
+
+    @MainActor func personalAchievements(_ appID:Int,owner:String,earned:Int?,total:Int?) async throws ->[StoreSearch.PublicAchievement] {
+        var observed=[StoreSearch.PublicAchievement]()
+        if let fragment=try? await communityRows(appID,owner:owner,badges:false) {
+            observed=(try? await Task.detached(priority:.utility) {
+                try StoreSearch.parseAchievements(fragment,appID:appID,personal:true)
+            }.value) ?? []
+            observed=StoreSearch.verifiedProgress(observed,earned:earned,total:total)
+        }
+        try Task.checkCancellation()
+        if !observed.isEmpty,observed.allSatisfy({$0.unlocked != nil}),total==nil || observed.count==total {return observed}
+        guard AchievementCatalogue.owner(self,appID:appID)==owner else {throw LedgerError.identity}
+        if let fallback=try? await StoreSearch.playerAchievements(appID,owner:owner,earned:earned,total:total),
+           fallback.filter({$0.unlocked==true}).count>=observed.filter({$0.unlocked==true}).count,
+           fallback.filter({$0.unlocked != nil}).count>observed.filter({$0.unlocked != nil}).count {return fallback}
+        guard !observed.isEmpty else {throw StoreSearch.Issue.unavailable}
+        return observed
+    }
+
+    static func missingStoreGames(_ ids:[Int]) async -> [Candidate] {
+        guard !ids.isEmpty else {return []}
+        // Ask the public catalogue in batches. Only app IDs leave the device.
+        var games=[Candidate]()
+        let end=Date().addingTimeInterval(9)
+        for start in stride(from:0,to:min(ids.count,600),by:60) {
+            guard !Task.isCancelled,Date()<end else {break}
+            let batch=Array(ids[start..<min(ids.count,start+60)])
+            let payload:[String:Any]=["ids":batch.map{["appid":$0]},"context":["language":"schinese","country_code":"CN"]]
+            guard let data=try? JSONSerialization.data(withJSONObject:payload),
+                  var url=URLComponents(string:"https://api.steampowered.com/IStoreBrowseService/GetItems/v1/") else {break}
+            url.queryItems=[URLQueryItem(name:"input_json",value:String(decoding:data,as:UTF8.self))]
+            if let endpoint=url.url,let raw=await StoreSearch.publicProductData(endpoint,limit:4_000_000),
+               let items=SteamStoreReading.catalogue(raw,requested:Set(batch)) {
+                games+=items
+            } else {
+                // Some regions don't serve StoreBrowse. Keep retries bounded.
+                for first in stride(from:0,to:min(24,batch.count),by:4) {
+                    guard !Task.isCancelled,Date()<end else {break}
+                    await withTaskGroup(of:Candidate?.self) {group in
+                        for id in batch[first..<min(first+4,batch.count)] {
+                            group.addTask {
+                                let url=URL(string:"https://store.steampowered.com/api/appdetails?appids=\(id)&filters=basic&l=schinese")!
+                                guard let raw=await StoreSearch.publicProductData(url,limit:2_000_000) else {return nil}
+                                return SteamStoreReading.details(raw,id:id)
+                            }
+                        }
+                        for await item in group {if let item {games.append(item)}}
+                    }
+                }
+                break
+            }
+        }
+        return games.sorted{$0.id<$1.id}
+    }
+
     @MainActor func preview(in browser:WKWebView,allowSubset:Bool=false) async throws -> AccountReading {
         let target=browser.url
         var last=0,stalled=0

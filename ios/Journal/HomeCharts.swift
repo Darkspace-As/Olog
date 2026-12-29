@@ -108,10 +108,9 @@ struct PlayWheel: View {
         return density=="大号" ? 154:128
     }
     @State private var angle:Int?
-    @Environment(\.playlogLayout) private var layout
     @Environment(\.playlogAccent) private var accent
     @Environment(\.dynamicTypeSize) private var size
-    private var colors:[Color] { [layout.neutralHero ? accent : .mint,.orange,.cyan,.pink,.indigo,.purple] }
+    private var colors:[Color] { [accent,.orange,.cyan,.pink,.indigo,.purple] }
     private var total:Int {parts.reduce(0){$0 + $1.value}}
     private var selected:Int? {PlayBreakdown.selectedIndex(angle,in:parts)}
     private func share(_ part:PlayBreakdown)->String {
@@ -121,7 +120,7 @@ struct PlayWheel: View {
     private var dial:some View {
         ZStack {
             if total == 0 {
-                Circle().strokeBorder(layout.heroInk.opacity(0.18),lineWidth:14)
+                Circle().strokeBorder(Color.primary.opacity(0.18),lineWidth:14)
             } else {
                 Chart {
                     ForEach(Array(parts.enumerated()),id:\.offset) { i,part in
@@ -175,16 +174,10 @@ struct PlayWheel: View {
     }
 }
 
-/// Both cards resolve their material and foreground in the same color scheme.
+/// The chart belongs to the content surface. Only its controls use glass.
 struct HomeChartSurface:ViewModifier {
-    @Environment(\.playlogLayout) private var layout
-    @Environment(\.playlogPalette) private var palette
-    @Environment(\.colorScheme) private var scheme
     func body(content:Content)->some View {
-        content.padding(16).frame(maxWidth:.infinity,alignment:.leading)
-            .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius))
-            .foregroundStyle(layout.heroInk)
-            .environment(\.colorScheme,layout.neutralHero ? scheme:.dark)
+        content.foregroundStyle(.primary).modifier(PlayLogCard())
     }
 }
 
@@ -193,7 +186,6 @@ struct HomeHero: View {
     enum Mode: String, CaseIterable { case number = "数字", vertical = "柱形图", horizontal = "条形图", pie = "饼图", ring = "环形图" }
     @AppStorage private var mode: Mode
     @AppStorage private var weekly: Bool
-    @Environment(\.playlogLayout) private var layout
     @Environment(\.playlogAccent) private var accent
     let data: HomeSnapshot
     let message: String
@@ -226,7 +218,7 @@ struct HomeHero: View {
     @Environment(\.gameWidgetSize) private var density
     @State private var selection:String?
     @State private var chartWidth:CGFloat=1
-    private var bright: Color { layout.neutralHero ? accent : .mint }
+    private var bright: Color { accent }
     private var vertical: some View {
         let bars = buckets
         let peak = CGFloat(max(1, bars.map(\.value).max() ?? 0))
@@ -236,7 +228,7 @@ struct HomeHero: View {
                 VStack(spacing: 5) {
                     Text(bar.value>0 ? (bar.value<60 ? "<1分":"\(bar.value / 60)分"):"")
                         .font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.62)
-                    RoundedRectangle(cornerRadius:2).fill((bar.value == 0 ? layout.heroInk.opacity(0.22) : bright).gradient)
+                    RoundedRectangle(cornerRadius:2).fill((bar.value == 0 ? Color.primary.opacity(0.22) : bright).gradient)
                         .frame(maxWidth:28).frame(height: 3 + CGFloat(density=="大号" ? 94:(density=="紧凑" ? 36:55)) * CGFloat(bar.value) / peak)
                     Text(weekly ? bar.title:String(bar.title.prefix(2))).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
                 }.frame(maxWidth:.infinity,minHeight:44,alignment:.bottom).contentShape(Rectangle())
@@ -269,7 +261,7 @@ struct HomeHero: View {
                         .font(.system(.title2,design:.rounded,weight:.semibold))
                         .minimumScaleFactor(0.68).lineLimit(1).monospacedDigit()
                     Text("\(period.games.count) 款游戏  ·  \(period.sessions) 场"+(message.isEmpty ? "":"  ·  "+message))
-                        .font(.caption).foregroundStyle(layout.heroSecondary)
+                        .font(.caption).foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength:0)
                 if mode == .vertical && type < .xxLarge {vertical.frame(maxWidth:215)} else {
@@ -306,7 +298,7 @@ struct HomeHero: View {
                 }.font(.caption.bold())
             }
             if data.played>0 && density != "紧凑" {
-                Divider().overlay(layout.heroSecondary.opacity(0.34))
+                Divider().overlay(Color.secondary.opacity(0.34))
                 HStack(spacing:6) {
                     Label("\(data.monthActive) 天活跃",systemImage:"calendar")
                     Spacer(minLength:2)

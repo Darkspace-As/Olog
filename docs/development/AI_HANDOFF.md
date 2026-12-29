@@ -1,5 +1,11 @@
 # PlayLog · AI 接手说明
 
+## 2026-12-29 · 游戏反馈跟进
+
+[Build 20 后续 · Steam 同步、平台栏与成就](../product/PLAYLOG-BUILD20-FOLLOWUP.md)
+
+先在授权设备检查平台栏与 Steam 手动刷新，确认商店和社区返回同一账号，再核对逐项解锁。保留未验证标记。
+
 ## 2026-12-29 · 游戏方案 D
 
 [游戏开发记录](../product/PLAYLOG-BUILD20.md)。使用 Games。优先复核真实大库、授权平台时长、成就图标、比价与大字号。

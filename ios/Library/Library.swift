@@ -390,6 +390,31 @@ enum WishSelection {
     }
 }
 
+private struct SteamWishList:View {
+    let ids:[Int]
+    let base:URL?
+    let key:String
+    let entries:[Session]
+    @State private var titles=[Int:String]()
+    var body:some View {
+        List(ids,id:\.self) { id in
+            let name=titles[id] ?? "Steam · \(id)"
+            NavigationLink {
+                SteamDetail(seed:StoreItem(id:id,name:name),entries:entries,base:base,key:key)
+            } label:{
+                HStack(spacing:10) {
+                    GameCover(title:name,steam:id)
+                        .frame(width:108,height:52).clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
+                    Text(name).font(.subheadline.bold()).lineLimit(2)
+                }
+            }.task(id:id) {
+                guard titles[id]==nil else {return}
+                if let game=try? await SteamStore.details(id),!Task.isCancelled {titles[id]=game.name}
+            }
+        }.modifier(PlayLogPageChrome(title:"Steam 心愿单"))
+    }
+}
+
 struct ShelfWishes:View {
     let order,filter:String
     let base:URL?
@@ -407,11 +432,24 @@ struct ShelfWishes:View {
     var body:some View {
         LazyVStack(spacing:10) {
             if let steam,let count=steam.steamWishlistCount {
-                HStack {
-                    Text("Steam 心愿单").lineLimit(1)
-                    Spacer()
-                    Text("\(count) 款 · 仅同步数量")
-                }.font(.caption).foregroundStyle(.secondary)
+                if let ids=steam.steamWishlistIDs,!ids.isEmpty {
+                    PlayLogRootLink {
+                        SteamWishList(ids:ids,base:base,key:key,entries:entries)
+                    } label:{
+                        HStack {
+                            Label("Steam 心愿单",systemImage:"heart")
+                            Spacer()
+                            Text("\(count) 款").monospacedDigit()
+                            Image(systemName:"chevron.right").font(.caption.bold())
+                        }.font(.subheadline.weight(.medium)).frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).modifier(PlayLogCard(inset:10))
+                } else {
+                    HStack {
+                        Text("Steam 心愿单")
+                        Spacer()
+                        Text(count==0 ? "0 款":"\(count) 款 · 仅同步数量")
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
             }
             Text("OneLog 心愿单").font(.subheadline.bold()).frame(maxWidth:.infinity,alignment:.leading)
             if failed && loaded==scope {Button("读取心愿单失败，重试"){retry+=1}}
@@ -681,13 +719,14 @@ private struct ShelfFeature:View {
          .frame(minHeight:size.isAccessibilitySize ? nil:PlayLogUI.bannerHeight)
          .foregroundStyle(.white)
          .background {
-             ZStack {
-                 palette.hero[0]
+             // A scaled-to-fill poster must never dictate the size of the
+             // background or overdraw the account controls after reuse.
+             palette.hero[0].overlay {
                  if let art=result?.art {
-                     Artwork(game:art,portrait:false,hero:true).scaledToFill().opacity(0.37)
+                     GameCover(title:art.title,source:art.cover?.absoluteString ?? "",steam:art.steamArtID,
+                               shape:.hero,extra:art.providerArt).opacity(0.37)
                  }
-                 Color.black.opacity(0.28)
-             }.clipped()
+             }.overlay(Color.black.opacity(0.28)).clipped().allowsHitTesting(false)
          }
     }
 }
@@ -981,6 +1020,7 @@ struct GameShelf<Header: View, Settings: View>: View {
             VStack(spacing:0) {
                 AccountDeck(sites:platforms,platform:platform,hasPlayers:hasPlayers,
                             select:selectPrimary,more:{openAccount(nil)})
+                    .zIndex(1)
                 if let player=activeAccount {
                     playerBanner(player)
                 } else if !entries.isEmpty {
@@ -1090,11 +1130,13 @@ struct GameShelf<Header: View, Settings: View>: View {
         }
         let columns = GameShelfDensity.columns(grid:grid,portrait:layout != .cinema,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
         ScrollView {
-            LazyVStack(spacing:PlayLogUI.tight) {
+            VStack(spacing:PlayLogUI.tight) {
                 accountHeader()
                 header()
                 controls
-                shelfContent(games:games,ready:ready,columns:columns)
+                LazyVStack(spacing:PlayLogUI.tight) {
+                    shelfContent(games:games,ready:ready,columns:columns)
+                }
             }
         }
          .scrollPosition($position)

@@ -1,5 +1,12 @@
 # PlayLog 长期任务看板
 
+## 2026-12-29 · 游戏反馈跟进
+
+[Build 20 后续 · Steam 同步、平台栏与成就](../product/PLAYLOG-BUILD20-FOLLOWUP.md)
+
+- [x] 修订 Steam、账号栏、成就和卡片源码并添加合成测试。
+- [ ] 实测商店登录、真实游戏库、解锁图标、徽章与滚动回顶。
+
 ## 2026-12-29 · 游戏方案 D
 
 - [x] [游戏源码与离线专项检查](../product/PLAYLOG-BUILD20.md)

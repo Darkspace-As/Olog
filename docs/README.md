@@ -1,5 +1,7 @@
 # PlayLog 文档中心
 
+[Build 20 后续 · Steam 同步、平台栏与成就](product/PLAYLOG-BUILD20-FOLLOWUP.md)
+
 **游戏方案 D**　[Build 20 操作场景与验证记录](product/PLAYLOG-BUILD20.md)
 
 **游戏模块 · Build 19 后续源码**　[账号卡、推荐分页、热力图与本地检查](product/PLAYLOG-ACCOUNT-CARDS.md)

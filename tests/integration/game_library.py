@@ -103,6 +103,14 @@ do {
     precondition(StoreSearch.verifiedProgress(mine,earned:1,total:3)[1].unlocked==nil)
     let verified=StoreSearch.verifiedProgress(mine,earned:1,total:2)
     precondition(verified[1].unlocked==false)
+    let times=try StoreSearch.parseAchievements(#"<div class="achieveRow"><h3>x</h3><span class="achieveUnlockTime">12 月 27 日 下午 2:10</span></div><div class="achieveRow" data-unlocked="false"><h3>y</h3></div>"#,appID:42,personal:true)
+    precondition(times[0].unlocked==true && times[0].sortTime != nil && times[1].unlocked==false)
+    precondition(StoreSearch.verifiedProgress(publicRows,earned:1,total:2).allSatisfy{$0.unlocked==nil})
+    precondition(StoreSearch.verifiedProgress(publicRows,earned:2,total:2).allSatisfy{$0.unlocked==true})
+    var translated=mine[0];translated.apiName=nil;translated.name="Start"
+    precondition(AchievementCatalogue.combined(publicRows,personal:[translated])[0].unlocked==true)
+    let unlocked=AchievementCatalogue.select(verified,mode:"已完成",query:"",order:.recent,rate:.all,showHidden:true)
+    precondition(unlocked.count==1 && unlocked.first?.name=="启航")
     let locked=AchievementCatalogue.select(verified,mode:"未完成",query:"",order:.recent,rate:.all,showHidden:true)
     precondition(locked.count==1 && locked[0].hidden)
     let filtered=AchievementCatalogue.select(verified,mode:"全部",query:"B",order:.rare,rate:.ten,showHidden:false)
@@ -315,7 +323,9 @@ do {
         var used=Set<Int>()
         let tiles=AchievementCatalogue.mosaic(marks,columns:columns)
         if columns>=6 {precondition(tiles.contains{$0.span==3})}
-        precondition(tiles.count==67 && tiles.contains{$0.span==2})
+        precondition(tiles.count==67 && Set(tiles.map(\.id)).count==67 && tiles.contains{$0.span==2})
+        let gray=AchievementCatalogue.mosaic(marks.map{var row=$0;row.unlocked=nil;return row},columns:columns)
+        precondition(gray.count==67 && gray.contains{$0.span>1})
         for tile in tiles {
             precondition(tile.x+tile.span<=columns && (tile.id<44 || tile.span==1))
             for x in tile.x..<(tile.x+tile.span) {

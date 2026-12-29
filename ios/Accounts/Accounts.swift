@@ -1743,6 +1743,15 @@ struct SteamImportStatus {
     var prices=AccountValue()
     var wishes:Int?
     var cart:Int?
+    var storeState="unknown"
+    var storeProblem:String {
+        switch storeState {
+        case "login":return "需登录 Steam 商店"
+        case "mismatch":return "商店账号不一致"
+        case "matched":return "本次未读取到"
+        default:return "未能核对商店账号"
+        }
+    }
     var done=false
     var failure:String?
     var result=""
@@ -1758,8 +1767,8 @@ struct SteamImportStatus {
         case .prices:
             if prices.prices.isEmpty {return stage.rawValue>Stage.prices.rawValue || done ? "暂无人民币报价":"已核对 \(processed) 款"}
             return "¥"+prices.total+" · \(prices.prices.count) 款有报价"
-        case .wishlist:return wishes.map{"\($0) 款"} ?? (stage.rawValue>Stage.wishlist.rawValue || done ? "商店未提供":"等待读取")
-        case .cart:return cart.map{"\($0) 件"} ?? (stage.rawValue>Stage.cart.rawValue || done ? "商店未提供":"等待读取")
+        case .wishlist:return wishes.map{"\($0) 款"} ?? (stage.rawValue>Stage.wishlist.rawValue || done ? storeProblem:"等待读取")
+        case .cart:return cart.map{"\($0) 件"} ?? (stage.rawValue>Stage.cart.rawValue || done ? storeProblem:"等待读取")
         case .save:return committed || done ? result:(failure != nil ? "未完成":"写入中")
         }
     }
@@ -1783,6 +1792,7 @@ struct SteamImportScreen:View {
     let status:SteamImportStatus
     let close:()->Void
     let retry:()->Void
+    var loginStore:(()->Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
     private func row(_ item:SteamImportStatus.Stage)->some View {
         let finished=status.done || status.stage.rawValue>item.rawValue
@@ -1817,7 +1827,7 @@ struct SteamImportScreen:View {
                 VStack(alignment:.leading,spacing:23) {
                     HStack {
                         PlatformMark(site:.steam,size:32)
-                        Text(status.failure != nil ? "读取失败":(status.done ? (status.missing>0 ? "已部分同步":"读取完成"):"正在同步 Steam"))
+                        Text(status.failure != nil ? "读取失败":(status.done ? (status.missing>0 || status.supplementalIssue ? "已部分同步":"读取完成"):"正在同步 Steam"))
                             .font(.title2.bold())
                     }.padding(.top,24)
                     ForEach(SteamImportStatus.Stage.allCases,id:\.rawValue) {row($0)}
@@ -1837,7 +1847,10 @@ struct SteamImportScreen:View {
                     Button("返回",action:close).buttonStyle(.glass)
                     Button("重试",action:retry).buttonStyle(.glassProminent)
                 } else if status.done {
-                    if status.missing>0 {Button("补读",action:retry).buttonStyle(.glass)}
+                    if status.storeState != "matched",let loginStore {
+                        Button("登录商店",action:loginStore).buttonStyle(.glass)
+                    }
+                    if status.missing>0 || status.supplementalIssue {Button("补读",action:retry).buttonStyle(.glass)}
                     Button("完成",action:close).buttonStyle(.glassProminent).accessibilityIdentifier("steam.finish")
                 } else {
                     Button(status.committed ? "完成": "取消",action:close).buttonStyle(.glass)
@@ -1859,6 +1872,7 @@ struct SteamLoginSession:View {
     @State private var url:URL?
     @State private var loading=true
     @State private var awaitingRedirect=false
+    @State private var signingStore=false
     @State private var error=""
     @State private var active=false
     @State private var attempt=UUID()
@@ -1867,8 +1881,9 @@ struct SteamLoginSession:View {
     // Retain its cursor independently so resumption never repeats an insert.
     private struct Supplement {
         var profile:BrowserProfile
-        let games:[Candidate]
+        var games:[Candidate]
         let owner:String
+        var store:SteamStoreReading?
     }
     @State private var supplementedProfile:BrowserProfile?
     @State private var supplement:Supplement?
@@ -1885,7 +1900,7 @@ struct SteamLoginSession:View {
     }
     private func close() {stop();browser.stopLoading();dismiss()}
     private func visit() {
-        stop();supplement=nil;error="";status=SteamImportStatus();active=false;awaitingRedirect=false
+        stop();supplement=nil;error="";status=SteamImportStatus();active=false;awaitingRedirect=false;signingStore=false
         if let page=profile.page {browser.load(URLRequest(url:page,timeoutInterval:30))}
     }
     private func valid(_ ticket:UUID)->Bool {
@@ -1896,9 +1911,9 @@ struct SteamLoginSession:View {
     private func watchLibrary() async {
         let ticket=attempt
         var last=(status.read,status.scanPage)
-        while active && status.stage == .library && !status.terminal && valid(ticket) {
+        while active && !status.committed && status.stage == .library && !status.terminal && valid(ticket) {
             do {try await Task.sleep(for:.seconds(25))} catch {return}
-            guard valid(ticket),active,status.stage == .library,!status.terminal else {return}
+            guard valid(ticket),active,!status.committed,status.stage == .library,!status.terminal else {return}
             if last==(status.read,status.scanPage) {
                 status.failure="Steam 暂时没有返回更多游戏，原有记录已保留。"
                 stop()
@@ -1912,7 +1927,7 @@ struct SteamLoginSession:View {
         while active && !status.terminal && status.stage == .library && valid(ticket) {
             let js="const s=globalThis.playlogReadState;return [s?.count||0,s?.expected||0,s?.scored||0,s?.earned||0,s?.rechecking ? 1:0,s?.page||0]"
             if let pair=try? await browser.callAsyncJavaScript(js,arguments:[:],in:nil,contentWorld:.defaultClient) as? [Int],
-                pair.count==6,valid(ticket),status.stage == .library,!status.terminal {
+                pair.count==6,valid(ticket),status.stage == .library,!status.committed,!status.terminal {
                 status.rechecking=pair[4]==1;status.scanPage=pair[5]
                 status.read=max(status.read,pair[0]);status.total=max(status.total,pair[1])
                 status.scored=max(status.scored,pair[2]);status.earned=max(status.earned,pair[3])
@@ -1921,39 +1936,53 @@ struct SteamLoginSession:View {
         }
     }
 
-    // The store has a different origin. Inspect only visible count labels on
-    // its own page, after matching the public profile. Never export login data.
-    private func storeCounts(_ owner:String) async ->(Int?,Int?) {
-        guard profile.site.publicPlayer(owner)==owner else {return (nil,nil)}
+    private func loginStore() {
+        stop();supplement=nil;status=SteamImportStatus();active=false;signingStore=true
+        browser.load(URLRequest(url:URL(string:"https://store.steampowered.com/login/?redir=cart%2F&redir_ssl=1")!))
+    }
+
+    private func storeSnapshot(_ owner:String) async ->SteamStoreReading {
+        var snapshot=SteamStoreReading(state:"unknown")
+        guard profile.site.publicPlayer(owner)==owner,
+              let file=Bundle.main.url(forResource:"AccountRead",withExtension:"js"),
+              let script=try? String(contentsOf:file,encoding:.utf8) else {return snapshot}
+        let identity = #"""
+        if(location.origin!=='https://steamcommunity.com'||location.pathname.replace(/^\/|\/games\/?$/g,'')!==owner)return ''
+        const el=document.querySelector('[data-profile-gameslist], [data-profile-games-list]')
+        try {
+          const data=JSON.parse(el?.getAttribute('data-profile-gameslist')||el?.getAttribute('data-profile-games-list')||'{}')
+          const id=data.steamid||data.strSteamID
+          if(typeof id==='string'&&/^\d{17}$/.test(id))return 'profiles/'+id
+        } catch {}
+        const link=document.querySelector('.profile_small_header_name a[href*="/profiles/"]')
+        return link?.href?.match(/^https:\/\/steamcommunity\.com\/(profiles\/\d{17})\/?$/)?.[1]||''
+        """#
+        let canonical=(try? await browser.callAsyncJavaScript(identity,arguments:["owner":owner],in:nil,contentWorld:.defaultClient) as? String) ?? ""
         let store=profile.makeBrowser()
         store.frame=CGRect(x:0,y:0,width:1024,height:768)
-        store.load(URLRequest(url:URL(string:"https://store.steampowered.com/")!,timeoutInterval:9))
+        store.load(URLRequest(url:URL(string:"https://store.steampowered.com/cart/")!,
+                              cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8))
         defer {store.stopLoading()}
-        let js = #"""
-        if(location.origin!=='https://store.steampowered.com')return []
-        const avatar=document.querySelector('#global_actions a.user_avatar, #global_actions a[href*="steamcommunity.com/profiles/"], #global_actions a[href*="steamcommunity.com/id/"]')
-        if(!avatar)return []
-        const who=new URL(avatar.href)
-        if(who.origin!=='https://steamcommunity.com'||who.pathname.replace(/^\/|\/$/g,'')!==owner)return []
-        function count(q){
-          for(const el of document.querySelectorAll(q)){
-            const m=el.textContent.normalize('NFKC').match(/\b([0-9][0-9,]{0,6})\b/)
-            if(m)return Number(m[1].replaceAll(',',''))
-          }
-          return -1
-        }
-        return [count('#wishlist_link,#wishlist_link_count,#wishlist_item_count_value'),count('#cart_link,#cart_item_count_value,#cart_status_data')]
-        """#
-        var counts:(Int?,Int?)=(nil,nil)
-        for _ in 0..<18 {
-            do {try await Task.sleep(for:.milliseconds(350))}catch{return (nil,nil)}
-            guard !store.isLoading,store.url?.host=="store.steampowered.com" else {continue}
-            if let values=try? await store.callAsyncJavaScript(js,arguments:["owner":owner],in:nil,contentWorld:.defaultClient) as? [Int],values.count==2 {
-                counts=(values[0]>=0 ? values[0]:nil,values[1]>=0 ? values[1]:nil)
-                if counts.0 != nil && counts.1 != nil {break}
+        var requested=false
+        for _ in 0..<22 {
+            do {try await Task.sleep(for:.milliseconds(350))}catch{return snapshot}
+            guard let url=store.url,url.scheme=="https",url.host=="store.steampowered.com" else {continue}
+            if url.path.hasPrefix("/login") {return SteamStoreReading(state:"login")}
+            let args:[String:Any]=["platform":"SteamStore","owner":owner,"canonical":canonical,"requestData":!requested]
+            guard let raw=try? await store.callAsyncJavaScript(script,arguments:args,in:nil,contentWorld:.defaultClient) as? String,
+                  raw.utf8.count<=1_500_000,store.url==url,
+                  let value=try? JSONDecoder().decode(SteamStoreReading.self,from:Data(raw.utf8)) else {continue}
+            if value.state=="mismatch" || (value.state=="login" && !store.isLoading) {return value}
+            guard value.state=="matched" else {continue}
+            if !requested {snapshot=value;requested=true}
+            snapshot.wishCount=snapshot.wishCount ?? value.wishCount
+            if let cart=value.cart {
+                if cart != snapshot.cart || value.cartTitles != nil {snapshot.cartTitles=value.cartTitles}
+                snapshot.cart=cart
             }
+            if snapshot.wishCount != nil && snapshot.cart != nil && !store.isLoading {break}
         }
-        return counts
+        return snapshot
     }
 
     private func importGames(_ ticket:UUID) async throws {
@@ -1994,7 +2023,39 @@ struct SteamLoginSession:View {
     }
 
     private func enrich(_ ticket:UUID) async throws {
-        guard let pending=supplement,valid(ticket),isCurrent() else {throw LedgerError.stale}
+        guard var pending=supplement,valid(ticket),isCurrent() else {throw LedgerError.stale}
+        if status.missing>0 && pending.store==nil {
+            status.stage = .library;status.rechecking=true
+            let store=await storeSnapshot(pending.owner)
+            guard valid(ticket),isCurrent() else {throw LedgerError.stale}
+            pending.store=store
+            store.apply(to:&pending.profile)
+            if store.state=="matched" {
+                guard save(pending.profile) else {throw SteamWriteProblem.account}
+                supplementedProfile=pending.profile
+            }
+            let ids=store.missing(in:pending.games)
+            let products=await BrowserProfile.missingStoreGames(ids)
+            guard valid(ticket),isCurrent() else {throw LedgerError.stale}
+            let extras=store.recovery(products,rows:pending.games,expected:status.total)
+            if !extras.isEmpty {
+                let recovered=try AccountReading(pending.profile,rows:pending.games+extras,owner:pending.owner,
+                    name:nil,expected:status.total,verifiedSubset:true)
+                var next=recovered.profile
+                if local {
+                    let plan=recovered.automaticPlan(existing:try LocalJournal.read())
+                    guard plan.conflicts==0 else {throw SteamWriteProblem.conflict}
+                    if !plan.changes.isEmpty {_ = try LocalJournal.save(plan.rowsForSave())}
+                    next.acknowledge(plan)
+                }
+                guard save(next) else {throw SteamWriteProblem.account}
+                pending.games=recovered.rows;pending.profile=next;supplementedProfile=next
+                status.read=pending.games.count
+                status.result+=" · 补读 \(extras.count)"
+            }
+            status.rechecking=false
+            supplement=pending
+        }
         let games=pending.games
         var updated=pending.profile
         var list=updated.library
@@ -2023,7 +2084,7 @@ struct SteamLoginSession:View {
             guard valid(ticket) else {throw CancellationError()}
             status.processed=first+batch.count
             updated.games=list
-            supplement=Supplement(profile:updated,games:games,owner:pending.owner)
+            supplement=Supplement(profile:updated,games:games,owner:pending.owner,store:pending.store)
             if status.processed % 200 == 0 {
                 guard isCurrent(),save(updated) else {throw LedgerError.stale}
             }
@@ -2031,13 +2092,16 @@ struct SteamLoginSession:View {
         updated.games=list
         guard valid(ticket) else {throw CancellationError()}
         status.stage = .wishlist
-        let counts=await storeCounts(pending.owner)
+        let counts:SteamStoreReading
+        if let existing=pending.store {counts=existing}
+        else {counts=await storeSnapshot(pending.owner)}
         guard valid(ticket),isCurrent() else {throw LedgerError.stale}
-        status.wishes=counts.0
+        status.storeState=counts.state
+        status.wishes=counts.state=="matched" ? counts.wishCount:nil
         status.stage = .cart
-        status.cart=counts.1
-        if let wishes=counts.0 {updated.steamWishlistCount=wishes}
-        if let cart=counts.1 {updated.steamCartCount=cart}
+        status.cart=counts.state=="matched" ? counts.cart:nil
+        if status.wishes==nil || status.cart==nil {status.supplementalIssue=true}
+        counts.apply(to:&updated)
         if !save(updated) {status.supplementalIssue=true} else {supplementedProfile=updated}
         supplement=nil
         status.done=true
@@ -2060,6 +2124,10 @@ struct SteamLoginSession:View {
         guard phase == .active,!loading,!status.terminal,let url,url.scheme=="https" else {return}
         guard url.host=="steamcommunity.com" || url.host=="store.steampowered.com" else {return}
         if url.path.hasPrefix("/login") {awaitingRedirect=true;return}
+        if signingStore {
+            if url.host=="store.steampowered.com",url.path=="/cart" || url.path=="/cart/" || url.path=="/" || url.path.isEmpty {visit()}
+            return
+        }
         guard profile.site.accepts(url) else {
             if awaitingRedirect && (url.host=="store.steampowered.com" || url.path.isEmpty || url.path=="/" || url.path=="/my" || url.path=="/my/" ||
                 url.path.range(of:"^/(profiles|id)/[A-Za-z0-9_-]+/?$",options:.regularExpression) != nil) {
@@ -2096,7 +2164,7 @@ struct SteamLoginSession:View {
         ZStack {
             StoreBrowser(browser:browser,error:$error).allowsHitTesting(!active).accessibilityHidden(active)
             if active {
-                SteamImportScreen(status:status,close:close,retry:visit)
+                SteamImportScreen(status:status,close:close,retry:visit,loginStore:loginStore)
             }
         }
         .preferredColorScheme(.dark)
@@ -2176,7 +2244,11 @@ private struct PlatformSyncOverview: View {
                     }
                     if profile.site == .steam {
                         if let count=profile.steamWishlistCount {LabeledContent("心愿单",value:"\(count) 款")}
-                        if let count=profile.steamCartCount {LabeledContent("购物车",value:"\(count) 项")}
+                        if let names=profile.steamCartTitles,!names.isEmpty {
+                            DisclosureGroup("购物车 · \(names.count) 项") {
+                                ForEach(names.indices,id:\.self) { index in Text(names[index]).font(.subheadline) }
+                            }
+                        } else if let count=profile.steamCartCount {LabeledContent("购物车",value:"\(count) 项")}
                     }
                     if let issue=profile.issue,profile.pendingSteamCount==nil {
                         Text(issue).font(.footnote).foregroundStyle(.secondary)

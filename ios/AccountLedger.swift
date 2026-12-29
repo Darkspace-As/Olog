@@ -177,7 +177,9 @@ struct PublicPlayerCard: Codable {
 struct BrowserProfile: Codable, Identifiable {
     var playerCard:PublicPlayerCard?
     var steamWishlistCount:Int?
+    var steamWishlistIDs:[Int]?
     var steamCartCount:Int?
+    var steamCartTitles:[String]?
     // Counts belong to the same verified scan, never the merged local library.
     var steamScanTotal:Int?
     var steamScanRead:Int?
@@ -462,6 +464,75 @@ struct SteamReadFailure: Error {
     }
 }
 
+// Only returned by the isolated storefront during a foreground sync.
+struct SteamStoreReading:Decodable {
+    let state:String
+    var owned:[Int]?
+    var wishes:[Int]?
+    var wishCount:Int?
+    var cart:Int?
+    var cartTitles:[String]?
+
+    private static func game(_ name:String,_ id:Int)->Candidate? {
+        let image="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/\(id)/library_600x900.jpg"
+        let row=Candidate(title:name,appId:String(id),cover:image,productKind:"game")
+        return row.valid ? row:nil
+    }
+    static func catalogue(_ raw:Data,requested:Set<Int>)->[Candidate]? {
+        guard let root=try? JSONSerialization.jsonObject(with:raw) as? [String:Any],
+              let result=root["response"] as? [String:Any],let items=result["store_items"] as? [[String:Any]],
+              items.contains(where:{$0["type"] is Int}) else {return nil}
+        return items.compactMap {item in
+            guard item["item_type"] as? Int==0,item["type"] as? Int==0,
+                  item["success"]==nil || item["success"] as? Int==1,
+                  let id=item["appid"] as? Int,requested.contains(id),item["id"] as? Int==id,
+                  let name=item["name"] as? String else {return nil}
+            return game(name,id)
+        }
+    }
+    static func details(_ raw:Data,id:Int)->Candidate? {
+        guard let root=try? JSONSerialization.jsonObject(with:raw) as? [String:Any],
+              let result=root[String(id)] as? [String:Any],result["success"] as? Bool==true,
+              let item=result["data"] as? [String:Any],item["type"] as? String=="game",
+              item["steam_appid"] as? Int==id,let name=item["name"] as? String else {return nil}
+        return game(name,id)
+    }
+
+    func apply(to profile:inout BrowserProfile) {
+        guard state=="matched",profile.site == .steam else {return}
+        if let wishCount,(0...999999).contains(wishCount) {
+            if let wishes,wishes.count==wishCount,wishes.count<=50000,Set(wishes).count==wishCount,
+               wishes.allSatisfy({(1...Int(UInt32.max)).contains($0)}) {
+                profile.steamWishlistIDs=wishes
+            } else if wishCount != profile.steamWishlistCount {profile.steamWishlistIDs=nil}
+            profile.steamWishlistCount=wishCount
+        }
+        if let cart,(0...999999).contains(cart) {
+            profile.steamCartCount=cart
+            profile.steamCartTitles=cartTitles.flatMap { values in
+                values.count==cart && values.count<=500 && values.allSatisfy({!$0.isEmpty && $0.count<=300}) ? values:nil
+            }
+        }
+    }
+
+    // Ownership alone also includes DLC and tools. Require independent, typed
+    // catalogue evidence for each addition and never pad to the profile count.
+    func missing(in rows:[Candidate])->[Int] {
+        guard state=="matched",let owned,!rows.isEmpty,owned.count<=50000 else {return []}
+        let observed=Set(rows.compactMap{Candidate.steamProduct($0.id)})
+        let products=Set(owned.filter{(1...Int(UInt32.max)).contains($0)})
+        guard products.intersection(observed).count*4>=rows.count*3 else {return []}
+        return products.subtracting(observed).sorted()
+    }
+
+    func recovery(_ confirmed:[Candidate],rows:[Candidate],expected:Int)->[Candidate] {
+        let ids=Set(missing(in:rows))
+        let extras=confirmed.filter{$0.valid && $0.productKind=="game" && ids.contains(Int($0.id) ?? 0)}
+        guard Set(extras.map(\.id)).count==extras.count,rows.count+extras.count<=expected else {return []}
+        return extras
+    }
+}
+
 struct AccountReading {
     let profile:BrowserProfile
     let rows:[Candidate]
@@ -530,6 +601,10 @@ struct AccountLedger {
             for a in accounts {
                 guard !a.alias.isEmpty, a.library.count<=10000, a.library.allSatisfy(\.valid),
                       Set(a.library.map(\.id)).count==a.library.count,
+                      (a.steamCartTitles?.count ?? 0)<=500,
+                      (a.steamCartTitles ?? []).allSatisfy({!$0.isEmpty && $0.count<=300}),
+                      (a.steamWishlistIDs?.count ?? 0)<=50000,
+                      (a.steamWishlistIDs ?? []).allSatisfy({(1...Int(UInt32.max)).contains($0)}),
                       (a.catalogueChecks?.count ?? 0)<=10000,
                       a.declaredRegion==nil || BrowserProfile.regions.contains(a.declaredRegion ?? ""),
                       a.publicPlayerID==nil || (a.site == .gog && a.publicPlayerID?.range(of:"^[1-9][0-9]{0,19}$",options:.regularExpression) != nil),

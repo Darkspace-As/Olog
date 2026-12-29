@@ -13,7 +13,35 @@ function link(id,title,playtime,owner=id){
  return {href:'https://store.steampowered.com/app/'+id+'/',textContent:title,querySelector:()=>null,
   closest:()=>playtime==null?null:card}
 }
+async function checkStore(){
+ const readStore=new AsyncFunction('platform','location','fetch','document','owner','canonical','requestData',fs.readFileSync('ios/AccountRead.js','utf8'))
+ const page=new URL('https://store.steampowered.com/cart/')
+ const data={rgOwnedApps:[11,12,13],rgWishlist:[24,25,25],nCartItemCount:0}
+ const response=async (path,options)=>{
+  assert.equal(path,'/dynamicstore/userdata/')
+  assert.equal(options.credentials,'same-origin')
+  return {ok:true,text:async()=>JSON.stringify(data)}
+ }
+ const link={href:'https://steamcommunity.com/id/player/'}
+ const dom={querySelectorAll:q=>q.includes('#global_actions')?[link]:[],querySelector:()=>null}
+ const load=(user,request=response)=>readStore('SteamStore',page,request,dom,user,'',true).then(JSON.parse)
+ assert.deepEqual(await load('id/player'),{state:'matched',owned:[11,12,13],wishes:[24,25],wishCount:2,cart:0})
+ assert.deepEqual(await load('id/other',assert.fail),{state:'mismatch'})
+ delete data.nCartItemCount
+ data.rgWishlist=[]
+ assert.deepEqual(await load('id/player'),{state:'matched',owned:[11,12,13],wishes:[],wishCount:0})
+ dom.querySelectorAll=q=>q.includes('#global_actions')?[link]:q.includes('[data-accountcart]')?[{getAttribute:()=>JSON.stringify({line_items:[{packageid:14},{bundleid:27}]})}]:[]
+ assert.equal((await load('id/player')).cart,2)
+ dom.querySelectorAll=q=>q.includes('#global_actions')?[link]:q.includes('[data-accountcart]')?[{getAttribute:()=>JSON.stringify({line_items:[{packageid:14,store_item:{name:"One"}},{bundleid:27,name:"Two"}]})}]:[]
+ assert.deepEqual((await load('id/player')).cartTitles,['One','Two'])
+ dom.querySelectorAll=()=>[]
+ dom.querySelector=q=>q.includes('login')?{}:null
+ assert.deepEqual(await load('id/player',assert.fail),{state:'login'})
+ assert.equal(await readStore('SteamStore',steam,assert.fail,dom,'id/player','',true),null)
+ console.log('PASS: isolated Steam storefront ownership, wishes, cart, absent vs zero, identity and login')
+}
 async function main(){
+ await checkStore()
  const list=[link(730,'Game'),link(730,'Game','1.5 hrs'),link(99,'Wrong card','9 hrs',100),
   link(11,'Mins','42 分钟'),link(22,'Comma','1,5 hrs'),link(33,'Grouped','1,234.5 hrs'),
   link(44,'Mixed','2 小时 15 分钟'),link(55,'None','Coming soon'),link(66,'Short','< 1 hr')]

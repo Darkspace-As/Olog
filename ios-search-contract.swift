@@ -145,3 +145,13 @@ do {
     precondition(StoreSearch.lowMark(amount:1234,low:nil,samples:[])==nil)
     print("PASS: regional Epic and GOG offers, edition isolation, tracked lows")
 }
+
+do {
+    let page=#"<img src="https://shared.fastly.steamstatic.com/community_assets/images/items/42/x.png" class="badge_icon" data-earned="true"><div class="badge_icon"><img src="//cdn.fastly.steamstatic.com/steamcommunity/public/images/items/42/y.png"></div><img class="badge_icon" src="https://shared.fastly.steamstatic.com/community_assets/images/items/43/bad.png">"#
+    let observed=try StoreSearch.gameBadges(page,appID:42)
+    precondition(observed.map(\.id)==["x.png","y.png"] && observed[0].earned==true && observed[1].earned==nil)
+    let raw=Data(#"{"response":{"item_definitions":[{"appid":42,"item_class":1,"item_key_values":{"badge_data":{"level_images":[null,"x.png","y.png"],"level_names":[null,"A","B"]}}}]}}"#.utf8)
+    let merged=StoreSearch.badgeProgress(try StoreSearch.collectibles(raw,appID:42,badges:true),observed:observed)
+    precondition(merged.count==2 && merged[0].name=="A" && merged[0].earned==true && merged[1].earned==nil)
+    print("PASS: typed badge levels, opposite attribute order, earned proof and foreign game rejection")
+}

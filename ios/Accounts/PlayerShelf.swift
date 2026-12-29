@@ -813,6 +813,7 @@ struct AccountDeck:View {
                 }.buttonStyle(.plain).accessibilityLabel("更多导入来源").accessibilityIdentifier("profile.accounts")
             }
         }.buttonStyle(.plain).padding(.horizontal,4)
+            .frame(minHeight:44)
             .background(palette.hero[0])
     }
 }

@@ -48,6 +48,9 @@ extension LibrarySite {
     func publicPlayer(_ value:String)->String? {value=="id/sample" ? value:nil}
 }
 extension BrowserProfile {
+    static func missingStoreGames(_ ids:[Int]) async ->[Candidate] {
+        ids.map{Candidate(title:"Recovered",appId:String($0),cover:"",productKind:$0>602 ? "dlc":"game")}
+    }
     func preview(in browser:AccountReading,allowSubset:Bool=false) async throws ->AccountReading {browser}
 }
 @MainActor final class Driver {
@@ -67,9 +70,10 @@ extension BrowserProfile {
         written.append(value)
         return true
     }
-    func storeCounts(_ owner:String) async -> (Int?,Int?) {
+    var owned:[Int]?
+    func storeSnapshot(_ owner:String) async ->SteamStoreReading {
         precondition(owner=="id/sample" && LocalJournal.writes>=1)
-        return countsAvailable ? (12,0):(nil,nil)
+        return countsAvailable ? SteamStoreReading(state:"matched",owned:owned,wishes:Array(700...711),wishCount:12,cart:0):SteamStoreReading(state:"login")
     }
     private var supplementedProfile:BrowserProfile?
     private var supplement:Supplement?
@@ -133,6 +137,23 @@ extension BrowserProfile {
     precondition(shortAgain.written.last?.library.count==602 && LocalJournal.rows.count==602 && LocalJournal.writes==2)
     precondition(shortAgain.written.last?.pendingSteamCount==11)
     print("PASS: verified 591 saved, 11 backfilled once, subsequent short read preserves all 602")
+    LocalJournal.rows=[];LocalJournal.writes=0
+    let backfill=Driver(scan)
+    backfill.owned=Array(1...604)
+    try await backfill.begin()
+    precondition(backfill.status.missing==0 && LocalJournal.rows.count==602 && backfill.written.last?.pendingSteamCount==nil)
+    precondition(backfill.written.last?.steamWishlistIDs==Array(700...711))
+    let unmatched=SteamStoreReading(state:"mismatch",owned:Array(1...604),wishCount:0,cart:7)
+    var copy=backfill.written.last!
+    unmatched.apply(to:&copy)
+    precondition(copy.steamWishlistCount==12 && copy.steamCartCount==0 && unmatched.missing(in:scan.rows).isEmpty)
+    SteamStoreReading(state:"matched",cart:2,cartTitles:["Sample A","Sample B"]).apply(to:&copy)
+    precondition(copy.steamCartTitles?.count==2 && copy.steamCartCount==2)
+    SteamStoreReading(state:"matched",cart:0).apply(to:&copy)
+    precondition(copy.steamCartTitles==nil && copy.steamCartCount==0)
+    let catalog=Data(#"{"response":{"store_items":[{"item_type":0,"type":0,"id":602,"appid":602,"name":"Game"},{"item_type":0,"type":4,"id":603,"appid":603,"name":"DLC"}]}}"#.utf8)
+    precondition(SteamStoreReading.catalogue(catalog,requested:[602,603])?.map(\.id)==["602"])
+    print("PASS: store matches 11 base games only, skips DLC and mismatched shop, saves real wishlist")
     print("PASS: stale profile refused, failed save leaves recoverable snapshot, re-read preserves counts and skips duplicates")
 }
 try await test()

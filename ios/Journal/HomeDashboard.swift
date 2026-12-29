@@ -250,8 +250,7 @@ private struct ReviewShortcut:View {
 private struct LifetimeSummary: View {
     let data:HomeSnapshot
     var showReport:(@MainActor ()->Void)?=nil
-    @Environment(\.playlogPalette) private var palette
-    @Environment(\.playlogLayout) private var layout
+    @Environment(\.playlogAccent) private var accent
     @Environment(\.dynamicTypeSize) private var type
     @AppStorage("playlog.hero.total.chart") private var mode:HomeHero.Mode = .horizontal
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -285,15 +284,15 @@ private struct LifetimeSummary: View {
     @ViewBuilder private var emptyChart:some View {
         switch mode {
         case .pie,.ring:
-            Circle().inset(by:1).fill(layout.heroInk.opacity(mode == .pie ? 0.12:0))
-                .overlay {Circle().strokeBorder(layout.heroInk.opacity(0.23),lineWidth:mode == .pie ? 1:16)}
+            Circle().inset(by:1).fill(Color.primary.opacity(mode == .pie ? 0.12:0))
+                .overlay {Circle().strokeBorder(Color.primary.opacity(0.23),lineWidth:mode == .pie ? 1:16)}
                 .frame(width:110,height:110).frame(maxWidth:.infinity)
         case .horizontal:
             VStack(spacing:9) {
                 ForEach(values) {part in
                     HStack {
                         Text(part.title).font(.caption.monospacedDigit())
-                        Capsule().fill(layout.heroInk.opacity(0.13)).frame(height:6)
+                        Capsule().fill(Color.primary.opacity(0.13)).frame(height:6)
                     }
                 }
             }
@@ -301,7 +300,7 @@ private struct LifetimeSummary: View {
             HStack(alignment:.bottom,spacing:6) {
                 ForEach(values) {part in
                     VStack(spacing:6) {
-                        RoundedRectangle(cornerRadius:4).strokeBorder(layout.heroInk.opacity(0.2))
+                        RoundedRectangle(cornerRadius:4).strokeBorder(Color.primary.opacity(0.2))
                             .frame(width:20,height:73)
                         Text(part.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.65)
                     }.frame(maxWidth:.infinity)
@@ -310,7 +309,7 @@ private struct LifetimeSummary: View {
         case .number: EmptyView()
         }
     }
-    private var barColor:Color {layout.neutralHero ? palette.accent : .mint}
+    private var barColor:Color {accent}
     @Environment(\.gameWidgetSize) private var density
     @State private var selectedPart:String?
     private var chartHeight:CGFloat {
@@ -668,7 +667,7 @@ private struct LocalSteamUnlocks:View {
         for game in list.prefix(3) {
             guard !Task.isCancelled else {return}
             guard let owner=AchievementCatalogue.owner(game.account,appID:game.number),
-                  let progress=try? await StoreSearch.playerAchievements(game.number,owner:owner,earned:game.product.earned,total:game.product.total) else {continue}
+                  let progress=try? await game.account.personalAchievements(game.number,owner:owner,earned:game.product.earned,total:game.product.total) else {continue}
             let unlocked=progress.filter{$0.unlocked==true && $0.chronology>0}
             guard !unlocked.isEmpty else {continue}
             let source=unlocked.contains(where:{$0.icon==nil}) ? (try? await StoreSearch.publicAchievements(game.number)):nil

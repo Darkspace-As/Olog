@@ -110,7 +110,7 @@ struct DiscoverTile: View {
 struct DiscoverBanner: View {
     let item:StoreItem
     @Environment(\.artworkRetry) private var retry
-    @Environment(\.playlogPalette) private var palette
+    @Environment(\.playlogLayout) private var layout
     @Environment(\.dynamicTypeSize) private var type
     @State private var picture:(id:Int,image:UIImage,wide:Bool)?
 
@@ -139,30 +139,28 @@ struct DiscoverBanner: View {
     }
     var body:some View {
         let paths=sources
-        LinearGradient(colors:[palette.accent.opacity(0.18),Color(uiColor:.secondarySystemGroupedBackground)],startPoint:.topLeading,endPoint:.bottomTrailing)
-            .overlay {
-                if let picture,picture.id==item.id {
-                    Image(uiImage:picture.image).resizable().scaledToFill()
-                } else {
-                    Image(systemName:"gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
-                }
-            }.clipped()
-            .overlay(alignment:.bottom) {
-                LinearGradient(colors:[.clear,.black.opacity(0.22),.black.opacity(0.79)],startPoint:.top,endPoint:.bottom)
-                    .frame(height:type.isAccessibilitySize ? 126:96).allowsHitTesting(false)
-            }
-            .overlay(alignment:.topTrailing) {
-                if let remaining=item.remaining {StoreBadge(text:remaining).padding(12)}
-            }.overlay(alignment:.bottomLeading) {
-                VStack(alignment:.leading,spacing:5) {
-                    Text(item.name).font(.headline.bold()).lineLimit(type.isAccessibilitySize ? 2:1)
-                    HStack {
-                        Text(item.tagLine).font(.caption).lineLimit(1)
-                        Spacer(minLength:4)
-                        CompactQuote(price:item.quoteLabel,original:item.original,discount:item.displayDiscount).layoutPriority(1)
+        VStack(alignment:.leading,spacing:0) {
+            Color(uiColor:.tertiarySystemGroupedBackground)
+                .overlay {
+                    if let picture,picture.id==item.id {
+                        Image(uiImage:picture.image).resizable().scaledToFill()
+                    } else {
+                        Image(systemName:"gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
                     }
-                }.foregroundStyle(.white).padding(PlayLogUI.standard)
-            }.clipShape(.rect(cornerRadius:PlayLogUI.featureRadius))
+                }.clipped()
+                .overlay(alignment:.topTrailing) {
+                    if let remaining=item.remaining {StoreBadge(text:remaining).padding(10)}
+                }
+            let axis=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)):AnyLayout(HStackLayout(spacing:8))
+            axis {
+                VStack(alignment:.leading,spacing:4) {
+                    Text(item.name).font(.headline).lineLimit(type.isAccessibilitySize ? 2:1)
+                    Text(item.tagLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                CompactQuote(price:item.quoteLabel,original:item.original,discount:item.displayDiscount).layoutPriority(1)
+            }.foregroundStyle(.primary).padding(.horizontal,PlayLogUI.standard).padding(.vertical,10)
+        }.background(Color(uiColor:.secondarySystemGroupedBackground))
+            .clipShape(.rect(cornerRadius:layout.radius))
              .accessibilityElement(children:.combine)
              .task(id:paths.map(\.absoluteString)+[String(retry.timeIntervalSinceReferenceDate)]) {await load(paths)}
     }
