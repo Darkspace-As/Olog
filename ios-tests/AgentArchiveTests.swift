@@ -60,6 +60,26 @@ final class AgentArchiveTests:XCTestCase {
             try AgentProjection.plan(device:ready.device_id,game:game,archive:device,existing:[],receipts:Set(projection.map(\.id)))
         }
         XCTAssertTrue(again.isEmpty)
+        let view=ComputerSnapshot.make(repeated,receipts:[])
+        XCTAssertEqual(view.games.first?.playedMS,91001)
+        XCTAssertEqual(view.games.first?.saves,1)
+        XCTAssertEqual(view.supplement([]).count,1)
+        XCTAssertTrue(view.supplement(projection).isEmpty)
+        XCTAssertTrue(ComputerSnapshot.make(repeated,receipts:Set(projection.map(\.id))).activity.isEmpty)
+        var overlap=try XCTUnwrap(projection.first)
+        overlap.id="manual";overlap.start+=1
+        XCTAssertTrue(view.supplement([overlap]).isEmpty)
+        XCTAssertTrue(view.activity.allSatisfy{$0.kind==nil && $0.platform=="本地"})
+        let product=try XCTUnwrap(view.games.first)
+        var owned=overlap
+        owned.kind="library";owned.platform="Steam";owned.title=product.game.title
+        owned.appId="unrelated"
+        XCTAssertEqual(GameEditionSet.catalogue([owned],groups:[],games:[product]).count,2)
+        let match=ComputerGame(device:product.device,game:product.game,archive:product.archive,
+            product:GroupMember(platform:"steam",appId:"unrelated"),playedMS:0,latest:0,media:0,saves:0,medals:0,thumbnail:nil)
+        let joined=GameEditionSet.catalogue([owned],groups:[],games:[match])
+        XCTAssertEqual(joined.count,1)
+        XCTAssertEqual(joined.first?.count,2)
     }
     func testUnbackedCursorBlocksIncrementalPreviewWithoutChangingIndex() async throws {
         let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

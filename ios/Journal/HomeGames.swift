@@ -130,14 +130,20 @@ struct CataloguePage<Personal: View>: View {
 }
 
 struct HomeGameDetail: View {
+    @Environment(\.computerLibrary) private var computers
     let row: Session
     let context: GameContext
     @EnvironmentObject private var model: PlayerJournalModel
     var body: some View {
-        CataloguePage(versions: [row], context: context) {
+        if row.platform=="本地",let id=row.appId,id.hasPrefix("pc:"),
+           let item=computers.games.first(where:{"pc:"+$0.id==id}) {
+            AgentGamePage(device:item.device,game:item.game,archive:item.archive,allowProjection:false,onProject:{})
+        } else {
+            CataloguePage(versions: [row], context: context) {
             NavigationLink {
                 PersonalProfileEditor(row: row, profile: model.profile(PersonalIdentity(row)))
             } label: { Label("个人档案", systemImage: "person.crop.circle") }
+            }
         }
     }
 }
