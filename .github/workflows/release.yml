@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 21 device and iPhone checks (GameLog A-J)
+name: OneLog 0.4 build 22 device and iPhone checks (GameLog timeline and career)
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -9,11 +9,11 @@ jobs:
   simulator:
     if: ${{ !contains(github.event.head_commit.message, '[device only]') }}
     runs-on: macos-15-intel
-    timeout-minutes: 62
+    timeout-minutes: 72
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: cf329f19a02d5685276c23212ab7d722e011ed8f
+          ref: 5e47d9db322c445c72845a1695625062ec9246b6
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -85,21 +85,50 @@ jobs:
                   evidence(app,"footprint-charts")
               }
 
+              @MainActor func testPopulatedTimelineToCareer() {
+                  let app=launch()
+                  selectRoot(app,"踪迹")
+                  tap(app,"时间轴")
+                  tap(app,"自选日期")
+                  XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout:8))
+                  evidence(app,"footprint-seeded-dates")
+                  tap(app,"生涯")
+                  XCTAssertTrue(app.staticTexts["career.year"].waitForExistence(timeout:8))
+                  XCTAssertFalse(app.datePickers.firstMatch.exists)
+                  evidence(app,"footprint-seeded-year")
+              }
+
+              @MainActor func testIndependentStatsAndWishes() {
+                  let app=launch()
+                  selectRoot(app,"我的")
+                  tap(app,"profile.devices")
+                  expectPage(app,"设备与平台统计")
+                  evidence(app,"profile-seeded-devices")
+                  back(app)
+                  expectRoot(app,"我的")
+                  tap(app,"profile.wishlist")
+                  expectPage(app,"降价与发行提醒")
+                  XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"wishlist.region").firstMatch.waitForExistence(timeout:8))
+                  evidence(app,"profile-seeded-wishes")
+                  back(app)
+                  expectRoot(app,"我的")
+              }
+
           """
           assert p.read_text().count(mark)==1
           p.write_text(p.read_text().replace(mark,code+mark).replace("screenshot:app.screenshot()","screenshot:XCUIScreen.main.screenshot()"))
           PYEND
       - name: Build simulator tests
         working-directory: ios
-        timeout-minutes: 30
+        timeout-minutes: 36
         run: |
           set -eo pipefail
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "43931076be38b20a500c3db187b04355837aa338"
+          test "$(git rev-parse HEAD:ios)" = "0c1c7b33165ed6bcfdbe82873ca95714f2c0628c"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "cf329f19a02d5685276c23212ab7d722e011ed8f"
+          test "$(git rev-parse HEAD)" = "5e47d9db322c445c72845a1695625062ec9246b6"
           xcodegen generate
           xcrun simctl list runtimes
           xcrun simctl list devices available
@@ -124,11 +153,12 @@ jobs:
             mkdir -p "$output"
             xcrun simctl io "$SIM" recordVideo --codec=h264 "$RUNNER_TEMP/$label.mp4" &
             local pid=$!
-            xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Debug \
+            xcodebuild -project PlayLog.xcodeproj -scheme PlayLog -configuration Debug \
               -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
-              -derivedDataPath "$RUNNER_TEMP/Derived" -resultBundlePath "$bundle" "$@" test-without-building || failed=1
+              -derivedDataPath "$RUNNER_TEMP/Derived" -resultBundlePath "$bundle" "$@" test-without-building 2>&1 | tee "$RUNNER_TEMP/$label-tests.log" | grep -E "Test Case | error:|Test Suite|Executed |Testing failed|TEST (SUCCEEDED|FAILED)" || failed=1
             kill -INT "$pid" || true
             wait "$pid" || true
+            tail -150 "$RUNNER_TEMP/$label-tests.log" > "$output/tail.log"
             xcrun xcresulttool get test-results summary --path "$bundle" | tee "$output/results.json"
             xcrun xcresulttool export attachments --path "$bundle" --output-path "$output/files" --only-failures || true
             xcrun xcresulttool export attachments --path "$bundle" --output-path "$output/all"
@@ -191,7 +221,7 @@ jobs:
           xcrun simctl io "$SIM" screenshot "$RUNNER_TEMP/screens/seeded/profile-home.png"
           xcrun simctl terminate "$SIM" app.darkspace.playlog || true
 
-          run platforms "$u/testV47VisualRootEvidence" "$u/testLinkedHomeAndProfile"
+          run platforms "$u/testV47VisualRootEvidence" "$u/testLinkedHomeAndProfile" "$u/testPopulatedTimelineToCareer" "$u/testIndependentStatsAndWishes"
           xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
           run regression "-only-testing:PlayLogTests/AccountDisplayTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testDayStatisticsAndWishlistHierarchy"
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
@@ -218,7 +248,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: cf329f19a02d5685276c23212ab7d722e011ed8f
+          ref: 5e47d9db322c445c72845a1695625062ec9246b6
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -253,7 +283,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "cf329f19a02d5685276c23212ab7d722e011ed8f"
+          test "$(git rev-parse HEAD)" = "5e47d9db322c445c72845a1695625062ec9246b6"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -268,11 +298,11 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.darkspace.playlog
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 21
-          test "$(git rev-parse HEAD:ios)" = "43931076be38b20a500c3db187b04355837aa338"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build21-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build21-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build21-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 22
+          test "$(git rev-parse HEAD:ios)" = "0c1c7b33165ed6bcfdbe82873ca95714f2c0628c"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build22-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build22-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build22-unsigned.ipa > SHA256SUMS)
           test ! -f "$app/embedded.mobileprovision"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.4"
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "26.0"
@@ -285,9 +315,9 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device21
+          name: device22
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build21-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build22-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
@@ -295,6 +325,6 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/OneLog-0.4-Build21-unsigned.ipa
+          path: ${{ runner.temp }}/OneLog-0.4-Build22-unsigned.ipa
           archive: false
           if-no-files-found: error
