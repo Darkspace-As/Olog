@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 64d09afcf905d0af1742e1a3113a46a9246c5499
+          ref: 02a2284c659adf24185afc54bc50eafc27f3cf21
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -85,9 +85,9 @@ jobs:
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "ab78c2b8184003ebd7389dc6cc90f2ca5bf3caa9"
+          test "$(git rev-parse HEAD:ios)" = "d2d4e7eda556231cd1ef64874173b95ffacc8bfa"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "64d09afcf905d0af1742e1a3113a46a9246c5499"
+          test "$(git rev-parse HEAD)" = "02a2284c659adf24185afc54bc50eafc27f3cf21"
           xcodegen generate
           xcrun simctl list runtimes
           xcrun simctl list devices available
@@ -220,7 +220,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 64d09afcf905d0af1742e1a3113a46a9246c5499
+          ref: 02a2284c659adf24185afc54bc50eafc27f3cf21
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -255,7 +255,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "64d09afcf905d0af1742e1a3113a46a9246c5499"
+          test "$(git rev-parse HEAD)" = "02a2284c659adf24185afc54bc50eafc27f3cf21"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -271,7 +271,7 @@ jobs:
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
           test "$expected" = 23
-          test "$(git rev-parse HEAD:ios)" = "ab78c2b8184003ebd7389dc6cc90f2ca5bf3caa9"
+          test "$(git rev-parse HEAD:ios)" = "d2d4e7eda556231cd1ef64874173b95ffacc8bfa"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build23-unsigned.ipa" Payload)
           unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build23-unsigned.ipa"
           (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build23-unsigned.ipa > SHA256SUMS)
