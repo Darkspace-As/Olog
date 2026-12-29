@@ -106,6 +106,9 @@ precondition(deal.discount == 60 && deal.expiry == 1893456000 && deal.tags == ["
 precondition(discoveryPage.hits[1].price == "免费游玩" && discoveryPage.hits[2].price == nil)
 
 let gameSchema=Data(#"{"response":{"achievements":[{"internal_name":"Achievement_GOSCC_4","localized_name":"同行","icon":"7a2.jpg","player_percent_unlocked":"48.6","hidden":true},{"internal_name":"other","localized_name":"归来","icon":"../evil.jpg"}]}}"#.utf8)
+let partlyMissing=Data(#"{"response":{"achievements":[{"internal_name":"rare","icon":"../bad.jpg","icon_normal":"7a3.png"}]}}"#.utf8)
+let recoveredArt=try StoreSearch.gameAchievements(partlyMissing,appID:1426210)
+precondition(recoveredArt.first?.icon?.hasSuffix("/apps/1426210/7a3.png")==true)
 let decodedGame=try StoreSearch.gameAchievements(gameSchema,appID:1426210)
 precondition(decodedGame.count==2 && decodedGame[0].name=="同行" && decodedGame[0].percent==48.6)
 precondition(decodedGame[0].icon?.hasSuffix("/apps/1426210/7a2.jpg")==true && decodedGame[1].icon==nil)

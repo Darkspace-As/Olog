@@ -475,14 +475,18 @@ enum StoreSearch {
             guard let code=a["internal_name"] as? String,!code.isEmpty,code.count<=512,
                   seen.insert(code.lowercased()).inserted else {throw Issue.format}
             let label=(a["localized_name"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
-            let raw=["icon","icon_normal","icon_url","icon_gray","icongray"].compactMap{a[$0] as? String}.first{!$0.isEmpty} ?? ""
-            let path=raw.range(of:#"^[A-Za-z0-9_-]{1,128}\.(jpg|png|webp|jpeg)$"#,options:.regularExpression) != nil
-                ? "https://shared.fastly.steamstatic.com/community_assets/images/apps/\(appID)/"+raw:raw
+            var icon:URL?
+            for key in ["icon","icon_normal","icon_url","icon_gray","icongray"] {
+                guard let raw=a[key] as? String,!raw.isEmpty else {continue}
+                let path=raw.range(of:#"^[A-Za-z0-9_-]{1,128}\.(jpg|png|webp|jpeg)$"#,options:.regularExpression) != nil
+                    ? "https://shared.fastly.steamstatic.com/community_assets/images/apps/\(appID)/"+raw:raw
+                if let candidate=achievementIcon(path,appID:appID) {icon=candidate;break}
+            }
             let number=a["player_percent_unlocked"].flatMap{Double(String(describing:$0))}
             let rate=number.flatMap{(0...100).contains($0) ? $0:nil}
             var item=PublicAchievement(id:i,name:label.isEmpty ? "成就 \(i+1)":String(label.prefix(300)),
                 description:String((a["localized_desc"] as? String ?? "").prefix(2000)),
-                icon:achievementIcon(path,appID:appID)?.absoluteString,percent:rate)
+                icon:icon?.absoluteString,percent:rate)
             item.hidden=(a["hidden"] as? Bool)==true || hiddenAchievementName(label)
             item.apiName=code
             rows.append(item)

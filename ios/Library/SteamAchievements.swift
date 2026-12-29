@@ -304,7 +304,7 @@ enum AchievementCatalogue {
         let x,y,span:Int
     }
     /// One independently renderable page. Each unlocked rare badge occupies
-    /// up to four cells. Every source item remains reachable exactly once.
+    /// four cells. The rarest unlocked badge may fill nine. Each appears once.
     static func mosaic(_ rows:[AchievementItem],columns:Int)->[Tile] {
         guard columns>0 else {return []}
         var cells=Set<Int>(), cursor=0, large=0
@@ -808,6 +808,13 @@ struct SteamPublicAchievementsPage:View {
             defer {preparing=false}
             // Lazy tiles outside the viewport may never have loaded. Warm
             // their public images in small batches before rendering each page.
+            let covers=GameImages.sources("",steam:appID,shape:.wide)
+            if ArtworkPool.shared.preview(covers,resolution:.thumbnail)==nil {
+                for url in covers.prefix(2) where PublicArtworkSession.allows(url) {
+                    guard !Task.isCancelled else {return}
+                    if (try? await ArtworkPool.shared.fetch(url,resolution:.thumbnail)) != nil {break}
+                }
+            }
             var images=[UIImage]()
             let pageSize=240
             for offset in stride(from:0,to:rows.count,by:pageSize) {
