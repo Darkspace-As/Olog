@@ -1,4 +1,4 @@
-name: OneLog 0.4 build 23 device and iPhone checks (GameLog local and combined profile)
+name: OneLog 0.4 build 24 device and iPhone checks (GameLog local and combined profile)
 on:
   push:
     branches: ['fix/ios-onelog-preview']
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 02a2284c659adf24185afc54bc50eafc27f3cf21
+          ref: 54c89d5375f577b840d02747f12b25fbebe4169c
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -49,7 +49,27 @@ jobs:
           from pathlib import Path
           p=Path('ios-ui-tests/NavigationUITests.swift')
           mark='    @MainActor func testV47VisualRootEvidence() {'
-          code="""    @MainActor func testSeededArchive() {
+          code="""    @MainActor func testComputerLayout() {
+                  continueAfterFailure=false
+                  let app=XCUIApplication()
+                  app.launchArguments.append("-PlayLogMultipleDevicesTest")
+                  app.launch()
+                  let profile=app.buttons.matching(identifier:"我的").firstMatch
+                  if app.tabBars.buttons["我的"].waitForExistence(timeout:8) {
+                      app.tabBars.buttons["我的"].tap()
+                  } else {
+                      XCTAssertTrue(profile.waitForExistence(timeout:8))
+                      profile.tap()
+                  }
+                  tap(app,"profile.space")
+                  tap(app,"本地游戏")
+                  XCTAssertTrue(app.buttons["computer.device"].waitForExistence(timeout:12))
+                  evidence(app,"computer-layout")
+                  app.swipeUp()
+                  evidence(app,"computer-layout-scroll")
+              }
+
+              @MainActor func testSeededArchive() {
                   let app=launch()
                   selectRoot(app,"我的")
                   tap(app,"profile.space")
@@ -66,6 +86,10 @@ jobs:
                   tap(app,"combined.work")
                   expectPage(app,"艾尔登法环")
                   evidence(app,"profile-versions-detail")
+                  tap(app,"combined.timeline")
+                  expectPage(app,"游玩时间线")
+                  evidence(app,"profile-versions-timeline")
+                  back(app)
                   back(app)
                   tap(app,"profile.space")
                   tap(app,"平台游戏")
@@ -85,9 +109,9 @@ jobs:
           git rev-parse HEAD
           mkdir -p "$RUNNER_TEMP/screens"
           git rev-parse HEAD > "$RUNNER_TEMP/screens/commit.txt"
-          test "$(git rev-parse HEAD:ios)" = "d2d4e7eda556231cd1ef64874173b95ffacc8bfa"
+          test "$(git rev-parse HEAD:ios)" = "d04fa637753bf35a6498b9646ec57a0ac22c6d4d"
           (cd .. && node android/transfer.test.js "$RUNNER_TEMP/original-android.json" ios-tests/android-recorded-packet.json)
-          test "$(git rev-parse HEAD)" = "02a2284c659adf24185afc54bc50eafc27f3cf21"
+          test "$(git rev-parse HEAD)" = "54c89d5375f577b840d02747f12b25fbebe4169c"
           xcodegen generate
           xcrun simctl list runtimes
           xcrun simctl list devices available
@@ -132,7 +156,7 @@ jobs:
                       filename=item['exportedFileName']
                       if not filename.endswith(('.png','.jpg','.jpeg')): continue
                       name=item.get('suggestedHumanReadableName') or filename
-                      if item.get('isAssociatedWithFailure') or name.startswith(('home-','board-','direct-','library-','milestones','import-','achievement-','sources-','swipe-','appearance-','V47-','account-','stats-','theme-','footprint-','profile-','settings-','switch-','snapshot-')):
+                      if item.get('isAssociatedWithFailure') or name.startswith(('home-','board-','direct-','library-','milestones','import-','achievement-','sources-','swipe-','appearance-','V47-','account-','stats-','theme-','footprint-','computer-','profile-','settings-','switch-','snapshot-')):
                           shutil.copy2(folder/filename,dest/pathlib.Path(name).name)
           PYEND
             if find "$output" -maxdepth 1 -name '*.png' | grep -q .; then
@@ -194,8 +218,25 @@ jobs:
 
           run spaces "$u/testProfileSpaceSwitch"
           run editions "$u/testSeededArchive"
+          run devices "$u/testComputerMultipleDevices"
+          xcrun simctl ui "$SIM" appearance dark
+          run computer "$u/testComputerShelfToolsAndSorts" "$u/testComputerEmptyShelf"
+          xcrun simctl ui "$SIM" appearance light
           xcrun simctl uninstall "$SIM" app.darkspace.playlog || true
-          run regression "-only-testing:PlayLogTests/AgentArchiveTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testProfileSpaceSwitch" "$u/testV47VisualRootEvidence"
+          run regression "-only-testing:PlayLogTests/ComputerMetricsTests" "-only-testing:PlayLogTests/AgentArchiveTests" "-only-testing:PlayLogTests/LibraryIndexTests" "-only-testing:PlayLogTests/TodayTests" "$u/testProfileSpaceSwitch" "$u/testV47VisualRootEvidence"
+          xcrun simctl shutdown "$SIM" || true
+          for mode in compact tablet; do
+            SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; opts=[d for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in r for d in ds if d["name"].startswith("iPad" if sys.argv[1]=="tablet" else "iPhone")];print(min(opts,key=lambda d:next((i for i,x in enumerate(["SE (3","mini","16e","17e","16 Pro","17 Pro","iPad Air"]) if x in d["name"]),9))["udid"] if opts else "")' "$mode")
+            test -n "$SIM" || continue
+            xcrun simctl bootstatus "$SIM" -b || { failed=1; continue; }
+            xcrun simctl list devices | grep "$SIM" | tee "$RUNNER_TEMP/screens/$mode.txt"
+            if test "$mode" = compact; then
+              xcrun simctl ui "$SIM" appearance dark
+              xcrun simctl ui "$SIM" content_size accessibility-extra-extra-extra-large
+            fi
+            run "$mode" "$u/testComputerLayout"
+            xcrun simctl shutdown "$SIM" || true
+          done
           find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'PlayLog-*.ips' -exec cp {} "$RUNNER_TEMP/screens/" \; || true
           exit "$failed"
       - uses: actions/upload-artifact@v4
@@ -220,7 +261,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 02a2284c659adf24185afc54bc50eafc27f3cf21
+          ref: 54c89d5375f577b840d02747f12b25fbebe4169c
           persist-credentials: false
       - name: Record selected runner and Xcode
         run: |
@@ -255,7 +296,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "02a2284c659adf24185afc54bc50eafc27f3cf21"
+          test "$(git rev-parse HEAD)" = "54c89d5375f577b840d02747f12b25fbebe4169c"
           xcodegen generate
           xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release COMPILER_INDEX_STORE_ENABLE=NO \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
@@ -270,11 +311,11 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.darkspace.playlog
           cmp AccountRead.js "$app/AccountRead.js"
           xcrun lipo "$app/PlayLog" -verify_arch arm64
-          test "$expected" = 23
-          test "$(git rev-parse HEAD:ios)" = "d2d4e7eda556231cd1ef64874173b95ffacc8bfa"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build23-unsigned.ipa" Payload)
-          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build23-unsigned.ipa"
-          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build23-unsigned.ipa > SHA256SUMS)
+          test "$expected" = 24
+          test "$(git rev-parse HEAD:ios)" = "d04fa637753bf35a6498b9646ec57a0ac22c6d4d"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/OneLog-0.4-Build24-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/OneLog-0.4-Build24-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && shasum -a 256 OneLog-0.4-Build24-unsigned.ipa > SHA256SUMS)
           test ! -f "$app/embedded.mobileprovision"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.4"
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "26.0"
@@ -287,9 +328,9 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v4
         with:
-          name: device23
+          name: device24
           path: |
-            ${{ runner.temp }}/OneLog-0.4-Build23-unsigned.ipa
+            ${{ runner.temp }}/OneLog-0.4-Build24-unsigned.ipa
             ${{ runner.temp }}/SHA256SUMS
             ${{ runner.temp }}/BUILD_INFO.txt
           if-no-files-found: error
@@ -297,6 +338,6 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/fix/ios-')
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/OneLog-0.4-Build23-unsigned.ipa
+          path: ${{ runner.temp }}/OneLog-0.4-Build24-unsigned.ipa
           archive: false
           if-no-files-found: error
