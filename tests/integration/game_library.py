@@ -20,6 +20,7 @@ def main():
             "struct PricePoint:", "struct PriceLow:", "struct WatchedGame:",
         )),
         declaration("Library/Library.swift", "enum WishSelection "),
+        declaration("Library/ProfileMetrics.swift", "enum ProfileMetric "),
         *(declaration("Library/SteamAchievements.swift", name) for name in (
             "struct SteamAchievement:", "enum AchievementRate:", "enum SteamAchievementQuery ",
             "struct AchievementSnapshot:",
@@ -227,6 +228,54 @@ precondition(shelf(.all,"拥有游戏","","Finished").games.count==1)
 precondition(shelf(.all).accountChoices==[["Epic","A"],["GOG","A"],["Steam","A"]])
 print("PASS: unified profile shelf, scoped aliases, pending imports, merged totals, ratings, perfect and collection filters")
 
+do {
+    var a=BrowserProfile(site:.steam,alias:"A",id:UUID())
+    var b=BrowserProfile(site:.steam,alias:"B",id:UUID())
+    try a.receive([Candidate(title:steam.title,appId:"71",cover:"",minutes:120,earned:2,total:10,fortnight:7)])
+    try b.receive([Candidate(title:steam.title,appId:"71",cover:"",minutes:6000,earned:10,total:10,fortnight:3)])
+    var sharedPlay=otherAccount
+    sharedPlay.kind=nil;sharedPlay.id="session-B";sharedPlay.start=10;sharedPlay.end=310
+    let many=ShelfGame("copies",[steam,otherAccount],0,catalogue:CatalogueVersionIndex([a,b]))
+    precondition(many.record==nil && many.playback.recent==420_000)
+    var short=sharedPlay
+    short.end=short.start+59
+    let brief=ShelfGame("brief",[short],0)
+    precondition(brief.playback.total==59_000 && brief.metric("两周时长")==59_000)
+    var zero=otherAccount
+    zero.minutes=0
+    let split=ShelfGame("zero",[zero,sharedPlay],0)
+    precondition(split.playback.total==0 && split.playback.recent==nil)
+    precondition(split.durationColumns("记录近两周↑").recent==300_000)
+    print("PASS: paired duration sources, sub-minute precision and merged fortnight fallback")
+    var filtered=ShelfQuery(entries:[steam,otherAccount,sharedPlay],groups:[],profiles:[],observations:[],
+        platform:"全部",account:"",order:"总时长",search:"",progressFilter:"",collectionFilter:"",
+        day:.now,catalogue:CatalogueVersionIndex([a,b]),acquisitionIDs:[steam.id])
+    var huge=steam
+    huge.minutes=Int.max
+    var small=copy("Steam","9999","Second product")
+    small.minutes=1
+    let overflow=ShelfQuery(entries:[huge,small],groups:[],profiles:[],observations:[],
+        platform:"全部",account:"",order:"总时长",search:"",progressFilter:"",collectionFilter:"",day:.now)
+    let combined=overflow.result()
+    let oversized=ShelfOverview(combined,quotes:[:])
+    precondition(combined.platformMinutes==Int.max && oversized.durationMS==Int64.max)
+    precondition(oversized.shares.first?.durationMS==Int64.max)
+    var corrupt=short
+    corrupt.end=Int.max
+    precondition(ShelfGame("corrupt",[corrupt],0).playback.total==nil)
+    print("PASS: invalid timestamps excluded, platform and library totals saturate on overflow")
+    let selected=filtered.result()
+    precondition(selected.games.count==1 && selected.games[0].playback.total==7_200_000 && selected.games[0].sessions.isEmpty)
+    precondition(selected.games[0].bestAward?.earned==2 && selected.games[0].metric("成就")==20000)
+    filtered.segment="完美通关"
+    precondition(filtered.result().games.isEmpty)
+    filtered.acquisitionIDs=[otherAccount.id]
+    precondition(filtered.result().games.first?.sessions==[sharedPlay])
+    filtered.acquisitionIDs=[]
+    precondition(filtered.result().games.isEmpty)
+    print("PASS: acquisition filters run before grouping, rejecting other-account hours, unlocks and sessions")
+}
+
 var cal=Calendar(identifier:.gregorian)
 cal.timeZone=TimeZone(secondsFromGMT:0)!
 let day=Date(timeIntervalSince1970:2*86400)
@@ -402,8 +451,8 @@ do {
     let ambiguous=ShelfArtIndex(rows:rows+[copy("Steam","11","test game")])
     precondition(ambiguous.art(gog,catalogue:catalogue)==nil)
     let summary=ShelfOverview(shelf(.all),quotes:[steam.id:1000,epic.id:900])
-    precondition(summary.shares.map(\.minutes).reduce(0,+)==summary.minutes)
-    precondition(summary.shares.first?.id=="Steam" && summary.shares.first?.minutes==120)
+    precondition(summary.shares.map(\.durationMS).reduce(0,+)==summary.durationMS)
+    precondition(summary.shares.first?.id=="Steam" && summary.shares.first?.durationMS==7_200_000)
     precondition(ShelfOverview(shelf(selected),quotes:[:]).shares.isEmpty)
     print("PASS: platform shares reconcile to the merged total without counting duplicate copies")
     precondition(summary.games==2 && summary.cents==1000 && summary.priced==1)

@@ -330,7 +330,6 @@ struct AccountPanel:View {
     }
     private var collection:some View {
         let items=results
-        let longest=items.compactMap{ShelfReading.value(ordering,minutes:$0.minutes,recent:$0.fortnight,game:$0)}.max() ?? 0
         let expanded=selectingGames || filtering
         let columnCount=GameShelfDensity.columns(grid:showingGrid,portrait:true,regular:widthClass == .regular,accessibility:textSize.isAccessibilitySize)
         let visible=expanded ? items : Array(items.prefix(showingGrid ? 3*columnCount : 6))
@@ -340,7 +339,7 @@ struct AccountPanel:View {
                 Button {
                     if selectingGames {choose(game)} else {selectedGame=profile.library.first{$0.id==game.id}}
                 } label:{
-                    AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest,ordering:ordering,showAchievementBadge:!selectingGames)
+                    AccountGameTile(game:game,site:profile.site,grid:showingGrid,showAchievementBadge:!selectingGames)
                         .overlay(alignment:.topTrailing) {
                             if selectingGames {
                                 Image(systemName:profile.checked.contains(game.id) ? "checkmark.circle.fill":"circle")

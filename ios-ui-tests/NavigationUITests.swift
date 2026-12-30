@@ -141,6 +141,107 @@ final class NavigationUITests: XCTestCase {
         }
     }
 
+    @MainActor func testShelfLayoutAndSourceMemory() {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments.append("-PlayLogMultipleDevicesTest")
+        app.launch()
+        selectRoot(app,"我的")
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        let field=app.textFields["computer.search"]
+        XCTAssertTrue(field.waitForExistence(timeout:12))
+        func choose(_ prefix:String,_ key:String,_ title:String) {
+            tap(app,prefix+".presentation")
+            let item=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@",
+                prefix+".presentation."+key,title)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout:8))
+            item.tap()
+            XCTAssertEqual(app.buttons[prefix+".presentation"].value as? String,title)
+        }
+        choose("computer","compact","紧凑")
+        tap(app,"computer.sort.名称")
+        XCTAssertEqual(app.buttons["computer.sort.名称"].value as? String,"升序")
+        field.tap()
+        field.typeText("2")
+        XCTAssertFalse(app.buttons["computer.sort.名称"].exists)
+        tap(app,"完成")
+        XCTAssertTrue(app.buttons["computer.game.Laptop:620"].waitForExistence(timeout:8))
+        evidence(app,"computer-compact-query")
+        tap(app,"profile.space")
+        tap(app,"全部游戏")
+        XCTAssertTrue(app.textFields["combined.search"].waitForExistence(timeout:12))
+        choose("combined","grid","收藏视图")
+        tap(app,"combined.sort.成就")
+        XCTAssertEqual(app.buttons["combined.sort.成就"].value as? String,"降序")
+        tap(app,"combined.sort.成就")
+        XCTAssertEqual(app.buttons["combined.sort.成就"].value as? String,"升序")
+        evidence(app,"combined-cover-wall")
+        tap(app,"combined.breakdown")
+        expectPage(app,"来源与成就")
+        back(app)
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        XCTAssertTrue(field.waitForExistence(timeout:12))
+        XCTAssertEqual(field.value as? String,"2")
+        XCTAssertEqual(app.buttons["computer.presentation"].value as? String,"紧凑")
+        XCTAssertEqual(app.buttons["computer.sort.名称"].value as? String,"升序")
+        tap(app,"清空搜索")
+        choose("computer","list","标准")
+        tap(app,"profile.space")
+        tap(app,"全部游戏")
+        XCTAssertTrue(app.buttons["combined.presentation"].waitForExistence(timeout:10))
+        XCTAssertEqual(app.buttons["combined.presentation"].value as? String,"收藏视图")
+        choose("combined","list","标准")
+        tap(app,"profile.space")
+        tap(app,"平台游戏")
+        XCTAssertTrue(app.textFields["library.search"].waitForExistence(timeout:12))
+        tap(app,"library.sort.两周时长")
+        XCTAssertEqual(app.buttons["library.sort.两周时长"].value as? String,"降序")
+        tap(app,"library.sort.两周时长")
+        XCTAssertEqual(app.buttons["library.sort.两周时长"].value as? String,"升序")
+        evidence(app,"library-direct-sort")
+    }
+
+    @MainActor func testShelfAccessibilityHeadingAndDeviceDoNotCompete() {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments += ["-PlayLogMultipleDevicesTest","-UIPreferredContentSizeCategoryName",
+                                "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        selectRoot(app,"我的")
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        let device=app.buttons["computer.device"]
+        let title=app.descendants(matching:.any).matching(identifier:"computer.heading").firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout:12))
+        XCTAssertTrue(title.waitForExistence(timeout:8))
+        XCTAssertLessThanOrEqual(title.frame.maxY,device.frame.minY+1)
+        XCTAssertLessThan(title.frame.height,title.frame.width,"Heading collapsed into a vertical column")
+        XCTAssertGreaterThanOrEqual(device.frame.height,44)
+        evidence(app,"computer-accessible-heading")
+        device.tap()
+        tap(app,"电脑 Laptop")
+        let last=app.buttons["computer.game.Laptop:offline"]
+        for _ in 0..<7 where !last.isHittable {app.swipeUp()}
+        XCTAssertTrue(last.isHittable)
+        evidence(app,"computer-accessible-tail")
+        let tailY=last.frame.minY
+        tap(app,"profile.space")
+        tap(app,"全部游戏")
+        XCTAssertTrue(app.buttons["combined.presentation"].waitForExistence(timeout:12))
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        let restored = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            last.exists && last.isHittable && abs(last.frame.minY - tailY) < 44
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:12),.completed,"Lost position on a source switch")
+        evidence(app,"computer-accessible-restored")
+        tap(app,"profile.space")
+        tap(app,"平台游戏")
+    }
+
+
     @MainActor func testComputerMultipleDevices() {
         continueAfterFailure=false
         let app=XCUIApplication()
@@ -218,6 +319,18 @@ final class NavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["computer.detail.alert"].exists)
         XCTAssertTrue(app.buttons["computer.detail.note"].exists)
         evidence(app,"computer-game-detail")
+        let mark=app.switches["computer.detail.mark"].firstMatch
+        XCTAssertTrue(mark.waitForExistence(timeout:8))
+        let initial=mark.value as? String
+        tapNativeSwitch(mark)
+        XCTAssertNotEqual(mark.value as? String,initial)
+        back(app)
+        tap(app,row)
+        expectPage(app,"Orbit 01")
+        XCTAssertTrue(mark.waitForExistence(timeout:8))
+        XCTAssertNotEqual(mark.value as? String,initial)
+        tapNativeSwitch(mark)
+        XCTAssertEqual(mark.value as? String,initial)
         tap(app,"computer.detail.medals")
         expectPage(app,"本地成就")
         back(app)

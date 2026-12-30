@@ -46,7 +46,7 @@ enum PlayLogPalette: String, CaseIterable, Identifiable {
     }
 }
 enum ShelfPresentationPreference {
-    static let choices=["automatic","grid","list","tree"]
+    static let choices=["automatic","grid","list","compact","tree"]
     static func resolved(_ raw:String,legacyGrid:Bool?)->String {
         guard choices.contains(raw) else {return "automatic"}
         if raw=="automatic",let legacyGrid {return legacyGrid ? "grid":"list"}
@@ -129,7 +129,7 @@ enum PlayLogUI {
     static let columnFont = Font.caption.monospacedDigit()
     static let noteFont = Font.caption2
     static let bannerHeight:CGFloat = 112
-    static let rowCoverWidth:CGFloat = 110
+    static let rowCoverWidth:CGFloat = 104
     static let rowCoverHeight:CGFloat = 58
     static let tiny: CGFloat = 4
     static let tight: CGFloat = 8

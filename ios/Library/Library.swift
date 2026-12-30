@@ -74,24 +74,12 @@ private func shelfColumns(_ site:LibrarySite?)->[String] {
     }
 }
 struct ShelfProgress:View {
-    let order:String
-    let value:Int?
-    let peak:Int
     let game:Candidate?
     @Environment(\.playlogAccent) private var accent
-    private var key:String {order.trimmingCharacters(in:CharacterSet(charactersIn:"↑"))}
-    private var color:Color {
-        switch key {
-        case "两周时长","平台近两周","记录近两周":return .teal
-        case "成就","成就经验","成就点数","成就数","奖杯数","奖杯进度":return .yellow
-        case "评分":return .orange
-        default:return accent
-        }
-    }
     var body:some View {
-        if let ratio=ShelfReading.fraction(order,value:value,peak:peak,game:game) {
-            ProgressView(value:ratio).tint(color)
-                .accessibilityLabel(key).accessibilityValue(ratio.formatted(.percent.precision(.fractionLength(0))))
+        if let ratio=ProfileMetric.ratio(earned:game?.earned,total:game?.total) {
+            ProgressView(value:ratio).tint(ratio == 1 ? .orange:accent)
+                .accessibilityLabel("成就完成度").accessibilityValue(ratio.formatted(.percent.precision(.fractionLength(0))))
         }
     }
 }
@@ -139,9 +127,6 @@ struct ShelfMetricControls:View {
     @Binding var order:String
     let site:LibrarySite?
     let identifier:String
-    var shelf=false
-    var wishes=false
-    var ratings=false
     @Environment(\.dynamicTypeSize) private var type
     @FocusState private var focused:Bool
     private var field:some View {
@@ -168,63 +153,17 @@ struct ShelfMetricControls:View {
             }.buttonStyle(.plain).accessibilityValue(active ? (order.hasSuffix("↑") ? "升序":"降序"):"")
         }
     }
-    private var key:String {order.trimmingCharacters(in:CharacterSet(charactersIn:"↑"))}
-    private func choose(_ value:String) {
-        order = key==value && !order.hasSuffix("↑") ? value+"↑":value
-    }
-    private var ascending:Bool {key=="名称" ? !order.hasSuffix("↑"):order.hasSuffix("↑")}
-    private func heading(_ title:String,_ selected:Bool)->some View {
-        HStack(spacing:1) {
-            Text(title).lineLimit(1).minimumScaleFactor(0.75)
-            if selected {Image(systemName:ascending ? "chevron.up":"chevron.down").font(.system(size:8,weight:.bold))}
-        }.font(.caption.weight(selected ? .bold:.medium)).foregroundStyle(selected ? Color.primary:.secondary)
-         .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
-    }
-    private func menu(_ title:String,_ options:[String])->some View {
-        Menu {
-            ForEach(options,id:\.self) { value in
-                Button {choose(value)} label:{
-                    if key==value {Label(value,systemImage:ascending ? "arrow.up":"arrow.down")}
-                    else {Text(value)}
-                }
-            }
-        } label:{heading(title,options.contains(key))}
-            .accessibilityLabel(title).accessibilityValue(options.contains(key) ? order:"")
-            .accessibilityIdentifier("library.sort."+title)
-    }
-    @ViewBuilder private var sorts:some View {
-        if !shelf {accountSorts}
-        else {
-            if wishes {
-                Button {choose("名称")} label:{heading("名称",key=="名称")}
-                menu("价格",["价格","最低价"])
-                Button {choose("添加时间")} label:{heading("添加时间",key=="添加时间")}
-            } else {
-                menu("名称",["名称","最近活动"])
-                let columns=shelfColumns(site)
-                menu("总时长",["总时长","平台时长","记录时长"])
-                menu("两周时长",["两周时长","平台近两周","记录近两周"])
-                let extra=columns.filter{!["总时长","两周时长","成就"].contains($0)}
-                if ratings || !extra.isEmpty {
-                    menu(ratings ? "评分":"成就",(ratings ? ["评分","成就"]:["成就"])+extra)
-                } else {
-                    Button {if key != "成就" {order="成就"}} label:{heading("成就",key=="成就")}
-                        .accessibilityIdentifier("library.sort.成就")
-                }
-            }
-        }
-    }
     var body:some View {
-        if type.isAccessibilitySize || (shelf && type >= .xxLarge) {
+        if type.isAccessibilitySize {
             VStack(spacing:0) {
                 field
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:98))],spacing:0) {sorts}
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:98))],spacing:0) {accountSorts}
             }
         } else {
             HStack(spacing:2) {
-                field.frame(maxWidth:focused ? .infinity:(shelf ? 74:119))
+                field.frame(maxWidth:focused ? .infinity:119)
                 if focused {Button("完成"){focused=false}.font(PlayLogUI.bodyFont)}
-                else {sorts}
+                else {accountSorts}
             }
         }
     }
@@ -294,26 +233,31 @@ struct ShelfArtIndex {
 
 struct ShelfGame: Identifiable {
     let record:Candidate?
+    let bestAward:Candidate?
+    var finished=false
+    var favorite=false
     var rating:Int?
-    var fullTime:Int? {platformMinutes ?? (sessions.isEmpty ? nil:total/60)}
-    var twoWeeks:Int? {platformRecent ?? record?.fortnight ?? (sessions.isEmpty ? nil:recent/60)}
-    func durationColumns(_ order:String)->(total:Int?,recent:Int?) {
-        let value=order.trimmingCharacters(in:CharacterSet(charactersIn:"↑"))
-        let recorded=value=="记录时长" || value=="记录近两周"
-        let platform=value=="平台时长" || value=="平台近两周"
-        if recorded {return (sessions.isEmpty ? nil:total/60,sessions.isEmpty ? nil:recent/60)}
-        if platform {return (platformMinutes,platformRecent ?? record?.fortnight)}
-        return (fullTime,twoWeeks)
+    let playback: (total: Int64?, recent: Int64?)
+    let recorded: (total: Int64?, recent: Int64?)
+    func durationColumns(_ order: String) -> (total: Int64?, recent: Int64?) {
+        switch ProfileMetric.key(order) {
+        case "记录时长", "记录近两周": return recorded
+        case "平台时长", "平台近两周":
+            return ProfileMetric.playback(platform: ProfileMetric.milliseconds(platformMinutes), fortnight: ProfileMetric.milliseconds(platformRecent),
+                                          recorded: nil, recent: nil)
+        default: return playback
+        }
     }
     func metric(_ order:String)->Int? {
         switch order.trimmingCharacters(in:CharacterSet(charactersIn:"↑")) {
-        case "记录时长":return sessions.isEmpty ? nil:total
-        case "记录近两周":return sessions.isEmpty ? nil:recent
-        case "平台时长":return platformMinutes
-        case "平台近两周":return platformRecent ?? record?.fortnight
+        case "总时长","时长","记录时长","平台时长": return durationColumns(order).total.map { Int(clamping: $0) }
+        case "两周时长","记录近两周","平台近两周": return durationColumns(order).recent.map { Int(clamping: $0) }
         case "最近活动":return last>0 ? last:nil
         case "评分":return rating
-        default:return ShelfReading.value(order,minutes:fullTime,recent:twoWeeks,game:record)
+        case "成就":
+            guard let a=bestAward?.earned,let b=bestAward?.total,b>0 else {return nil}
+            return a*100_000/b
+        default:return ShelfReading.value(order,minutes:nil,recent:nil,game:record)
         }
     }
     let id: String
@@ -324,7 +268,7 @@ struct ShelfGame: Identifiable {
     let platformRecent:Int?,platformLast:Int?
     let knownPlatformMinutes:[Int]
     let platformMinutes:Int?
-    var preferredTime: String { platformMinutes.map { (knownPlatformMinutes.count > 1 ? "平台最长 " : "平台 ")+hours($0*60) } ?? (sessions.isEmpty ? "已入库" : "记录 "+hours(total)) }
+    var preferredTime: String { platformMinutes.map { (knownPlatformMinutes.count > 1 ? "平台最长 " : "平台 ")+ProfileMetric.time(ProfileMetric.milliseconds($0)) } ?? (sessions.isEmpty ? "已入库" : "记录 "+hours(total)) }
     let cover: URL?
     let steamArtID:Int?
     let searchArtwork:String?
@@ -341,17 +285,31 @@ struct ShelfGame: Identifiable {
         self.activity = activity
         let linked=items.filter{$0.kind=="library"}.compactMap{catalogue.record($0)}
         record=linked.count==1 ? linked.first:nil
-        platformRecent=activity.values.compactMap{$0.game.recentMinutes}.max()
+        bestAward=linked.max { a,b in
+            func score(_ c:Candidate) -> Int {
+                guard let n=c.earned,let d=c.total,d>0 else {return -1}
+                return n*100_000/d
+            }
+            if score(a) != score(b) {return score(a)<score(b)}
+            if a.earned != b.earned {return (a.earned ?? -1)<(b.earned ?? -1)}
+            return a.id>b.id
+        }
+        platformRecent=items.filter{$0.kind=="library"}.compactMap { row in
+            activity[row.id]?.game.recentMinutes ?? catalogue.record(row)?.fortnight
+        }.max()
         platformLast=activity.values.compactMap{$0.game.lastPlayed}.max()
         let known=items.filter{$0.kind=="library"}.compactMap{row -> Int? in
             if let minutes=activity[row.id]?.game.minutes {return minutes}
             return row.minutes ?? catalogue.record(row)?.minutes
         }
         knownPlatformMinutes=known;platformMinutes=known.max()
-        let plays = items.filter { $0.kind != "library" }.sorted { $0.end > $1.end }
+        let plays = items.filter { $0.kind != "library" && $0.end < 253402300800 }.sorted { $0.end > $1.end }
         sessions = plays
         recent = playedSeconds(plays,since:since)
         total = playedSeconds(plays)
+        recorded = plays.contains(where: \.countsAsPlay) ? (ProfileMetric.recorded(total), ProfileMetric.recorded(recent)) : (nil, nil)
+        playback = ProfileMetric.playback(platform: ProfileMetric.milliseconds(platformMinutes), fortnight: ProfileMetric.milliseconds(platformRecent),
+                                          recorded: recorded.total, recent: recorded.recent)
         platforms = Set(items.map(\.platform)).sorted().joined(separator:" · ")
         let addresses=(versions+plays).compactMap(\.cover)+linked.map(\.cover)
         let source=addresses.first { $0.hasPrefix("https://") }.flatMap { URL(string:$0) }
@@ -556,6 +514,7 @@ struct ShelfQuery:Equatable {
     let day:Date
     var catalogue=CatalogueVersionIndex([])
     var segment="拥有游戏"
+    var acquisitionIDs:Set<String>?=nil
     var links=[GOGMatch:Int]()
     var linkScope:String?=nil
 
@@ -585,7 +544,7 @@ struct ShelfQuery:Equatable {
         for game in games {
             result.longest=max(result.longest,game.metric(order) ?? 0)
             if let minutes=game.platformMinutes {
-                result.platformMinutes=(result.platformMinutes ?? 0)+minutes
+                result.platformMinutes=ProfileMetric.sum(result.platformMinutes ?? 0,minutes)
             }
             let copies=game.versions.compactMap{catalogue.record($0)}
             if let count=copies.compactMap(\.earned).max() {result.earned=(result.earned ?? 0)+count}
@@ -597,11 +556,22 @@ struct ShelfQuery:Equatable {
         let calendar = Calendar.current
         let since = calendar.date(byAdding:.day,value:-13,to:day) ?? .now
         let term = search.trimmingCharacters(in:.whitespacesAndNewlines)
-        let filtered = entries.filter {
+        var filtered = entries.filter {
             $0.deleted != true && (platform == "全部" || $0.platform == platform) &&
             (alias.isEmpty || $0.account == alias)
         }
         let identity = GameIdentity(entries,links:groups)
+        if let acquisitionIDs {
+            // Restrict copies BEFORE grouping so a shared edition cannot
+            // donate hours, achievements or status to a paid one.
+            let copies=filtered.filter { $0.kind=="library" && acquisitionIDs.contains($0.id) }
+            let keys=Set(copies.compactMap(\.libraryProductKey))
+            filtered=filtered.filter { row in
+                if row.kind=="library" {return acquisitionIDs.contains(row.id)}
+                guard let app=identity.appID(row) else {return false}
+                return keys.contains([row.platform,row.account ?? "",app])
+            }
+        }
         let personalIndex=Dictionary(profiles.map{($0.identity,$0)},uniquingKeysWith:{first,_ in first})
         let grouped = identity.groups(filtered).filter { group,rows in
             if Task.isCancelled {return false}
@@ -632,7 +602,10 @@ struct ShelfQuery:Equatable {
                 if let uid = row.account,let appId = row.appId,let value = index[uid]?[appId] { activity[row.id] = value }
             }
             var item=ShelfGame(pair.key,pair.value,Int(since.timeIntervalSince1970),title:displayTitle(pair.key,pair.value,identity:identity),activity:activity,catalogue:catalogue,art:art)
-            item.rating=pair.value.compactMap{personalIndex[PersonalIdentity($0)]?.rating}.max()
+            let profiles=pair.value.compactMap{personalIndex[PersonalIdentity($0)]}
+            item.rating=profiles.compactMap(\.rating).max()
+            item.finished=profiles.contains{$0.status=="通关"}
+            item.favorite=profiles.contains{$0.favorite}
             return item
         }.sorted { a,b in
             if let earlier=ShelfReading.before(a.metric(order),b.metric(order),order) {return earlier}
@@ -682,45 +655,47 @@ struct ShelfOverview {
     let platform:String
     let games:Int
     let timed:Int
-    let minutes:Int?
+    let durationMS:Int64?
     let priced:Int
     let cents:Int?
     let art:ShelfGame?
+    let featured:[ShelfGame]
     struct Share:Identifiable {
         let id:String
-        let minutes:Int
+        let durationMS:Int64
     }
     let shares:[Share]
-    // Attribute exactly the minutes used by the shelf total. An explicitly
+    // Attribute exactly the time used by the shelf total. An explicitly
     // merged work contributes its longest version once, even on tied accounts.
     static func breakdown(_ result:ShelfResult)->[Share] {
-        var sums=[String:Int]()
+        var sums=[String:Int64]()
         for game in result.games {
-            guard let time=game.fullTime,time>0 else {continue}
+            guard let time=game.playback.total,time>0 else {continue}
             let name:String
             if game.platformMinutes != nil {
                 let platforms=game.versions.compactMap { row -> String? in
                     let value=game.activity[row.id]?.game.minutes ?? row.minutes ?? result.source.catalogue.record(row)?.minutes
-                    return value==time ? row.platform:nil
+                    return ProfileMetric.milliseconds(value)==time ? row.platform:nil
                 }
                 name=platforms.min() ?? "其他"
             } else {
                 let sites=Set(game.sessions.filter(\.countsAsPlay).map(\.platform))
                 name=sites.count==1 ? sites.first ?? "记录":"跨平台记录"
             }
-            sums[name.isEmpty ? "其他":name,default:0]+=time
+            let key=name.isEmpty ? "其他":name
+            sums[key]=ProfileMetric.sum(sums[key] ?? 0,time)
         }
-        return sums.map{Share(id:$0.key,minutes:$0.value)}.sorted {
-            $0.minutes==$1.minutes ? $0.id<$1.id:$0.minutes>$1.minutes
+        return sums.map{Share(id:$0.key,durationMS:$0.value)}.sorted {
+            $0.durationMS==$1.durationMS ? $0.id<$1.id:$0.durationMS>$1.durationMS
         }
     }
     init(_ result:ShelfResult,quotes:[String:Int]) {
         platform=result.source.platform
         shares=platform=="全部" ? Self.breakdown(result):[]
         games=result.games.count
-        let times=result.games.compactMap(\.fullTime)
+        let times=result.games.compactMap(\.playback.total)
         timed=times.count
-        minutes=times.isEmpty ? nil:times.reduce(0,+)
+        durationMS=times.isEmpty ? nil:times.reduce(0,ProfileMetric.sum)
         let values=result.games.compactMap { game in
             game.versions.compactMap { row in
                 quotes[row.id] ?? result.source.catalogue.record(row)?.listCNY
@@ -729,12 +704,15 @@ struct ShelfOverview {
         priced=values.count
         cents=values.isEmpty ? nil:values.reduce(0,+)
         art=result.games.first{$0.cover != nil || $0.steamArtID != nil}
+        featured=Array(result.games.filter{$0.last>0}.sorted {
+            $0.last == $1.last ? $0.id<$1.id : $0.last>$1.last
+        }.prefix(3))
     }
 }
 
 private struct ShelfDurationStrip:View {
     let parts:[ShelfOverview.Share]
-    let total:Int
+    let total:Int64
     private func tint(_ name:String)->Color {
         if let site=LibrarySite(rawValue:name) {return site.ink}
         return .gray
@@ -745,22 +723,22 @@ private struct ShelfDurationStrip:View {
                 HStack(spacing:0) {
                     ForEach(parts) { part in
                         tint(part.id).overlay(.white.opacity(0.2))
-                            .frame(width:area.size.width*CGFloat(part.minutes)/CGFloat(max(1,total)))
+                            .frame(width:area.size.width*CGFloat(part.durationMS)/CGFloat(max(1,total)))
                     }
                 }.clipShape(Capsule())
             }.frame(height:5).accessibilityHidden(true)
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:PlayLogUI.standard) {
                     ForEach(parts) { part in
-                        let percent=(Double(part.minutes)/Double(max(1,total))).formatted(.percent.precision(.fractionLength(0...1)))
+                        let percent=(Double(part.durationMS)/Double(max(1,total))).formatted(.percent.precision(.fractionLength(0...1)))
                         HStack(spacing:4) {
                             if let site=LibrarySite(rawValue:part.id) {
                                 PlatformMark(site:site,size:13).padding(3).background(tint(part.id),in:.rect(cornerRadius:4))
                             } else {Text(part.id)}
-                            Text(shelfHours(part.minutes))
+                            Text(ProfileMetric.time(part.durationMS))
                             Text(percent).opacity(0.8)
                         }.font(PlayLogUI.noteFont.monospacedDigit()).fixedSize()
-                         .accessibilityElement(children:.ignore).accessibilityLabel(part.id+" "+shelfHours(part.minutes)+" "+percent)
+                         .accessibilityElement(children:.ignore).accessibilityLabel(part.id+" "+ProfileMetric.time(part.durationMS)+" "+percent)
                     }
                 }
             }
@@ -772,25 +750,18 @@ private struct ShelfFeature:View {
     let result:ShelfOverview?
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.playlogPalette) private var palette
-    private func metric(_ value:String,_ title:String)->some View {
-        VStack(alignment:.leading,spacing:2) {
-            Text(value).font(PlayLogUI.valueFont)
-                .monospacedDigit().lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.75)
-            Text(title).font(PlayLogUI.noteFont).opacity(0.8)
-        }.frame(maxWidth:.infinity,alignment:.leading)
-    }
     var body:some View {
         let count=result?.games ?? 0
-        let cost=result?.cents.map{(Double($0)/100).formatted(.number.precision(.fractionLength(0...2)))}
-        let time=result?.minutes.map{(Double($0)/60).formatted(.number.precision(.fractionLength(0...1)))}
+        let cost=computerMoney(result?.cents)
+        let time=ProfileMetric.time(result?.durationMS)
         VStack(spacing:PlayLogUI.small) {
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:size.isAccessibilitySize ? 2:3),alignment:.leading,spacing:8) {
-            metric(cost ?? "未知",cost != nil && result?.priced != count ? "部分估值 ¥":"游戏价值 ¥")
-            metric(time ?? "未知",time != nil && result?.timed != count ? "已知时长 h":"游玩时长 h")
-            metric(result?.games.formatted() ?? "未知","游戏数量")
-        }
-        if let result,let minutes=result.minutes,minutes>0,!result.shares.isEmpty {
-            ShelfDurationStrip(parts:result.shares,total:minutes)
+        ShelfMetricStrip(values:[
+            (result?.cents != nil && result?.priced != count ? "部分估值":"参考估值",cost),
+            (result?.durationMS != nil && result?.timed != count ? "已知时长":"总时长",time),
+            ("游戏数量",result?.games.formatted() ?? "—")
+        ])
+        if let result,let duration=result.durationMS,duration>0,duration != .max,!result.shares.isEmpty {
+            ShelfDurationStrip(parts:result.shares,total:duration)
         }
         }.padding(PlayLogUI.standard)
          .frame(minHeight:size.isAccessibilitySize ? nil:PlayLogUI.bannerHeight)
@@ -856,6 +827,11 @@ struct GameShelf<Header: View, Settings: View>: View {
     @Environment(\.playlogPalette) private var palette
     @Environment(\.playlogArchive) private var archive
     @Environment(\.playlogProof) private var proof
+    @Bindable var state:ShelfWorkspace
+    let ledgerScope:String?
+    @State private var ledger:GamePurchases?
+    @State private var ledgerError=false
+    @State private var retryLedger=0
     let entries: [Session]
     let allEntries: [Session]
     let base: URL?
@@ -873,19 +849,24 @@ struct GameShelf<Header: View, Settings: View>: View {
     @EnvironmentObject private var versionGroups: GameGroupsModel
     @EnvironmentObject private var personal: PlayerJournalModel
     @Environment(\.playlogAccent) private var accent
-    @State private var progressFilter = ""
+    private var progressFilter:String {state.progress}
     private let collectionFilter = ""
-    @State private var search = ""
+    private var search:String {state.search}
     @AppStorage("playlog.cards.pins.v1") private var pins=Data()
-    @State private var chosen:ShelfSelection?
-    @State private var memory=ShelfPositionMemory()
     @State private var position=ScrollPosition(edge:.top)
     @State private var restore:ShelfSelection?
-    @State private var order = "总时长"
-    @State private var segment="拥有游戏"
-    @State private var wishSearch=""
-    @State private var wishOrder="添加时间"
-    @State private var wishFilter="全部"
+    @State private var firstLoad=true
+    private var order:String {state.order}
+    private var segment:String {state.segment}
+    private var wishSearch:String {state.wishSearch}
+    private var wishOrder:String {state.wishOrder}
+    private var wishFilter:String {state.wishFilter}
+    private var chosen:ShelfSelection? {
+        guard let key=state.selected else {return nil}
+        if key == .all || key.player(in:players) != nil {return key}
+        if key.account.isEmpty && entries.contains(where:{$0.platform==key.platform}) {return key}
+        return nil
+    }
     private var selection:ShelfSelection {chosen ?? players.first.map{ShelfSelection($0)} ?? .all}
     private var platform:String {selection.platform}
     private var account:String {selection.account}
@@ -893,9 +874,10 @@ struct GameShelf<Header: View, Settings: View>: View {
     private func selectPlatform(_ name:String,alias:String="") {
         let next=ShelfSelection(platform:name,account:alias)
         guard next != selection else {jumpToAccount();return}
-        memory.remember(order,for:selection)
-        chosen=next
-        order=memory.order(for:next)
+        state.orders.remember(order,for:selection)
+        state.selected=next
+        let saved=state.orders.order(for:next)
+        state.order=segment=="我的评分" ? "评分":(saved.hasPrefix("评分") ? "总时长":saved)
         restore=next
     }
     private func jumpToAccount() {
@@ -913,6 +895,7 @@ struct GameShelf<Header: View, Settings: View>: View {
     private var scope: ActivityScope { ActivityScope(base:base,key:key,archive:archive) }
     @State private var snapshot:ShelfResult?
     @State private var overview:ShelfOverview?
+    @State private var overviewSource:ShelfQuery?
     @State private var overviewRefresh=Date.distantPast
     @Environment(\.gameAutomaticRefreshAllowed) private var allowsRefresh
     private struct OverviewRequest:Equatable {
@@ -945,49 +928,50 @@ struct GameShelf<Header: View, Settings: View>: View {
     private var grid:Bool {
         if type.isAccessibilitySize {return false}
         if effectivePresentation == "grid" {return true}
-        if effectivePresentation == "list" || effectivePresentation == "tree" {return false}
+        if ["list","tree","compact"].contains(effectivePresentation) {return false}
         return layout.defaultGrid && segment=="拥有游戏"
     }
-    private var presentationTitle:String {
-        switch effectivePresentation {
-        case "list": return "列表"
-        case "grid": return "封面墙"
-        case "tree": return "平台树"
-        default: return "自动"
-        }
-    }
-    private func presentationAction(_ value:String,_ title:String,_ icon:String) -> some View {
-        Button {
-            presentation=ShelfPresentationPreference.choose(value)
-        } label: {
-            Label(title,systemImage:effectivePresentation == value ? "checkmark" : icon)
-        }
-        .accessibilityIdentifier("library.presentation."+value)
-    }
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.horizontalSizeClass) private var widthClass
     private func metadataCover(_ game:ShelfGame) -> URL? {
         for row in game.versions+game.sessions {if let cover=personal.metadata[PersonalIdentity(row)]?.cover,!cover.isEmpty,let url=URL(string:cover) {return url}}
         return nil
     }
-    @ViewBuilder private func platformBadge(_ game:ShelfGame)->some View {
-        if platform=="全部" || (account.isEmpty && (snapshot?.aliases.count ?? 0)>1) {
-            let names=Set((game.versions+game.sessions).compactMap(\.account).filter{!$0.isEmpty})
-            HStack(spacing:3) {
-                let sites=Set((game.versions+game.sessions).map(\.platform)).sorted()
-                ForEach(sites.prefix(3),id:\.self) { source in
-                    if let site=LibrarySite(rawValue:source) {PlatformMark(site:site,size:14)}
-                    else {Text(source).lineLimit(1)}
-                }
-                if sites.count>3 {Text("+\(sites.count-3)")}
-                if sites.count==1 && !account.isEmpty && names.count==1 {
-                    Text(names.first ?? "").lineLimit(1).minimumScaleFactor(0.7)
-                }
-            }.font(.caption2.bold()).padding(.horizontal,4).padding(.vertical,2)
-                .foregroundStyle(.white).background(.black.opacity(0.74),in:.rect(cornerRadius:3))
-                .accessibilityLabel(game.platforms+" "+names.sorted().joined(separator:" "))
+    private func ownershipText(_ game:ShelfGame)->String {
+        guard let ledger else {return ""}
+        return Set(game.versions.map { row in
+            let source=ledger.source(row.id)
+            if let cents=ledger.amounts[row.id] {return source+" "+computerMoney(cents)}
+            return source
+        }).subtracting(["平台库"]).sorted().joined(separator:" · ")
+    }
+
+    private func row(_ game:ShelfGame)->some View {
+        let times=game.durationColumns(order)
+        let award=ShelfAwards(earned:game.bestAward?.earned,total:game.bestAward?.total)
+        var labels=[String]()
+        if game.favorite {labels.append("已收藏")}
+        if game.finished {labels.append("已通关")}
+        let access=ownershipText(game)
+        if !access.isEmpty {labels.append(access)}
+        let active=ProfileMetric.key(order)
+        var extra=""
+        if active=="最近活动",game.last>0 {
+            extra=Date(timeIntervalSince1970:Double(game.last)).formatted(.dateTime.year().month(.defaultDigits).day().hour().minute())
+        } else if active.hasPrefix("平台") || active.hasPrefix("记录") {
+            extra=active
+        } else if ["成就经验","成就点数","奖杯数","奖杯进度","成就数"].contains(active),let value=game.metric(active) {
+            extra=active+" "+(active=="奖杯进度" ? "\(value/1000)%":value.formatted())
+        }
+        let origin=platform=="全部" || grid || game.versions.count>1 ? game.platforms:""
+        let mode=grid ? "grid":effectivePresentation
+        return ShelfReadingRow(mode:mode,title:game.title,order:order,
+                               total:times.total,recent:times.recent,
+                               awards:award,source:origin,rating:game.rating,rated:segment=="我的评分",
+                               status:labels.joined(separator:" · "),extra:extra) {
+            Artwork(game:game,portrait:false,fallback:metadataCover(game))
         }
     }
+
     private func gameLink(_ game:ShelfGame)->some View {
             PlayLogRootLink(coverZoom:true) {
                 CataloguePage(versions: game.versions + game.sessions,
@@ -997,42 +981,7 @@ struct GameShelf<Header: View, Settings: View>: View {
                     } label: { Label("游戏档案", systemImage: "person.crop.circle") }
                 }
             } label: {
-                if grid {
-                    VStack(alignment:.leading,spacing:5) {
-                        Artwork(game:game,portrait:layout != .cinema,fallback:metadataCover(game))
-                            .overlay(alignment:.bottomLeading) {
-                                Text(segment=="我的评分" ? "★ "+String(game.rating ?? 0)+" / 10":game.preferredTime)
-                                    .font(.caption.bold()).foregroundStyle(.white).padding(7)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
-                                    .background(LinearGradient(colors:[.clear,.black.opacity(0.8)],startPoint:.top,endPoint:.bottom))
-                            }.clipShape(RoundedRectangle(cornerRadius:layout.radius/2))
-                        Text(game.title).font(.caption.weight(.semibold)).lineLimit(1)
-                        PlatformCaption(name:game.platforms).lineLimit(1)
-                    }.padding(PlayLogUI.tiny).frame(maxWidth:.infinity,alignment:.leading)
-                } else {
-                    HStack(alignment:.center,spacing:PlayLogUI.small) {
-                        Artwork(game:game,portrait:false,fallback:metadataCover(game))
-                            .frame(width:type.isAccessibilitySize ? 74:PlayLogUI.rowCoverWidth,height:PlayLogUI.rowCoverHeight)
-                            .overlay(alignment:.topLeading){platformBadge(game)}
-                            .clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
-                        VStack(alignment:.leading,spacing:4) {
-                            HStack(spacing:4) {
-                                Text(game.title).font(PlayLogUI.itemTitle).lineLimit(type.isAccessibilitySize ? nil:1)
-                                if segment=="我的评分",let rating=game.rating {
-                                    Label("\(rating)",systemImage:"star.fill").font(.caption.bold()).foregroundStyle(.orange)
-                                }
-                            }
-                            let times=game.durationColumns(order)
-                            ShelfNumbers(minutes:times.total,recent:times.recent,game:game.record,site:LibrarySite(rawValue:platform),timeColumns:true)
-                            if order.hasPrefix("最近活动"),game.last>0 {
-                                Text(Date(timeIntervalSince1970:Double(game.last)),format:.dateTime.year().month().day().hour().minute())
-                                    .font(PlayLogUI.noteFont).foregroundStyle(.secondary)
-                            } else {
-                                ShelfProgress(order:order,value:game.metric(order),peak:snapshot?.longest ?? 0,game:game.record).frame(height:4)
-                            }
-                        }
-                    }.padding(.vertical,PlayLogUI.tiny).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                }
+                row(game)
             }.buttonStyle(.plain)
              .contextMenu {
                  if game.versions.count>1 {
@@ -1076,7 +1025,7 @@ struct GameShelf<Header: View, Settings: View>: View {
             return ShelfOverview(summary.result(),quotes:quotes)
         }
         let next=await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
-        if !Task.isCancelled {overview=next}
+        if !Task.isCancelled {overview=next;overviewSource=summary}
     }
     private var overviewInput:ShelfQuery? {
         guard activeAccount==nil else {return nil}
@@ -1093,6 +1042,7 @@ struct GameShelf<Header: View, Settings: View>: View {
         return ["全部"]+known+available.subtracting(known).subtracting(["全部"]).sorted()
     }
     @ViewBuilder private func accountHeader() -> some View {
+        let currentSummary=overviewSource==overviewInput ? overview:nil
         if platforms.count>1 || hasPlayers || !entries.isEmpty {
             VStack(spacing:0) {
                 AccountDeck(sites:platforms,platform:platform,hasPlayers:hasPlayers,
@@ -1101,7 +1051,7 @@ struct GameShelf<Header: View, Settings: View>: View {
                 if let player=activeAccount {
                     playerBanner(player)
                 } else if !entries.isEmpty {
-                    ShelfFeature(result:overview?.platform==platform ? overview:nil).accessibilityIdentifier("profile.summary")
+                    ShelfFeature(result:currentSummary).accessibilityIdentifier("profile.summary")
                 }
             }.background(palette.hero[0]).clipShape(.rect(cornerRadius:PlayLogUI.cardRadius))
              .gameSelection(selection)
@@ -1109,6 +1059,23 @@ struct GameShelf<Header: View, Settings: View>: View {
             if let player=activeAccount {
                 PlayerHighlights(player:player,context:GameContext(rows:entries,base:base,key:key,archive:archive),pins:$pins)
                     .padding(.horizontal,PlayLogUI.pageMargin).id(player.id)
+            } else if let overview=currentSummary,!overview.featured.isEmpty {
+                ShelfHighlights(count:overview.featured.count) {
+                    ForEach(overview.featured) {game in
+                        PlayLogRootLink(coverZoom:true) {
+                            CataloguePage(versions:game.versions+game.sessions,
+                                          context:GameContext(rows:entries,base:base,key:key,archive:archive)) {
+                                NavigationLink {
+                                    GameProfile(game:game,base:base,key:key,record:record,open:open,allEntries:entries)
+                                } label:{Label("游戏档案",systemImage:"person.crop.circle")}
+                            }
+                        } label:{
+                            ShelfHighlight(title:game.title,symbol:"clock",value:ProfileMetric.time(game.playback.total)) {
+                                GameCover(title:game.title,source:game.cover?.absoluteString ?? "",steam:game.steamArtID,placeholderTitle:false)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal,PlayLogUI.pageMargin)
             }
         }
     }
@@ -1140,59 +1107,78 @@ struct GameShelf<Header: View, Settings: View>: View {
             Label("降序",systemImage:"arrow.down").tag(false)
         }.pickerStyle(.inline)
     }
-    private var libraryFilter:some View {
-        Menu {
-            direction($order)
-            Divider()
-            Picker("游戏进度",selection:$progressFilter) {
+    private var extendedOrders:[String] {
+        let site=LibrarySite(rawValue:platform)
+        let more=shelfColumns(site).filter{!["总时长","两周时长","成就"].contains($0)}
+        return ["最近活动","平台时长","记录时长","平台近两周","记录近两周"] + more
+    }
+    private var filters:some View {
+        Group {
+            Button("清除筛选") {state.progress="";state.search="";state.ownership = .all}
+            direction($state.order)
+            Menu("更多排序") {
+                Button("总时长"){state.order="总时长"}
+                Button("两周时长"){state.order="两周时长"}
+                Button("成就"){state.order="成就"}
+                ForEach(extendedOrders,id:\.self) { key in
+                    Button {state.order=ProfileMetric.nextOrder(key,current:order)} label:{
+                        if ProfileMetric.key(order)==key {
+                            Label(key,systemImage:ProfileMetric.ascending(order) ? "arrow.up":"arrow.down")
+                        } else {Text(key)}
+                    }
+                }
+            }
+            Picker("游戏进度",selection:$state.progress) {
                 Text("全部进度").tag("")
                 ForEach(PersonalProfile.statuses+["收藏"],id:\.self){Text($0).tag($0)}
             }.pickerStyle(.inline)
-        } label:{filterLabel(!progressFilter.isEmpty)}
-            .accessibilityIdentifier("library.filters").accessibilityValue(progressFilter)
-    }
-
-    private func filterLabel(_ active:Bool)->some View {
-        Image(systemName:active ? "line.3.horizontal.decrease.circle.fill":"line.3.horizontal.decrease")
-            .font(.body.weight(.medium)).frame(width:44,height:44).contentShape(Rectangle())
-            .accessibilityLabel("筛选")
-    }
-    private var wishFilters:some View {
-        Menu {
-            direction($wishOrder)
-            Divider()
-            Picker("心愿单",selection:$wishFilter) {
-                ForEach(WishSelection.filters,id:\.self) {Text($0).tag($0)}
-            }.pickerStyle(.inline)
-        } label:{filterLabel(wishFilter != "全部")}
-         .accessibilityIdentifier("library.filters").accessibilityValue(wishFilter)
+            if ledger != nil {
+                Picker("获取方式",selection:$state.ownership) {
+                    ForEach(ShelfOwnership.allCases,id:\.self) { kind in Text(kind.rawValue).tag(kind) }
+                }.pickerStyle(.menu)
+            }
+        }
     }
     private var actions:some View {
-                Menu {
-                    presentationAction("automatic","自动","rectangle.grid.2x2")
-                    presentationAction("list","列表","list.bullet")
-                    presentationAction("grid","封面墙","square.grid.2x2")
-                    presentationAction("tree","平台树","list.bullet.indent")
-                } label: {
-                    Label("游戏库布局",systemImage:"rectangle.grid.2x2")
-                }.accessibilityLabel("游戏库布局").accessibilityValue(presentationTitle)
-                 .accessibilityIdentifier("library.presentation")
-
+        let option=Binding(get:{effectivePresentation},set:{presentation=ShelfPresentationPreference.choose($0)})
+        return ShelfLayoutMenu(selection:option,prefix:"library",platform:true)
     }
-
     private var controls:some View {
-        VStack(alignment:.leading,spacing:5) {
-            ShelfCategories(selection:$segment,site:LibrarySite(rawValue:platform))
-            HStack(spacing:1) {
-                if segment=="心愿单" {
-                    ShelfMetricControls(search:$wishSearch,order:$wishOrder,site:nil,identifier:"library.wishSearch",shelf:true,wishes:true)
-                    wishFilters
-                } else {
-                    ShelfMetricControls(search:$search,order:$order,site:LibrarySite(rawValue:platform),identifier:"library.search",shelf:true,ratings:segment=="我的评分")
-                    libraryFilter
+        VStack(alignment:.leading,spacing:2) {
+            ShelfCategories(selection:$state.segment,site:LibrarySite(rawValue:platform))
+            if segment=="心愿单" {
+                ShelfControls(query:$state.wishSearch,order:$state.wishOrder,prefix:"library",wishes:true,
+                              filtered:wishFilter != "全部",filterValue:wishFilter) {
+                    direction($state.wishOrder)
+                    Button("最低价"){state.wishOrder=ProfileMetric.nextOrder("最低价",current:wishOrder)}
+                    Button("价格"){state.wishOrder=ProfileMetric.nextOrder("价格",current:wishOrder)}
+                    Picker("心愿单",selection:$state.wishFilter) {
+                        ForEach(WishSelection.filters,id:\.self) {Text($0).tag($0)}
+                    }.pickerStyle(.inline)
                 }
-            }.buttonStyle(.plain)
+            } else {
+                let hasFilter = !progressFilter.isEmpty || state.ownership != .all
+                ShelfControls(query:$state.search,order:$state.order,prefix:"library",ratings:segment=="我的评分",
+                              filtered:hasFilter,filterValue:[progressFilter,state.ownership == .all ? "":state.ownership.rawValue].filter{!$0.isEmpty}.joined(separator:" · ")) {filters}
+                if ledgerError {Button("获取方式读取失败，重试"){retryLedger+=1}.font(.footnote)}
+            }
         }.padding(.horizontal,PlayLogUI.pageMargin)
+    }
+    private var acquisitionIDs:Set<String>? {
+        guard state.ownership != .all else {return nil}
+        guard let ledger else {return []}
+        return Set(entries.lazy.filter { $0.kind=="library" && state.ownership.accepts($0.id,ledger:ledger) }.map(\.id))
+    }
+    private func loadLedger() async {
+        guard let ledgerScope else {return}
+        do {
+            let saved=try await GamePurchases.local(ledgerScope)
+            guard !Task.isCancelled else {return}
+            ledger=saved;ledgerError=false
+        } catch {
+            guard !Task.isCancelled else {return}
+            ledger=nil;ledgerError=true
+        }
     }
 
     var body:some View {
@@ -1200,32 +1186,32 @@ struct GameShelf<Header: View, Settings: View>: View {
                              observations:observationScope==scope ? observations : [],platform:platform,
                              account:account,order:order,search:search,progressFilter:progressFilter,
                              collectionFilter:collectionFilter,day:Calendar.current.startOfDay(for:.now),
-                             catalogue:catalogue,segment:segment,links:GOGMatch.links(linkData),linkScope:base==nil ? "local":archive)
+                             catalogue:catalogue,segment:segment,acquisitionIDs:acquisitionIDs,links:GOGMatch.links(linkData),linkScope:base==nil ? "local":archive)
         let ready=snapshot?.source==input ? snapshot : nil
         let unfiltered=ready?.games ?? []
         let games=includeMissing ? unfiltered:unfiltered.filter { row in
             row.platforms != "Epic" || row.record?.hasEpicCover==true || row.cover != nil || row.steamArtID != nil || row.providerArt != nil
         }
-        let columns = GameShelfDensity.columns(grid:grid,portrait:layout != .cinema,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
         ScrollView {
             VStack(spacing:PlayLogUI.tight) {
                 accountHeader()
                 header()
                 controls
                 LazyVStack(spacing:PlayLogUI.tight) {
-                    shelfContent(games:games,ready:ready,columns:columns)
+                    shelfContent(games:games,ready:ready)
                 }
             }
         }
          .scrollPosition($position)
+         .task(id:retryLedger){await loadLedger()}
          .onScrollPhaseChange { _,phase,context in
              if phase == .idle,restore==nil,position.isPositionedByUser {
                  let geometry=context.geometry
-                 memory.remember(Double(geometry.contentOffset.y+geometry.contentInsets.top),for:selection)
+                 state.orders.remember(Double(geometry.contentOffset.y+geometry.contentInsets.top),for:selection)
              }
          }
-         .onChange(of:[search,wishSearch,progressFilter,collectionFilter,segment,presentation]) {_,_ in
-             memory.clearOffsets()
+         .onChange(of:[search,wishSearch,progressFilter,collectionFilter,segment,presentation,state.ownership.rawValue]) {_,_ in
+             state.orders.clearOffsets()
          }
          .environment(\.artworkRetry,retryArt)
          .task(id:OverviewRequest(query:overviewInput,refresh:overviewRefresh)) {
@@ -1240,10 +1226,12 @@ struct GameShelf<Header: View, Settings: View>: View {
              let value=await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
              guard !Task.isCancelled else {return}
              snapshot=value
-             if restore==selection {
+             if state.ownership != .all && ledger == nil {return}
+             if restore==selection || firstLoad {
                  await Task.yield()
-                 guard !Task.isCancelled,restore==selection else {return}
-                 position.scrollTo(y:CGFloat(memory.offset(for:selection)))
+                 guard !Task.isCancelled,restore==selection || firstLoad else {return}
+                 firstLoad=false
+                 position.scrollTo(y:CGFloat(state.orders.offset(for:selection)))
                  restore=nil
              }
          }
@@ -1272,14 +1260,15 @@ struct GameShelf<Header: View, Settings: View>: View {
          .onChange(of:players.map { ShelfSelection($0) }) { old,new in
              // If an explicitly selected account was removed or hidden, do
              // not keep a stale alias attached to a different banner.
-             for key in old where !new.contains(key) {memory.remove(key)}
-             if let chosen,old.contains(chosen),!new.contains(chosen) {
-                 self.chosen=nil;restore=nil;order="总时长";jumpToAccount()
+             for key in old where !new.contains(key) {state.orders.remove(key)}
+             if let chosen=state.selected,old.contains(chosen),!new.contains(chosen) {
+                 state.selected=nil;restore=nil;state.order="总时长";jumpToAccount()
              }
          }
          .scrollDismissesKeyboard(.interactively)
          .onChange(of:segment) {_,next in
-             if next != "我的评分",order.hasPrefix("评分") {order="总时长"}
+             if next=="我的评分" {state.order="评分"}
+             else if order.hasPrefix("评分") {state.order="总时长"}
          }
          .toolbar {
              ToolbarItemGroup(placement:.topBarLeading) {
@@ -1294,18 +1283,22 @@ struct GameShelf<Header: View, Settings: View>: View {
          }
     }
 
-    @ViewBuilder private func shelfContent(games:[ShelfGame],ready:ShelfResult?,columns:Int)->some View {
+    @ViewBuilder private func shelfContent(games:[ShelfGame],ready:ShelfResult?)->some View {
             if observationScope == scope && observationError {
                 Text("平台活动暂时无法刷新，保留最近已读取的数据。")
                     .font(PlayLogUI.secondaryFont).foregroundStyle(.secondary).padding(.horizontal,PlayLogUI.pageMargin)
             }
             if segment=="心愿单" {
                 ShelfWishes(order:wishOrder,filter:wishFilter,base:base,key:key,entries:entries,query:wishSearch,steam:activeAccount?.site == .steam ? activeAccount:nil)
+            } else if state.ownership != .all && ledger==nil {
+                if ledgerError {
+                    GameStateView("无法筛选获取方式",systemImage:"exclamationmark.triangle",action:"清除筛选"){state.ownership = .all}
+                } else {GameLoadingLine("正在读取获取方式")}
             } else if ready == nil {
                 GameLoadingLine("正在整理游戏库").padding()
             } else if games.isEmpty {
-                if !search.isEmpty || !progressFilter.isEmpty || !collectionFilter.isEmpty {
-                    GameStateView("没有匹配的游戏",systemImage:"magnifyingglass",action:"清除搜索与筛选"){search="";progressFilter=""}
+                if !search.isEmpty || !progressFilter.isEmpty || !collectionFilter.isEmpty || state.ownership != .all {
+                    GameStateView("没有匹配的游戏",systemImage:"magnifyingglass",action:"清除搜索与筛选"){state.search="";state.progress="";state.ownership = .all}
                 } else if segment != "拥有游戏" {
                     GameStateView(segment=="我的评分" ? "暂无评分":"暂无全成就游戏",systemImage:segment=="我的评分" ? "star":"trophy")
                 } else if let player=activeAccount, !player.library.isEmpty,
@@ -1317,7 +1310,7 @@ struct GameShelf<Header: View, Settings: View>: View {
                     VStack(spacing:8) {
                         GameStateView("暂无匹配游戏",systemImage:"magnifyingglass",description:Text("试试切换平台或进度。"))
                         Button("清除搜索与筛选") {
-                            search="";selectPlatform("全部");progressFilter=""
+                            state.search="";selectPlatform("全部");state.progress=""
                         }.buttonStyle(.bordered)
                     }
                 }
@@ -1335,7 +1328,7 @@ struct GameShelf<Header: View, Settings: View>: View {
                     }
                 }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom)
             } else {
-                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:PlayLogUI.tight),count:columns),spacing:grid ? 9:6) {
+                ShelfGrid(mode:grid ? "grid":effectivePresentation) {
                     ForEach(games) {game in gameLink(game)}
                 }.padding(.horizontal,PlayLogUI.pageMargin).padding(.bottom)
             }
@@ -1364,8 +1357,8 @@ struct SteamPlatformActivityCard: View {
                 Text((row.account ?? "").isEmpty ? "默认档案" : row.account ?? "").font(PlayLogUI.secondaryFont).foregroundStyle(.secondary)
             }
             HStack {
-                metric(currentTotal.map{hours($0*60)} ?? "未提供","累计时长")
-                metric(observation?.game.recentMinutes.map{hours($0*60)} ?? "未提供","平台近两周")
+                metric(currentTotal.map{ProfileMetric.time(ProfileMetric.milliseconds($0))} ?? "未提供","累计时长")
+                metric(observation?.game.recentMinutes.map{ProfileMetric.time(ProfileMetric.milliseconds($0))} ?? "未提供","平台近两周")
             }
             Divider()
             LabeledContent("平台最后游玩",value:observation?.game.lastPlayed.map {
@@ -1462,9 +1455,9 @@ private struct GameProfile: View {
     @State private var catalogueIndex=CatalogueVersionIndex([])
     private var related:[Session] {linkedVersions.isEmpty ? game.versions:linkedVersions}
     private var detailMetrics:[(String,String)] {
-        var values=[(hours(game.total),"记录时长")]
-        if let minutes=game.platformMinutes {values.append((hours(minutes*60),game.knownPlatformMinutes.count>1 ? "平台最长":"平台累计"))}
-        values.append((hours(game.recent),"记录近两周"));values.append((String(game.sessions.count),"场次"))
+        var values=[(ProfileMetric.time(game.recorded.total),"记录时长")]
+        if let minutes=game.platformMinutes {values.append((ProfileMetric.time(ProfileMetric.milliseconds(minutes)),game.knownPlatformMinutes.count>1 ? "平台最长":"平台累计"))}
+        values.append((ProfileMetric.time(game.recorded.recent),"记录近两周"));values.append((String(game.sessions.count),"场次"))
         return values
     }
     var body: some View {
@@ -1524,7 +1517,7 @@ private struct GameProfile: View {
                             let source=base.map{SteamStore.Gateway(base:$0,key:key,archive:archive,proof:proof)}
                             let product=achievementPlayer?.library.first{$0.appId==String(catalogueID)}
                             SteamPublicAchievementsPage(appID:catalogueID,gateway:source,title:game.title,account:achievementPlayer,
-                                                        version:steam.count==1 ? steam.first:nil,duration:game.fullTime.map{shelfHours($0)},
+                                                        version:steam.count==1 ? steam.first:nil,duration:game.playback.total.map{ProfileMetric.time($0)},
                                                         earned:product?.earned,total:product?.total)
                         } label:{Label("全部成就",systemImage:"trophy")}
                             .accessibilityIdentifier("library.public.achievements")
@@ -1622,7 +1615,7 @@ private struct GamePlatformVersions:View {
                             if row.start>0 && row.start==row.end {LabeledContent("入库日期",value:row.date.formatted(date:.abbreviated,time:.shortened))}
                         }.modifier(PlayLogPageChrome(title:row.platform+" · "+(row.account ?? "")))
                     } label:{
-                        LabeledContent(row.account ?? "未标记",value:row.minutes.map{hours($0*60)} ?? "未提供")
+                        LabeledContent(row.account ?? "未标记",value:row.minutes.map{ProfileMetric.time(ProfileMetric.milliseconds($0))} ?? "未提供")
                     }
                 }
             }
@@ -1644,9 +1637,7 @@ struct ShelfCategories: View {
     let site:LibrarySite?
     static let labels=["心愿单","拥有游戏","完美通关","我的评分"]
     var body:some View {
-        Picker("我的游戏",selection:$selection) {
-            ForEach(Self.labels,id:\.self) { title in Text(title).tag(title) }
-        }.pickerStyle(.segmented).controlSize(.small)
+        ShelfTabs(title:"我的游戏",labels:Self.labels,selection:$selection)
     }
 }
 
@@ -1713,9 +1704,8 @@ private struct PlayerHighlights:View {
     let context:GameContext
     @Binding var pins:Data
     @AppStorage("playlog.epic.showUncovered") private var includeMissing=true
-    @AppStorage("playlog.cards.large") private var large=false
-    @Environment(\.dynamicTypeSize) private var type
     @State private var featured:[Candidate]=[]
+    @State private var rendered:Request?
     private func row(_ game:Candidate)->Session {
         Session(id:"account-view-"+player.id.uuidString+"-"+game.id,title:game.title,platform:player.site.rawValue,
                 device:"",start:0,end:0,rev:0,account:player.alias,cover:game.cover,kind:"library",appId:game.id,minutes:game.minutes)
@@ -1729,50 +1719,54 @@ private struct PlayerHighlights:View {
         }
     }
     private func card(_ game:Candidate)->some View {
-        let progress=game.earned.map{String($0)} ?? shelfHours(game.minutes)
-        return VStack(alignment:.leading,spacing:3) {
-            Text(game.displayTitle).font(.caption.bold()).lineLimit(1)
-            if large || type.isAccessibilitySize {
-                Text(progress).font(.title3.bold().monospacedDigit())
-                Text(game.earned == nil ? "游玩时长":(player.site == .psn ? "奖杯":"已解锁成就")).font(PlayLogUI.noteFont).opacity(0.85)
-            } else {
-                Label(progress,systemImage:game.earned == nil ? "clock":"trophy.fill")
-                    .font(.caption2.monospacedDigit()).opacity(0.9)
-                    .accessibilityLabel((game.earned == nil ? "游玩时长":"已解锁成就")+progress)
-            }
-        }.padding(7).frame(maxWidth:.infinity,minHeight:large ? 132:56,alignment:.bottomLeading)
-        .foregroundStyle(.white).background {
+        let award=ShelfAwards(earned:game.earned,total:game.total)
+        let value=game.earned==nil ? ProfileMetric.time(ProfileMetric.milliseconds(game.minutes)):award.label
+        return ShelfHighlight(title:game.displayTitle,symbol:game.earned==nil ? "clock":"trophy.fill",value:value) {
             if game.cover.isEmpty && game.artworkSteamID(player.site,source:game.cover)==nil {
                 Rectangle().fill(player.site.ink.gradient)
             } else {
                 game.artwork(player.site,.wide,resolution:.thumbnail,placeholderTitle:false)
             }
-            LinearGradient(colors:[.black.opacity(0.06),.black.opacity(0.78)],startPoint:.top,endPoint:.bottom)
-        }.clipShape(.rect(cornerRadius:PlayLogUI.compactRadius))
+        }
     }
     private struct Request:Equatable {
         let games:[Candidate]
         let pinned:[String]
         let hideMissing:Bool
+        let account,platform:String
+        let rows:[Session]
         func leaders()->[Candidate] {
             let eligible=games.filter{AccountLibraryOverview.included($0) && (!hideMissing || $0.hasEpicCover)}
             var result=pinned.prefix(3).compactMap{ id in eligible.first{$0.id==id} }
             if result.count<3 {
-                let remaining=eligible.filter{!pinned.contains($0.id) && (($0.minutes ?? 0)>0 || ($0.earned ?? 0)>0)}
-                result.append(contentsOf:AccountLibraryQuery.ordered(remaining,by:"总时长").prefix(3-result.count))
+                var recent=[String:Int]()
+                for row in rows where row.countsAsPlay && row.account==account && row.platform==platform {
+                    if let id=row.appId {recent[id]=max(row.end,recent[id] ?? 0)}
+                }
+                let remaining=eligible.filter{!pinned.contains($0.id) && (recent[$0.id] != nil || ($0.fortnight ?? 0)>0 || ($0.minutes ?? 0)>0 || ($0.earned ?? 0)>0)}
+                let sorted=remaining.sorted { a,b in
+                    let x=recent[a.id] ?? 0,y=recent[b.id] ?? 0
+                    if x != y {return x>y}
+                    if a.fortnight != b.fortnight {return (a.fortnight ?? -1)>(b.fortnight ?? -1)}
+                    if a.minutes != b.minutes {return (a.minutes ?? -1)>(b.minutes ?? -1)}
+                    return a.id<b.id
+                }
+                result.append(contentsOf:sorted.prefix(3-result.count))
             }
             return result
         }
     }
     var body:some View {
         let map=(try? JSONDecoder().decode([UUID:[String]].self,from:pins)) ?? [:]
-        let request=Request(games:player.library,pinned:map[player.id] ?? [],hideMissing:player.site == .epic && !includeMissing)
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:type.isAccessibilitySize || large ? 1:3),spacing:5) {
-            ForEach(featured) {game in link(game){card(game)}}
+        let request=Request(games:player.library,pinned:map[player.id] ?? [],hideMissing:player.site == .epic && !includeMissing,
+                            account:player.alias,platform:player.site.rawValue,rows:context.rows)
+        let cards=rendered==request ? featured:[]
+        ShelfHighlights(count:cards.count) {
+            ForEach(cards) {game in link(game){card(game)}}
         }.task(id:request) {
             let next=await Task.detached(priority:.userInitiated){request.leaders()}.value
             guard !Task.isCancelled else {return}
-            featured=next
+            featured=next;rendered=request
         }
     }
 }

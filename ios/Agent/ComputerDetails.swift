@@ -306,6 +306,23 @@ struct ComputerToolPage: View {
     }
 }
 
+private struct ComputerMarkToggle: View {
+    let id: String
+    @AppStorage(LocalGameMarks.key) private var data = Data()
+    var body: some View {
+        if let marks = LocalGameMarks.decode(data) {
+            Toggle(isOn: Binding(get: { marks.contains(id) }, set: { enabled in
+                guard let current = LocalGameMarks.decode(data), current.contains(id) != enabled,
+                      let next = LocalGameMarks.toggling(id, in: data) else { return }
+                data = next
+            })) { Label("假入库", systemImage: "tag") }
+                .accessibilityIdentifier("computer.detail.mark")
+        } else {
+            Label("假入库标记读取失败", systemImage: "exclamationmark.triangle").font(.footnote)
+        }
+    }
+}
+
 struct ComputerDetail: View {
     let item: ComputerGame
     @EnvironmentObject private var personal: ComputerPersonal
@@ -351,6 +368,7 @@ struct ComputerDetail: View {
     private var actions: some View {
         Section {
             ComputerRating(item: item)
+            ComputerMarkToggle(id: item.id)
             achievements
             NavigationLink {
                 ComputerReminder(item: item)

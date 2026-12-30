@@ -163,7 +163,8 @@ private struct ReminderFailure: LocalizedError {
 
     func price(_ game: ComputerGame) -> Int? { game.product.flatMap { quotes[$0] } }
 
-    private func identifier(_ game: ComputerGame) -> String { "playlog.pc." + agentHash(Data(game.id.utf8)) }
+    nonisolated static func reminderID(_ id: String) -> String { "playlog.pc." + agentHash(Data(id.utf8)) }
+    private func identifier(_ game: ComputerGame) -> String { Self.reminderID(game.id) }
     func date(_ game: ComputerGame) -> Date? {
         guard !reminders.isEmpty, let date = reminders[identifier(game)], date > Date() else { return nil }
         return date

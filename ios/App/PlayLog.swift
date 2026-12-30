@@ -743,14 +743,14 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             let platformRows=rows.filter{!ProjectionReceiptBackup.validID($0.id)}
             let shown=ShelfSelection.visibleRows(platformRows,hiding:hidden)
             let profileRows=current && !playerReadError ? shown:shown.filter{($0.account ?? "").isEmpty}
-            Group {
+            ShelfWorkspaceHost(space:profileSpace) { shelf in
               switch profileSpace {
               case .platform:
-                GameShelf(entries:shown,allEntries:platformRows,
+                GameShelf(state:shelf,ledgerScope:toolScope,entries:profileRows,allEntries:platformRows,
                       base:connected ? URL(string:host):nil,key:key,record:{ createEntry($0) },open:{ edit($0) },
-                      players:current ? prefs.ordered(players):[],
+                      players:current && !playerReadError ? prefs.ordered(players):[],
                       hasPlayers:current && !players.isEmpty && !playerReadError,
-                      catalogue:current ? playerCatalogue:CatalogueVersionIndex([]),
+                      catalogue:current && !playerReadError ? playerCatalogue:CatalogueVersionIndex([]),
                       header:{
                           VStack(alignment:.leading,spacing:8) {
                               playerHeader
@@ -775,11 +775,11 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                 .id(toolScope)
               case .combined:
                 CombinedCollection(context:GameContext(rows:profileRows,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
-                                   games:computers.games,groups:versionGroups.snapshot.groups,ledgerScope:toolScope)
-                    .id(computers.revision)
+                                   snapshot:computers,groups:versionGroups.snapshot.groups,ledgerScope:toolScope,
+                                   catalogue:current && !playerReadError ? playerCatalogue:CatalogueVersionIndex([]),state:shelf)
                     .toolbar {ToolbarItem(placement:.topBarTrailing){profileSettings}}
               case .computer:
-                ComputerCollection(snapshot:computers)
+                ComputerCollection(snapshot:computers,state:shelf)
                     .toolbar {
                         ToolbarItem(placement:.topBarLeading) {
                             PlayLogRootLink {
@@ -791,6 +791,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     }
               }
             }
+             .id(toolScope)
              .modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
              .toolbar {ToolbarItem(placement:.principal){ProfileSpaceMenu(selection:$profileSpace)}}
              .onChange(of:path.wrappedValue.count) { old,new in

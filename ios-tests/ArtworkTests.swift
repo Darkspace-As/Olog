@@ -170,7 +170,7 @@ final class ArtworkTests:XCTestCase {
                 Text("我的游戏   /   6").font(.headline)
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:grid ? 3:1),spacing:12) {
                     ForEach(library) { game in
-                        AccountGameTile(game:game,site:.steam,grid:grid,maxMinutes:3240)
+                        AccountGameTile(game:game,site:.steam,grid:grid)
                     }
                 }
             }.padding().frame(width:390).background(Color.white).environment(\.colorScheme,.light)

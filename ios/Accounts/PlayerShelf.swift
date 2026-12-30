@@ -644,9 +644,14 @@ struct PlayerBanner:View {
     @Environment(\.dynamicTypeSize) private var type
     let compact:Bool
     let recorded:Bool
+    let fortnight:Int?
+    let recentKnown:Int
     init(_ profile:BrowserProfile,compact:Bool=false,value:AccountValue?=nil,playback:AccountPlayback?=nil) {
         self.sharedValue=value
         self.profile=profile;self.compact=compact
+        let recent=profile.library.filter(AccountLibraryOverview.included).compactMap(\.fortnight)
+        fortnight=recent.isEmpty ? nil:recent.reduce(0,+)
+        recentKnown=recent.count
         recorded=playback?.fallback.isEmpty==false
         stats=PlayerStats(playback.map{profile.library.map($0.displayed)} ?? profile.library,site:profile.site)
     }
@@ -697,13 +702,23 @@ struct PlayerBanner:View {
             }
         }
     }
-    private var metrics:some View {
+    @ViewBuilder private var metrics:some View {
         let displayed=sharedValue ?? estimate
         let value=displayed.prices.isEmpty ? AccountPriceBook.shared.displayed(AccountPriceInput(profile)):displayed
         let xbox=profile.site == .xbox
         let four = !compact && (profile.site == .epic || xbox)
         let points=xbox ? profile.library.filter(AccountLibraryOverview.included).compactMap(\.points):[]
-        return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:type.isAccessibilitySize ? 2:(four ? 4:3)),alignment:.leading,spacing:8) {
+        if compact {
+            let price=value.prices.isEmpty ? "—":"¥"+value.total
+            let time=ProfileMetric.time(ProfileMetric.milliseconds(stats.minutes))
+            let amount=profile.library.isEmpty && profile.lastRead==nil ? "—":stats.count.formatted()
+            ShelfMetricStrip(values:[
+                (!value.prices.isEmpty && value.prices.count<stats.count ? "部分估值":"参考估值",price),
+                (stats.timeKnown>0 && stats.timeKnown<stats.count ? "已知时长":"总时长",time),
+                ("游戏数量",amount)
+            ])
+        } else {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:type.isAccessibilitySize ? 1:(four ? 4:3)),alignment:.leading,spacing:8) {
             stat(value.total,value.prices.count<stats.count && !value.prices.isEmpty ? "部分估值 ¥":"账号价值 ¥")
             stat(stats.minutes.map{(Double($0)/60).formatted(.number.precision(.fractionLength(0...1)))} ?? "未知",stats.timeKnown>0 && stats.timeKnown<stats.count ? "已知时长 h":(recorded ? "游玩时长 h":"游戏时长 h"))
             stat(profile.library.isEmpty && profile.lastRead==nil ? "未知":stats.count.formatted(),"游戏数量")
@@ -712,6 +727,7 @@ struct PlayerBanner:View {
                 else {stat(stats.earned?.formatted() ?? "未知","成就数")}
             }
         }.padding(.vertical,2)
+        }
     }
     @ViewBuilder private var social:some View {
         if profile.site == .psn {
@@ -728,14 +744,20 @@ struct PlayerBanner:View {
             }.font(.caption.bold())
         } else if profile.site != .nintendo || profile.playerCard != nil {
             HStack(spacing:5) {
-                Text("好友 "+(profile.playerCard?.friendCount?.formatted() ?? "未知")).font(PlayLogUI.noteFont).opacity(0.9)
+                if let count=profile.playerCard?.friendCount {
+                    Text("好友 "+count.formatted()).font(PlayLogUI.noteFont).opacity(0.9)
+                }
+                if compact,let fortnight {
+                    Text((recentKnown<stats.count ? "两周已知 " : "近两周 ")+ProfileMetric.time(ProfileMetric.milliseconds(fortnight)))
+                        .font(PlayLogUI.secondaryFont.monospacedDigit()).opacity(0.88)
+                }
                 if profile.site == .steam,let code=profile.friendCode,!compact {
                     Spacer(minLength:2)
                     Button {UIPasteboard.general.string=code} label:{
                         Label("好友代码 "+code,systemImage:"doc.on.doc").font(PlayLogUI.secondaryFont).lineLimit(1)
                     }.buttonStyle(.plain).accessibilityIdentifier("account.friendCode")
                 }
-                ForEach(Array((profile.playerCard?.friends ?? []).prefix(compact ? 8:4).enumerated()),id:\.offset) { _,text in
+                ForEach(Array((profile.playerCard?.friends ?? []).prefix(type >= .xxLarge ? 0:(compact ? 3:4)).enumerated()),id:\.offset) { _,text in
                     if let url=PublicPlayerCard.imageURL(text) {
                         AsyncImage(url:url){image in image.resizable()} placeholder:{Color.white.opacity(0.12)}
                             .frame(width:20,height:20).clipShape(.rect(cornerRadius:3))
@@ -767,10 +789,10 @@ struct PlayerBanner:View {
                     if let count=profile.steamCartCount {Label("购物车 "+count.formatted(),systemImage:"cart")}
                 }.font(PlayLogUI.secondaryFont)
             }
-            if profile.site != .nintendo || profile.playerCard != nil {
+            if profile.site == .psn || profile.playerCard != nil || (compact && fortnight != nil) || (!compact && profile.site != .nintendo) {
                 social
             }
-        }.padding(.horizontal,12).padding(.vertical,compact ? 6:9)
+        }.padding(.horizontal,compact ? 16:12).padding(.vertical,compact ? 12:9)
         .frame(minHeight:compact && !type.isAccessibilitySize ? PlayLogUI.bannerHeight:nil)
         .foregroundStyle(.white)
         .background {
@@ -952,7 +974,6 @@ struct AccountFullLibraryPage: View {
         let items=AccountLibraryQuery.ordered(AccountLibraryQuery.filtered(games,search:search,time:timeFilter),by:ordering)
         let showingGrid=grid && !type.isAccessibilitySize
         let columns=GameShelfDensity.columns(grid:showingGrid,portrait:true,regular:widthClass == .regular,accessibility:type.isAccessibilitySize)
-        let longest=items.compactMap{ShelfReading.value(ordering,minutes:$0.minutes,recent:$0.fortnight,game:$0)}.max() ?? 0
         return ScrollView {
             VStack(alignment:.leading,spacing:PlayLogUI.standard) {
                 AccountLibraryToolbar(count:items.count,total:games.count,search:$search,timeFilter:$timeFilter,ordering:$ordering,grid:$grid,site:profile.site)
@@ -964,7 +985,7 @@ struct AccountFullLibraryPage: View {
                             GameArtworkLink {
                                 PlayerGamePage(profile:profile,game:profile.library.first(where:{$0.id==game.id}) ?? game,local:local,update:update)
                             } label:{
-                                AccountGameTile(game:game,site:profile.site,grid:showingGrid,maxMinutes:longest,ordering:ordering)
+                                AccountGameTile(game:game,site:profile.site,grid:showingGrid)
                             }.buttonStyle(.plain)
                         }
                     }
@@ -980,8 +1001,6 @@ struct AccountGameTile:View {
     let game:Candidate
     let site:LibrarySite
     let grid:Bool
-    let maxMinutes:Int
-    var ordering="总时长"
     var showAchievementBadge = true
     @Environment(\.playlogAccent) private var accent
     var body:some View {
@@ -1021,7 +1040,7 @@ struct AccountGameTile:View {
         }
     }
     @ViewBuilder private var bar:some View {
-        ShelfProgress(order:ordering,value:ShelfReading.value(ordering,minutes:game.minutes,recent:game.fortnight,game:game),peak:maxMinutes,game:game)
+        ShelfProgress(game:game)
     }
 }
 
@@ -1275,7 +1294,7 @@ struct PlayerShortcut:View {
         let short=["成就与里程碑":"成就","降价与发行提醒":"提醒","设备与平台统计":"统计"][title] ?? title
         HStack(spacing:5) {
             Image(systemName:symbol).font(.body.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true)
-            Text(size.isAccessibilitySize ? title:short)
+            Text(short)
                 .font(.subheadline.weight(.medium)).lineLimit(size.isAccessibilitySize ? nil:1).minimumScaleFactor(0.8)
         }.frame(minWidth:44,maxWidth:.infinity,minHeight:44)
          .contentShape(Rectangle())

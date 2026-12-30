@@ -115,7 +115,7 @@ struct GameEditionSet:Identifiable {
     var count:Int {online.count+local.count}
     var sources:String {
         var names=Set(online.map(\.platform)).sorted()
-        if !local.isEmpty {names.append("本地")}
+        if !local.isEmpty && !names.contains("本地") {names.append("本地")}
         return names.joined(separator:" · ")
     }
     static func catalogue(_ rows:[Session],groups:[GameGroup],games:[ComputerGame],choices:[String:LocalEditionChoice]=[:])->[Self] {

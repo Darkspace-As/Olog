@@ -1,14 +1,6 @@
 import SwiftUI
 
-func computerHours(_ ms: Int64?) -> String {
-    guard let ms else { return "—" }
-    if ms == .max { return "超出上限" }
-    if ms == 0 { return "0 分" }
-    if ms < 1_000 { return "<1 秒" }
-    if ms < 60_000 { return "\(ms/1_000) 秒" }
-    if ms < 3_600_000 { return "\(ms/60_000) 分" }
-    return String(format: "%.1f h", Double(ms)/3_600_000)
-}
+func computerHours(_ ms: Int64?) -> String { ProfileMetric.time(ms) }
 
 func computerMoney(_ cents: Int?) -> String {
     guard let cents else { return "—" }
@@ -42,20 +34,9 @@ struct ProfileBanner<Heading: View, Art: View>: View {
     @Environment(\.playlogLayout) private var layout
 
     var body: some View {
-        let columns = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
         VStack(alignment: .leading, spacing: 12) {
-            heading().font(.subheadline.weight(.semibold))
-            columns {
-                ForEach(values.indices, id: \.self) { i in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(values[i].1).font(PlayLogUI.largeValue).lineLimit(size.isAccessibilitySize ? nil : 1)
-                            .minimumScaleFactor(0.65)
-                        Text(values[i].0).font(.caption).foregroundStyle(layout.heroSecondary)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                }
-            }
+            heading().font(PlayLogUI.itemTitle)
+            ShelfMetricStrip(values: values)
         }.padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: PlayLogUI.bannerHeight, alignment: .leading)
             .foregroundStyle(layout.heroInk)
@@ -72,42 +53,84 @@ struct ProfileBanner<Heading: View, Art: View>: View {
 
 struct ComputerCollection: View {
     let snapshot: ComputerSnapshot
-    @State private var device = ""
-    @State private var filter = ComputerFilter()
+    @Bindable var state: ShelfWorkspace
     @State private var overview: ComputerOverview?
     @State private var presented: Scope?
+    @State private var alertIndex = [String:Date]()
+    @State private var featured = [ComputerLine]()
+    @State private var lastAlerts: [String:Date]?
     @State private var period = ComputerPeriod()
+    @State private var lines = [ComputerLine]()
+    @State private var applied: Request?
     @EnvironmentObject private var personal: ComputerPersonal
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
-    @AppStorage("playlog.cards.large") private var large = false
+    @AppStorage(LocalGameMarks.key) private var localLabels = Data()
+    @State private var markFailed = false
+    @State private var marks: Set<String>? = []
+    @AppStorage("playlog.shelf.computer.mode") private var mode = "list"
 
     private struct Scope: Equatable {
         let revision: UUID
         let device: String
         let period: ComputerPeriod
     }
+    private struct Request: Equatable {
+        let scope: Scope
+        let filter: ComputerFilter
+        let ratings: [String:Int]
+        let facet: DesktopFacet
+        let alerts: [String:Date]
+        let marks: Data
+    }
     private var devices: [String] { Array(Set(snapshot.games.map(\.device))).sorted() }
-
+    private var filter: ComputerFilter { state.computer }
+    private var device: String { state.device }
+    private var selection: Binding<String> {
+        Binding(get: { filter.tab.rawValue }, set: { value in
+            guard let tab = ComputerTab(rawValue: value) else { return }
+            state.computer.tab = tab
+            if tab == .rated { state.computer.sort = .rating; state.computer.reverse = false }
+            else if filter.sort == .rating { state.computer.sort = .total; state.computer.reverse = false }
+        })
+    }
+    private var order: Binding<String> {
+        Binding(get: { filter.sort.rawValue + (filter.reverse ? "↑" : "") }, set: { value in
+            guard let sort = ComputerSort(rawValue: ProfileMetric.key(value)) else { return }
+            state.computer.sort = sort
+            state.computer.reverse = value.hasSuffix("↑")
+        })
+    }
+    private func devicePicker(_ ids: [String]) -> some View {
+        Menu {
+            Picker("设备", selection: $state.device) {
+                Text("全部电脑").tag("")
+                ForEach(ids, id: \.self) { id in Text("电脑 " + String(id.prefix(8))).tag(id) }
+            }
+        } label: {
+            Label(device.isEmpty ? "全部电脑" : String(device.prefix(8)), systemImage: "arrow.left.arrow.right")
+                .font(.caption.bold()).frame(minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+        }.buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel("选择设备")
+            .accessibilityValue(device.isEmpty ? "全部电脑" : device)
+            .accessibilityIdentifier("computer.device")
+    }
     private func banner(_ info: ComputerOverview, devices: [String]) -> some View {
         let value = info.estimate(personal.quotes)
-        let label = value.count > 0 && value.count < info.priceCount ? "部分估值" : "游戏估值"
+        let label = value.count > 0 && value.count < info.priceCount ? "部分估值" : "参考估值"
         let time = info.measured > 0 && info.measured < info.lines.count ? "已知时长" : "总时长"
+        let stacked = size >= .xxLarge
+        let arrangement = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
         return ProfileBanner(values: [(label, computerMoney(value.cents)), (time, computerHours(info.played)),
                                       ("游戏数量", info.lines.count.formatted())]) {
-            HStack {
+            arrangement {
                 Label("本地游戏", systemImage: "desktopcomputer")
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("computer.heading")
                 if devices.count > 1 {
-                    Menu {
-                        Picker("设备", selection: $device) {
-                            Text("全部电脑").tag("")
-                            ForEach(devices, id: \.self) { id in Text("电脑 " + String(id.prefix(8))).tag(id) }
-                        }
-                    } label: {
-                        Label(device.isEmpty ? "全部电脑" : String(device.prefix(8)), systemImage: "arrow.left.arrow.right")
-                            .font(.caption.bold()).frame(minHeight: 44)
-                    }.buttonStyle(.plain).accessibilityLabel("选择设备").accessibilityIdentifier("computer.device")
+                    if !stacked { Spacer() }
+                    devicePicker(devices)
                 }
             }
         } art: {
@@ -115,32 +138,27 @@ struct ComputerCollection: View {
         }.accessibilityElement(children: .contain).accessibilityIdentifier("computer.summary")
     }
 
-    private func highlights(_ info: ComputerOverview) -> some View {
-        let columns = size.isAccessibilitySize ? 1 : min(info.lines.count, size >= .xxLarge ? 2 : 3)
-        let games = Array(info.lines.prefix(columns))
-        return HStack(spacing: 6) {
-            ForEach(games) { line in
+    private var highlights: some View {
+        let picks = featured
+        return ShelfHighlights(count: picks.count) {
+            ForEach(picks) { line in
                 let game = line.item
+                let reminder = alertIndex[game.id]
                 PlayLogRootLink(coverZoom: true) {
                     ComputerDetail(item: game)
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(game.game.title).font(.caption.bold()).lineLimit(size.isAccessibilitySize ? nil : 1)
-                        if let sheet = game.bestSheet, sheet.total > 0 {
-                            Label(sheet.summary, systemImage: "trophy.fill")
-                        } else if let time = game.totalMS {
-                            Label(computerHours(time), systemImage: "clock")
-                        } else {
-                            Label(game.deviceName, systemImage: "desktopcomputer")
-                        }
-                    }.font(.caption2.monospacedDigit()).foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.8).padding(8)
-                        .frame(maxWidth: .infinity, minHeight: large ? 132 : 60, alignment: .bottomLeading)
-                        .background {
+                    if let reminder {
+                        ShelfHighlight(title: game.game.title, symbol: "bell.fill",
+                                       value: reminder.formatted(.dateTime.month(.defaultDigits).day().hour().minute())) {
                             ComputerArt(item: game)
-                            LinearGradient(colors: [.black.opacity(0.18), .black.opacity(0.86)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }.clipShape(.rect(cornerRadius: PlayLogUI.compactRadius))
+                        }
+                    } else {
+                        let sheet = game.bestSheet
+                        let timeFirst = game.latest > 0 && game.id == picks.first?.id
+                        let symbol = timeFirst ? "clock" : (sheet == nil ? "desktopcomputer" : "trophy.fill")
+                        let value = timeFirst ? "两周 " + computerHours(line.recent) : (sheet?.summary ?? game.deviceName)
+                        ShelfHighlight(title: game.game.title, symbol: symbol, value: value) { ComputerArt(item: game) }
+                    }
                 }.buttonStyle(.plain).accessibilityIdentifier("computer.card." + game.id)
             }
         }
@@ -159,188 +177,139 @@ struct ComputerCollection: View {
         }.buttonStyle(.plain)
             .background(Color.secondary.opacity(0.095), in: .rect(cornerRadius: PlayLogUI.controlRadius))
     }
+    private var controls: some View {
+        VStack(spacing: 2) {
+            ShelfTabs(title: "我的本地游戏", labels: ComputerTab.allCases.map(\.rawValue), selection: selection)
+            ShelfControls(query: $state.computer.query, order: order, prefix: "computer",
+                          ratings: filter.tab == .rated, filtered: state.facet != .all,
+                          filterValue: state.facet.rawValue) {
+                Picker("本地档案", selection: $state.facet) {
+                    ForEach(DesktopFacet.allCases, id: \.self) { option in Text(option.rawValue).tag(option) }
+                }.pickerStyle(.inline)
+            }
+        }
+    }
+
+    private var empty: some View {
+        let searching = !filter.query.isEmpty || state.facet != .all
+        let title = filter.tab == .owned ? "暂无本地游戏" : (filter.tab == .rated ? "暂无评分" : "暂无全成就游戏")
+        return Group {
+            if searching {
+                GameStateView("没有匹配的游戏", systemImage: "magnifyingglass", action: "清除搜索与筛选") {
+                    state.computer.query = ""; state.facet = .all
+                }
+            } else if filter.tab == .rated, let error = personal.ratingsError {
+                GameStateView(error) { Task { await personal.loadRatings() } }
+            } else { GameStateView(title, systemImage: "tray") }
+        }
+    }
+
+    private func mark(_ game: ComputerGame) {
+        guard let value = LocalGameMarks.toggling(game.id, in: localLabels) else { markFailed = true; return }
+        localLabels = value
+    }
+    private func row(_ line: ComputerLine, showDevice: Bool, marked: Bool) -> some View {
+        let game = line.item, sheet = game.bestSheet
+        let award = ShelfAwards(earned: sheet?.earned, total: sheet?.total, complete: sheet?.complete == true)
+        let source = showDevice ? game.deviceName : ""
+        let status = marked ? "假入库" : (game.product == nil ? "本地记录" : "")
+        let action = marked ? "取消假入库标记" : "标为假入库"
+        return PlayLogRootLink(coverZoom: true) {
+            ComputerDetail(item: game)
+        } label: {
+            ShelfReadingRow(mode: mode, title: game.game.title, order: order.wrappedValue,
+                            total: game.totalMS, recent: line.recent, awards: award, source: source,
+                            rating: personal.ratings[game.id], rated: filter.tab == .rated, status: status) {
+                ComputerArt(item: game)
+            }
+        }.buttonStyle(.plain).accessibilityIdentifier("computer.game." + line.id)
+            .contextMenu {
+                Button { mark(game) } label: { Label(action, systemImage: marked ? "tag.slash" : "tag") }
+            }.accessibilityAction(named: Text(action)) { mark(game) }
+    }
+
+    private func update(_ request: Request) async {
+        let scope = request.scope
+        if presented != scope || lastAlerts != request.alerts {
+            let source = snapshot.games
+            let worker = Task.detached(priority: .userInitiated) {
+                let items = scope.device.isEmpty ? source : source.filter { $0.device == scope.device }
+                let info = ComputerOverview(items, period: scope.period)
+                var dates = [String:Date]()
+                if !request.alerts.isEmpty {
+                    let now = Date()
+                    for item in items {
+                        if Task.isCancelled { break }
+                        if let at = request.alerts[ComputerPersonal.reminderID(item.id)], at > now { dates[item.id] = at }
+                    }
+                }
+                return (info, dates, info.spotlights(dates))
+            }
+            let value = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+            guard !Task.isCancelled else { return }
+            overview = value.0; alertIndex = value.1; featured = value.2
+            presented = scope; lastAlerts = request.alerts
+        }
+        guard let info = overview else { return }
+        if !request.filter.query.isEmpty { try? await Task.sleep(for: .milliseconds(120)) }
+        guard !Task.isCancelled else { return }
+        let alerts = Set(alertIndex.filter { $0.value > .now }.keys)
+        let worker = Task.detached(priority: .userInitiated) {
+            let labels = LocalGameMarks.decode(request.marks)
+            let source = request.facet == .all ? info.lines : info.lines.filter {
+                request.facet.includes($0.item, reminders: alerts, marked: labels ?? [])
+            }
+            return (request.filter.results(source, ratings: request.ratings),labels)
+        }
+        let sorted = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        guard !Task.isCancelled else { return }
+        lines = sorted.0; marks = sorted.1
+        applied = request
+    }
 
     var body: some View {
         let ids = devices
         let scope = Scope(revision: snapshot.revision, device: device, period: period)
+        let request = Request(scope: scope, filter: filter, ratings: personal.ratings, facet: state.facet, alerts: personal.reminders, marks: localLabels)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: PlayLogUI.tight) {
                 if let warning = snapshot.warning {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.footnote)
                 }
                 if let info = overview, presented == scope {
                     banner(info, devices: ids)
-                    if !info.lines.isEmpty { highlights(info) }
+                    if !featured.isEmpty { highlights }
                     actions(info)
-                    ComputerList(info: info, filter: $filter, showDevice: ids.count > 1 && device.isEmpty)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
+                    controls
+                    if marks == nil { Text("假入库标记读取失败").font(.footnote) }
+                    if applied != request { GameLoadingLine("正在整理游戏库") }
+                    else if lines.isEmpty { empty }
+                    else {
+                        ShelfGrid(mode: mode) {
+                            ForEach(lines) { line in row(line, showDevice: ids.count > 1 && device.isEmpty, marked: marks?.contains(line.id) == true) }
+                        }
+                    }
+                } else { GameLoadingLine("正在整理游戏库") }
             }.padding(.horizontal, PlayLogUI.pageMargin).padding(.vertical, 8)
         }.scrollDismissesKeyboard(.interactively)
-            .onChange(of: ids) { _, next in if !next.contains(device) { device = "" } }
+            .modifier(ShelfScroll(anchor: state.pcScroll, ready: applied == request,
+                                  reset: [device,filter.query,filter.tab.rawValue,state.facet.rawValue,mode]))
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { ShelfLayoutMenu(selection: $mode, prefix: "computer") }
+            }
+            .onChange(of: ids, initial: true) { _, next in if !device.isEmpty && !next.contains(device) { state.device = "" } }
+            .onChange(of: snapshot.revision) { _,_ in period = ComputerPeriod() }
             .onChange(of: phase) { _, value in if value == .active { period = ComputerPeriod() } }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in period = ComputerPeriod() }
-            .task(id: scope) {
-                let source = snapshot.games, key = device, span = ComputerPeriod()
-                let value = await Task.detached(priority: .userInitiated) {
-                    ComputerOverview(key.isEmpty ? source : source.filter { $0.device == key }, period: span)
-                }.value
-                if !Task.isCancelled { overview = value; presented = scope }
+            .alert("无法更新假入库标记，已保留原数据", isPresented: $markFailed) { Button("好", role: .cancel) {} }
+            .task(id: request) { await update(request) }
+            .task(id: alertIndex.values.min()) {
+                guard let next = alertIndex.values.min() else { return }
+                while next > Date() {
+                    do { try await Task.sleep(for: .seconds(min(86_400, max(0.1, next.timeIntervalSinceNow)))) }
+                    catch { return }
+                }
+                if !Task.isCancelled { period = ComputerPeriod() }
             }
-    }
-}
-
-private struct ComputerList: View {
-    let info: ComputerOverview
-    @Binding var filter: ComputerFilter
-    let showDevice: Bool
-    @Environment(\.dynamicTypeSize) private var size
-    @EnvironmentObject private var personal: ComputerPersonal
-    @FocusState private var searching: Bool
-    @State private var lines = [ComputerLine]()
-    @State private var peak: Int64 = 0
-    @State private var applied: Request?
-
-    private struct Request: Equatable {
-        let id: UUID
-        let filter: ComputerFilter
-        let ratings: [String:Int]
-    }
-
-    private var tabs: some View {
-        Picker("我的本地游戏", selection: $filter.tab) {
-            ForEach(ComputerTab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
-        }.pickerStyle(.segmented).frame(minHeight: 44)
-            .onChange(of: filter.tab) { _, tab in
-                if tab == .rated { filter.sort = .rating; filter.reverse = false }
-                else if filter.sort == .rating { filter.sort = .total; filter.reverse = false }
-            }
-    }
-
-    private var field: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("搜索", text: $filter.query).focused($searching)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .accessibilityLabel("搜索游戏名称").accessibilityIdentifier("computer.search")
-                .submitLabel(.search)
-            if !filter.query.isEmpty {
-                Button { filter.query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                }.accessibilityLabel("清空搜索")
-            }
-        }.font(.caption).padding(.horizontal, 8).frame(minHeight: 44)
-            .background(Color.secondary.opacity(0.1), in: .rect(cornerRadius: PlayLogUI.controlRadius))
-    }
-
-    private var headings: some View {
-        let keys: [ComputerSort] = [.name, .total, .recent, filter.tab == .rated ? .rating : .achievement]
-        let count = size.isAccessibilitySize ? 2 : 4
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: count), spacing: 0) {
-            ForEach(keys, id: \.self) { key in
-                let active = filter.sort == key
-                let up = (key == .name) != filter.reverse
-                Button { filter.select(key) } label: {
-                    HStack(spacing: 2) {
-                        Text(key.rawValue)
-                        if active { Image(systemName: up ? "arrow.up" : "arrow.down").font(.caption2) }
-                    }.font(.caption.weight(active ? .bold : .medium))
-                        .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.72)
-                        .foregroundStyle(active ? Color.primary : Color.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("computer.sort." + key.rawValue)
-                    .accessibilityValue(active ? (up ? "升序" : "降序") : "")
-            }
-        }
-    }
-
-    private var empty: String {
-        if !filter.query.isEmpty { return "没有匹配的游戏" }
-        switch filter.tab {
-        case .owned: return "暂无本地游戏"
-        case .rated: return personal.ratingsError ?? "暂无评分"
-        case .perfect: return "暂无全成就游戏"
-        }
-    }
-
-    var body: some View {
-        let request = Request(id: info.id, filter: filter, ratings: personal.ratings)
-        let expanded = size >= .xxLarge || searching || !filter.query.isEmpty
-        let controls = expanded ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 5))
-        LazyVStack(alignment: .leading, spacing: 6) {
-            tabs
-            controls {
-                field.frame(width: expanded ? nil : 78)
-                headings
-            }
-            if applied == request && lines.isEmpty { GameStateView(empty, systemImage: "tray") }
-            ForEach(applied == request ? lines : []) { line in
-                PlayLogRootLink(coverZoom: true) {
-                    ComputerDetail(item: line.item)
-                } label: {
-                    ComputerRow(line: line, filter: filter, peak: peak, showDevice: showDevice)
-                }.buttonStyle(.plain).accessibilityIdentifier("computer.game." + line.id)
-            }
-        }.task(id: request) {
-            let source = info.lines
-            if !request.filter.query.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
-            guard !Task.isCancelled else { return }
-            let sorted = await Task.detached(priority: .userInitiated) {
-                request.filter.results(source, ratings: request.ratings)
-            }.value
-            guard !Task.isCancelled else { return }
-            lines = sorted
-            peak = sorted.compactMap { $0.number(request.filter.sort, ratings: request.ratings) }.max() ?? 0
-            applied = request
-        }
-    }
-}
-
-struct ComputerRow: View {
-    let line: ComputerLine
-    let filter: ComputerFilter
-    let peak: Int64
-    let showDevice: Bool
-    @Environment(\.dynamicTypeSize) private var size
-    @Environment(\.playlogAccent) private var accent
-    @EnvironmentObject private var personal: ComputerPersonal
-
-    @ViewBuilder private var bar: some View {
-        let value = line.number(filter.sort, ratings: personal.ratings)
-        let cap: Int64 = filter.sort == .achievement ? 100_000 : (filter.sort == .rating ? 10 : peak)
-        if let value, cap > 0 {
-            let tint: Color = filter.sort == .achievement || filter.sort == .rating ? .orange :
-                (filter.sort == .recent ? .teal : accent)
-            ProgressView(value: Double(value)/Double(cap)).tint(tint).accessibilityHidden(true)
-        }
-    }
-
-    var body: some View {
-        let game = line.item
-        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 4))
-        HStack(spacing: 12) {
-            ComputerArt(item: game).frame(width: size.isAccessibilitySize ? 72 : 104, height: 58)
-                .clipShape(.rect(cornerRadius: PlayLogUI.compactRadius))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(game.game.title).font(PlayLogUI.itemTitle).lineLimit(size.isAccessibilitySize ? nil : 2)
-                if showDevice { Text(game.deviceName).font(.caption2).foregroundStyle(.secondary) }
-                layout {
-                    Text(computerHours(game.totalMS)).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel("总时长 " + computerHours(game.totalMS))
-                    Text(computerHours(line.recent)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: size >= .xxLarge ? .leading : .center)
-                        .accessibilityLabel("两周时长 " + computerHours(line.recent))
-                    if filter.tab == .rated, let rating = personal.ratings[game.id] {
-                        Label("\(rating)/10", systemImage: "star.fill").foregroundStyle(.orange)
-                    } else {
-                        Text(game.bestSheet?.summary ?? "—")
-                            .accessibilityLabel("成就 " + (game.bestSheet?.summary ?? "未知"))
-                    }
-                }.font(PlayLogUI.columnFont).lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.72)
-                bar
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(.vertical, 3).contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
 }
