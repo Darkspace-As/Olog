@@ -17,6 +17,8 @@ SUITES = {
         "testMinimizeSettingDoesNotExposeTabsInDeepPages",
     ),
     "navigation-library": (
+        "testComputerShelfToolsAndSorts",
+        "testComputerEmptyShelf",
         "testLibraryToolbarAndReturn",
         "testDayStatisticsAndWishlistHierarchy",
         "testDiscoverHasSeparateSearchAndFilters",

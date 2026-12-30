@@ -10,6 +10,8 @@ struct ComputerGame: Identifiable {
     let latest:Int64
     let media,saves,medals:Int
     let thumbnail:String?
+    var observations=[AgentObservedSession]()
+    var bestSheet:AgentMedalSheet?=nil
     var id:String {device+":"+game.id}
     var deviceName:String {"电脑 "+String(device.prefix(8))}
 }
@@ -20,6 +22,9 @@ struct ComputerSnapshot {
     var activity=[Session]()
     var warning:String?
     static func read() async throws -> Self {
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture=simulatorFixture(ProcessInfo.processInfo.arguments) {return fixture}
+        #endif
         let index=try await AgentVault.shared.read()
         guard !index.devices.isEmpty else {return Self()}
         let receipts=try? ProjectionReceiptStore.local.read()
@@ -56,7 +61,8 @@ struct ComputerSnapshot {
                 }
                 let local=ComputerGame(device:device,game:game,archive:archive,product:links.count==1 ? links.first:nil,
                     playedMS:ms,latest:(sessions.map(\.end_ms).max() ?? 0)/1000,media:images.count,
-                    saves:saves[game.id]?.count ?? 0,medals:sheets[game.id]?.count ?? 0,thumbnail:thumb)
+                    saves:saves[game.id]?.count ?? 0,medals:sheets[game.id]?.count ?? 0,thumbnail:thumb,
+                    observations:sessions,bestSheet:AgentMedalSheet.representative(sheets[game.id] ?? []))
                 result.games.append(local)
                 for item in sessions {
                     // Keep exact milliseconds in the archive. Only place a continuous
@@ -112,7 +118,8 @@ struct GameEditionSet:Identifiable {
             item.online=versions
             result[key]=item
             for version in versions {
-                if let member=identity.member(version) {keys[member]=key}
+                if let id=version.appId,!id.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                   let member=identity.member(version) {keys[member]=key}
             }
         }
         for row in rows where row.countsAsPlay {
@@ -133,3 +140,27 @@ struct GameEditionSet:Identifiable {
         }
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+extension ComputerSnapshot {
+    /// In-memory simulator fixtures. Never import test records into the vault.
+    static func simulatorFixture(_ arguments: [String], now: Date = .now) -> Self? {
+        if arguments.contains("-PlayLogEmptyComputerTest") { return Self() }
+        guard arguments.contains("-PlayLogComputerShelfTest") else { return nil }
+        let end = Int64(now.timeIntervalSince1970 - 60) * 1000
+        let game = AgentGame(id: "game", title: "Orbit 01", platform: "Local", enabled: true)
+        let session = AgentObservedSession(id: "one", game_id: game.id, installation_id: "one", end_reason: "exit",
+            start_ms: end - 5_400_000, end_ms: end, observed_run_ms: 5_400_000,
+            foreground_observed_ms: 0, foreground_known_ms: 0)
+        let award = AgentMedal(id: "one", name: "首次出发", description: "", progress: "", state: "unlocked",
+            hidden: false, observed_at: end / 1000, unlocked_at: end / 1000)
+        let sheet = AgentMedalSheet(game_id: game.id, profile_id: "one", product_id: "50", source: "cache",
+            observed_at: end / 1000, read_at: end / 1000, earned: 1, total: 1, complete: true, entries: [award])
+        let archive = AgentDeviceArchive(achievements: ["one": AgentRecord(cursor: 1, row: sheet)],
+            games: ["one": AgentRecord(cursor: 1, row: game)], installations: [:], products: [:],
+            sessions: ["one": AgentRecord(cursor: 1, row: session)], assets: [:], media_events: [:],
+            save_versions: [:], steam_history: [:], steam_builds: [:], steam_shortcuts: [:], steam_details: [:], legacy: [:])
+        return make(AgentArchiveIndex(version: 1, receipts: [:], cursors: [:], devices: ["fixture": archive]), receipts: [])
+    }
+}
+#endif

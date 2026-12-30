@@ -4,19 +4,19 @@ import ImageIO
 import UIKit
 import AVKit
 
-private func agentTotal(_ rows:[AgentObservedSession],_ field:KeyPath<AgentObservedSession,Int64>)->Int64 {
+func agentTotal(_ rows:[AgentObservedSession],_ field:KeyPath<AgentObservedSession,Int64>)->Int64 {
     rows.reduce(0){total,row in
         let (result,overflow)=total.addingReportingOverflow(row[keyPath:field])
         return overflow ? Int64.max:result
     }
 }
-private func agentTime(_ ms:Int64)->String {
+func agentTime(_ ms:Int64)->String {
     if ms==Int64.max{return "超过统计上限"}
     let seconds=ms/1000
     if seconds<60 {return String(format:"%.3f 秒",Double(ms)/1000)}
     return "\(seconds/3600) 小时 \(seconds%3600/60) 分 \(seconds%60) 秒"
 }
-private func agentDate(_ seconds:Int64)->String {
+func agentDate(_ seconds:Int64)->String {
     guard seconds>=0,seconds<253402300800 else {return "未知日期"}
     return Date(timeIntervalSince1970:Double(seconds)).formatted(date:.abbreviated,time:.shortened)
 }
@@ -572,9 +572,11 @@ struct AgentGameResources:View {
               Section("截图与录像") {
                 ForEach(["screenshot","recording","artwork"],id:\.self){kind in
                     let rows=media.filter{$0.kind==kind}
+                    if focus==nil || !rows.isEmpty {
                     NavigationLink {
                         AgentMediaPage(kind:kind,assets:rows,events:archive.media_events.values.map(\.row).filter{$0.game_id==game.id})
                     } label:{LabeledContent(kind=="screenshot" ? "截图":kind=="recording" ? "录像":"素材",value:String(rows.count))}
+                    }
                 }
             }
             }
@@ -627,21 +629,29 @@ struct AgentMediaPage:View {
 
 struct AgentThumbnail:View {
     let digest:String?
-    @State private var image:UIImage?
+    var flexible=false
+    var fallback:String?=nil
+    @State private var loaded:(String,UIImage)?
     var body:some View {
-        Group {
-            if let image{Image(uiImage:image).resizable().scaledToFill()}
-            else{Image(systemName:"photo").foregroundStyle(.secondary).frame(maxWidth:.infinity,maxHeight:.infinity)}
-        }.frame(width:74,height:54).background(.quaternary).clipShape(RoundedRectangle(cornerRadius:8))
-            .task(id:digest){
-                image=nil
-                guard let digest,let url=AgentVault.shared.objectURL(digest),
-                      let size=try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<=524288,
-                      let data=try? Data(contentsOf:url),data.count<=524288,agentHash(data)==digest,
-                      let source=CGImageSourceCreateWithData(data as CFData,nil),
-                      let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:480,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary) else{return}
-                image=UIImage(cgImage:cg)
+        Color.clear.overlay {
+            if let loaded,loaded.0==digest {Image(uiImage:loaded.1).resizable().scaledToFill()}
+            else if let fallback {GamePrint(title:fallback,showTitle:false)}
+            else {Image(systemName:"photo").foregroundStyle(.secondary)}
+        }.frame(width:flexible ? nil:74,height:flexible ? nil:54)
+            .background(.quaternary).clipShape(RoundedRectangle(cornerRadius:flexible ? 0:8))
+            .task(id:digest) {
+                guard let digest,loaded?.0 != digest else {return}
+                let image=await Task.detached(priority:.utility) {Self.read(digest)}.value
+                if !Task.isCancelled,let image {loaded=(digest,UIImage(cgImage:image))}
             }
+    }
+    private nonisolated static func read(_ digest:String)->CGImage? {
+        guard let url=AgentVault.shared.objectURL(digest),
+              let data=try? TransferDisk.read(url,limit:524288),agentHash(data)==digest,
+              let source=CGImageSourceCreateWithData(data as CFData,nil) else {return nil}
+        let options=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:480,
+                     kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceShouldCacheImmediately:true] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source,0,options)
     }
 }
 
@@ -755,7 +765,7 @@ struct AgentUnmatchedPage:View {
             .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"待关联来源"))
     }
 }
-private struct AgentMedalLinks:View {
+struct AgentMedalLinks:View {
     let sheets:[AgentMedalSheet]
     var body:some View {
         ForEach(sheets) { sheet in
@@ -771,8 +781,9 @@ private struct AgentMedalLinks:View {
         }
     }
 }
-private struct AgentMedalPage:View {
+struct AgentMedalPage:View {
     let sheet:AgentMedalSheet
+    var title="PC 成就"
     @State private var mode="all"
     @State private var query=""
     @State private var reveal=false
@@ -826,6 +837,6 @@ private struct AgentMedalPage:View {
             }
         }
         .searchable(text:$query,prompt:"搜索成就")
-        .navigationTitle("PC 成就").navigationBarTitleDisplayMode(.inline)
+        .modifier(PlayLogPageChrome(title:title))
     }
 }

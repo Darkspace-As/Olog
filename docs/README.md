@@ -1,5 +1,9 @@
 # PlayLog 文档中心
 
+## 2026-12-30 · 游戏 · 本地游戏库与独立审查
+
+[Build 23 后续 · 源码变更、复查与五阶段计划](product/PLAYLOG-LOCAL-LIBRARY.md)
+
 [Build 23 · 平台游戏、本地游戏与按作品归组](product/PLAYLOG-BUILD23.md)
 
 [Build 22 · 日期范围、年度统计与个人页回归](product/PLAYLOG-BUILD22.md)

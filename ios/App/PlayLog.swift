@@ -717,6 +717,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
 
     @AppStorage("playlog.profile.space.v1") private var profileSpace=ProfileSpace.platform
     @State private var computers=ComputerSnapshot()
+    @StateObject private var computerPersonal=ComputerPersonal()
     @State private var computerRevision=0
     @State private var computerPlays=[Session]()
     private var activityRows:[Session] {rows.filter{$0.deleted != true}+computerPlays}
@@ -733,6 +734,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             let hidden=current ? players.filter{prefs.hidden.contains($0.id)}:[]
             let platformRows=rows.filter{!ProjectionReceiptBackup.validID($0.id)}
             let shown=ShelfSelection.visibleRows(platformRows,hiding:hidden)
+            let profileRows=current && !playerReadError ? shown:shown.filter{($0.account ?? "").isEmpty}
             Group {
               switch profileSpace {
               case .platform:
@@ -764,12 +766,16 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                       })
                 .id(toolScope)
               case .combined:
-                CombinedCollection(context:GameContext(rows:shown,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
+                CombinedCollection(context:GameContext(rows:profileRows,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
                                    games:computers.games,groups:versionGroups.snapshot.groups)
                     .id(computers.revision)
+                    .modifier(ComputerDataScope(snapshot:computers,visible:profileRows,
+                        catalogue:current && !playerReadError ? playerCatalogue:CatalogueVersionIndex([])))
                     .toolbar {ToolbarItem(placement:.topBarTrailing){profileSettings}}
               case .computer:
                 ComputerCollection(snapshot:computers)
+                    .modifier(ComputerDataScope(snapshot:computers,visible:profileRows,
+                        catalogue:current && !playerReadError ? playerCatalogue:CatalogueVersionIndex([])))
                     .toolbar {
                         ToolbarItem(placement:.topBarLeading) {
                             PlayLogRootLink {
@@ -985,6 +991,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var computerUpdates:some View {
         journalUpdates
             .environment(\.computerLibrary,computers)
+            .environmentObject(computerPersonal)
             .onReceive(NotificationCenter.default.publisher(for:Notification.Name.computerVaultChanged)) { _ in
                 computerRevision += 1
             }

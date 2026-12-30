@@ -229,6 +229,7 @@ struct PublicArtwork<Placeholder:View>: View {
 /// Local illustration remains readable when providers have no matching art.
 struct GamePrint:View {
     let title:String
+    var showTitle=true
     var body:some View {
         let seed=title.utf8.reduce(0){($0*31+Int($1))%360}
         let hue=Double(seed)/360
@@ -250,8 +251,10 @@ struct GamePrint:View {
                 context.fill(ridge,with:.color(.black.opacity(0.19+Double(depth)*0.12)))
             }
         }.overlay {
-            Text(title).multilineTextAlignment(.center).font(PlayLogUI.itemTitle).foregroundStyle(.white)
-                .lineLimit(3).minimumScaleFactor(0.72).shadow(radius:3).padding(6)
+            if showTitle {
+                Text(title).multilineTextAlignment(.center).font(PlayLogUI.itemTitle).foregroundStyle(.white)
+                    .lineLimit(3).minimumScaleFactor(0.72).shadow(radius:3).padding(6)
+            }
         }
     }
 }
@@ -266,7 +269,7 @@ struct GameCover:View {
     var body:some View {
         let paths=GameImages.sources(source,steam:steam,shape:shape,extra:extra)
         Color.clear.overlay {
-            PublicArtwork(url:paths.first,alternatives:Array(paths.dropFirst()),resolution:resolution ?? (shape == .hero ? .hero:.display)) {GamePrint(title:placeholderTitle ? title:"")}
+            PublicArtwork(url:paths.first,alternatives:Array(paths.dropFirst()),resolution:resolution ?? (shape == .hero ? .hero:.display)) {GamePrint(title:title,showTitle:placeholderTitle)}
         }.clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
 }

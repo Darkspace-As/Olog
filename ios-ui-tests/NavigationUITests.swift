@@ -128,6 +128,92 @@ final class NavigationUITests: XCTestCase {
         }
     }
 
+    @MainActor private func assertComputerShelf(_ app:XCUIApplication) {
+        for title in ["成就","提醒","统计","档案"] {
+            XCTAssertTrue(app.buttons["computer.tool."+title].waitForExistence(timeout:8),title)
+        }
+        for title in ["拥有游戏","完美通关","我的评分"] {
+            XCTAssertTrue(app.segmentedControls.buttons[title].waitForExistence(timeout:8),title)
+        }
+        XCTAssertTrue(app.textFields["computer.search"].waitForExistence(timeout:8))
+        for title in ["名称","总时长","两周时长","成就"] {
+            XCTAssertTrue(app.buttons["computer.sort."+title].waitForExistence(timeout:8),title)
+        }
+    }
+
+    @MainActor func testComputerShelfToolsAndSorts() {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments.append("-PlayLogComputerShelfTest")
+        app.launch()
+        selectRoot(app,"我的")
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        assertComputerShelf(app)
+        let row="computer.game.fixture:game"
+        XCTAssertTrue(app.buttons[row].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["computer.card.fixture:game"].exists)
+        evidence(app,"computer-with-games")
+        for title in ["成就","提醒","统计","档案"] {
+            tap(app,"computer.tool."+title)
+            expectPage(app,"本地"+title)
+            evidence(app,"computer-tool-"+title)
+            back(app)
+            expectRoot(app,"我的")
+        }
+        tap(app,"computer.sort.两周时长")
+        XCTAssertEqual(app.buttons["computer.sort.两周时长"].value as? String,"降序")
+        tap(app,"computer.sort.两周时长")
+        XCTAssertEqual(app.buttons["computer.sort.两周时长"].value as? String,"升序")
+        tap(app,"完美通关")
+        XCTAssertTrue(app.buttons[row].waitForExistence(timeout:8))
+        tap(app,"我的评分")
+        XCTAssertTrue(app.buttons["computer.sort.评分"].waitForExistence(timeout:8))
+        tap(app,"拥有游戏")
+        let field=app.textFields["computer.search"]
+        field.tap()
+        field.typeText("ZZZ-No-Such-Game-775")
+        XCTAssertTrue(app.staticTexts["没有匹配的游戏"].waitForExistence(timeout:8))
+        tap(app,"清空搜索")
+        field.tap()
+        field.typeText("\n")
+        tap(app,row)
+        expectPage(app,"Orbit 01")
+        XCTAssertTrue(app.buttons["computer.rating"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["computer.detail.medals"].exists)
+        XCTAssertTrue(app.buttons["computer.detail.alert"].exists)
+        XCTAssertTrue(app.buttons["computer.detail.note"].exists)
+        evidence(app,"computer-game-detail")
+        tap(app,"computer.detail.medals")
+        expectPage(app,"本地成就")
+        back(app)
+        tap(app,"computer.detail.note")
+        expectPage(app,"本机手记")
+        back(app)
+        XCTAssertTrue(app.buttons["computer.rating"].waitForExistence(timeout:8))
+        back(app)
+        expectRoot(app,"我的")
+        tap(app,"profile.space")
+        tap(app,"平台游戏")
+    }
+
+    @MainActor func testComputerEmptyShelf() {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments.append("-PlayLogEmptyComputerTest")
+        app.launch()
+        selectRoot(app,"我的")
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        assertComputerShelf(app)
+        XCTAssertTrue(app.staticTexts["暂无本地游戏"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'computer.game.'")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["computer.import"].exists)
+        evidence(app,"computer-without-games")
+        tap(app,"profile.space")
+        tap(app,"平台游戏")
+    }
+
     @MainActor func testProfileSpaceSwitch() {
         let app=launch()
         selectRoot(app,"我的")
@@ -136,6 +222,7 @@ final class NavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["computer.import"].waitForExistence(timeout:8))
         XCTAssertFalse(app.buttons["profile.accounts"].exists)
         XCTAssertFalse(app.buttons["library.versions"].exists)
+        assertComputerShelf(app)
         evidence(app,"profile-computer")
         tap(app,"computer.import")
         XCTAssertTrue(app.navigationBars["PC 游戏档案"].waitForExistence(timeout:8))
