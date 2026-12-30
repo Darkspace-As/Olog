@@ -47,14 +47,19 @@ struct ComputerSnapshot {
             },by:\.game_id)
             let saves=Dictionary(grouping:archive.save_versions.values.map(\.row),by:\.game_id)
             let sheets=Dictionary(grouping:(archive.achievements ?? [:]).values.map(\.row),by:\.game_id)
-            for game in archive.gameList {
+            // The finished snapshot is sorted once by activity then stable ID.
+            // Sorting every device by localized title here discards that work.
+            for record in archive.games.values {
+                let game=record.row
                 let sessions=plays[game.id] ?? []
                 let links=Set((products[game.id] ?? []).compactMap { value -> GroupMember? in
                     guard ["Steam","Epic","GOG"].contains(value.provider),!value.product_id.isEmpty else {return nil}
                     return GroupMember(platform:value.provider.lowercased(),appId:value.product_id)
                 })
                 let images=media[game.id] ?? []
-                let thumb=images.filter{$0.thumbnail != nil}.max{$0.created_at<$1.created_at}?.thumbnail
+                let thumb=images.lazy.filter{$0.thumbnail != nil}.max {
+                    $0.created_at==$1.created_at ? $0.id<$1.id:$0.created_at<$1.created_at
+                }?.thumbnail
                 let ms=sessions.reduce(Int64(0)) { sum,item in
                     let (value,overflow)=sum.addingReportingOverflow(item.observed_run_ms)
                     return overflow ? Int64.max:value

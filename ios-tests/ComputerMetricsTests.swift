@@ -217,4 +217,63 @@ final class ComputerMetricsTests: XCTestCase {
         XCTAssertEqual(try ComputerBackup.read(folder),result)
     }
 
+    func testTimelineSeparatesPartialAndHiddenRecords() throws {
+        let item=game("A","pc",ms:nil)
+        let a=AgentAsset(id:"img",game_id:"g",kind:"screenshot",sha256:"",file_ext:"png",bytes:100,
+                         created_at:100,installation_id:nil,profile_id:nil,session_id:nil,object:nil,thumbnail:nil)
+        let s=AgentSave(id:"save",game_id:"g",source_id:"src",created_at:99,total_bytes:0,file_count:0,files:[])
+        let award=AgentMedal(id:"locked",name:"秘密",description:"",progress:"",state:"locked",hidden:true,
+                             observed_at:100,unlocked_at:nil)
+        let unlocked=AgentMedal(id:"won",name:"完成",description:"",progress:"",state:"unlocked",hidden:false,
+                                observed_at:100,unlocked_at:nil)
+        let page=AgentMedalSheet(game_id:"g",profile_id:"p",product_id:"1",source:"cache",observed_at:100,
+                                 read_at:101,earned:1,total:2,complete:true,entries:[award,unlocked])
+        let archive=AgentDeviceArchive(achievements:["m":AgentRecord(cursor:1,row:page)],
+            games:item.archive.games,installations:[:],products:[:],
+            sessions:["s":AgentRecord(cursor:1,row:session(1000,5000,200))],
+            assets:["img":AgentRecord(cursor:1,row:a)],media_events:[:],
+            save_versions:["save":AgentRecord(cursor:1,row:s)],steam_history:[:],steam_builds:[:],
+            steam_shortcuts:[:],steam_details:[:],legacy:[:])
+        let index=AgentArchiveIndex(version:1,receipts:[:],cursors:[:],devices:["pc":archive])
+        let info=ComputerHistory(work:GameEditionSet(id:"w",title:"A",local:ComputerSnapshot.make(index,receipts:[]).games),source:.all)
+        XCTAssertNil(info.distinctMS)
+        XCTAssertEqual(info.events.count,4)
+        XCTAssertFalse(info.events.contains{$0.id.hasSuffix("locked")})
+        XCTAssertEqual(info.days.last?.events.first?.at,0)
+        let image=try XCTUnwrap(info.events.first{$0.id.hasSuffix("img")})
+        guard case .image(_,let asset,let archived)=image.kind else {return XCTFail("no capture")}
+        XCTAssertNil(asset.object)
+        XCTAssertTrue(archived)
+        XCTAssertEqual(image.at,100000)
+    }
+
+    func testBackupIntegrityAndUnknownSchema() throws {
+        let bytes=try ComputerBackup(ratings:["pc:g":8]).export()
+        var object=try XCTUnwrap(JSONSerialization.jsonObject(with:bytes) as? [String:Any])
+        object["version"]=0
+        XCTAssertThrowsError(try ComputerBackup.decode(JSONSerialization.data(withJSONObject:object)))
+        object["version"]=1
+        object["checksum"]="wrong"
+        XCTAssertThrowsError(try ComputerBackup.decode(JSONSerialization.data(withJSONObject:object)))
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:folder)}
+        let empty=try ComputerBackup.read(folder)
+        try Data("other file".utf8).write(to:folder.appendingPathComponent("old.txt"))
+        XCTAssertThrowsError(try empty.restore(ComputerBackup(ratings:["pc:g":8]),in:folder))
+        XCTAssertEqual(try String(contentsOf:folder.appendingPathComponent("old.txt"),encoding:.utf8),"other file")
+    }
+    func testStableDeviceOrderAndUndatedGames() {
+        let first=game("Same","b",ms:1000)
+        let empty=game("Same","a",ms:nil)
+        let records=["a":empty.archive,"c":first.archive,"b":first.archive,"d":empty.archive]
+        for _ in 0..<5 {
+            let inputs=Dictionary(uniqueKeysWithValues:records.shuffled().map{($0.key,$0.value)})
+            let index=AgentArchiveIndex(version:1,receipts:[:],cursors:[:],devices:inputs)
+            let result=ComputerSnapshot.make(index,receipts:[])
+            XCTAssertEqual(result.games.map(\.id),["b:g","c:g","a:g","d:g"])
+            XCTAssertEqual(result.activity.map(\.id),result.activity.map(\.id).sorted())
+            XCTAssertEqual(Set(result.activity.map(\.id)).count,2)
+            XCTAssertEqual(result.supplement([]).count,1)
+        }
+    }
 }
