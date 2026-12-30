@@ -686,9 +686,17 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
         }
     }
 
+    private var profileRows:[Session] {
+        let readable=playerScope==toolScope && toolScope != nil && !playerReadError
+        let prefs=PlayerPreferences.decode(playerPreferences)
+        let hidden=readable ? players.filter{prefs.hidden.contains($0.id)}:[]
+        let visible=ShelfSelection.visibleRows(rows.filter{!ProjectionReceiptBackup.validID($0.id)},hiding:hidden)
+        return readable ? visible:visible.filter{($0.account ?? "").isEmpty}
+    }
+
     private var profileActions:some View {
         let linked=playerScope==toolScope && toolScope != nil && !playerReadError
-        let source=rows.filter{$0.deleted != true}
+        let source=profileRows.filter{$0.deleted != true}
         let columns=Array(repeating:GridItem(.flexible(),spacing:3),count:textSize.isAccessibilitySize ? 1:(textSize >= .xxLarge ? 2:4))
         return LazyVGrid(columns:columns,spacing:3) {
             PlayLogRootLink {
@@ -720,6 +728,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
 
     @AppStorage("playlog.profile.space.v1") private var profileSpace=ProfileSpace.platform
     @State private var computers=ComputerSnapshot()
+    @StateObject private var computerPersonal=ComputerPersonal()
     @State private var computerRevision=0
     @State private var computerPlays=[Session]()
     private var activityRows:[Session] {rows.filter{$0.deleted != true}+computerPlays}
@@ -736,6 +745,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             let hidden=current ? players.filter{prefs.hidden.contains($0.id)}:[]
             let platformRows=rows.filter{!ProjectionReceiptBackup.validID($0.id)}
             let shown=ShelfSelection.visibleRows(platformRows,hiding:hidden)
+            let profileRows=current && !playerReadError ? shown:shown.filter{($0.account ?? "").isEmpty}
             Group {
               switch profileSpace {
               case .platform:
@@ -767,8 +777,8 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                       })
                 .id(toolScope)
               case .combined:
-                CombinedCollection(context:GameContext(rows:shown,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
-                                   games:computers.games,groups:versionGroups.snapshot.groups)
+                CombinedCollection(context:GameContext(rows:profileRows,base:connected ? URL(string:host):nil,key:key,archive:archiveId),
+                                   games:computers.games,groups:versionGroups.snapshot.groups,ledgerScope:toolScope)
                     .id(computers.revision)
                     .toolbar {ToolbarItem(placement:.topBarTrailing){profileSettings}}
               case .computer:
@@ -786,7 +796,6 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
             }
              .modifier(PlayLogPageSurface()).modifier(PlayLogPageChrome(title:"我的",root:true))
              .toolbar {ToolbarItem(placement:.principal){ProfileSpaceMenu(selection:$profileSpace)}}
-             .task(id:[toolScope ?? "",String(playerReload)]) {await loadPlayers(toolScope)}
              .onChange(of:path.wrappedValue.count) { old,new in
                  if old > 0 && new == 0 {
                      playerReload += 1
@@ -988,6 +997,10 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     private var computerUpdates:some View {
         journalUpdates
             .environment(\.computerLibrary,computers)
+            .modifier(ComputerDataScope(snapshot:computers,visible:profileRows,
+                catalogue:playerScope==toolScope && toolScope != nil && !playerReadError ? playerCatalogue:CatalogueVersionIndex([])))
+            .environmentObject(computerPersonal)
+            .task(id:[toolScope ?? "",String(playerReload)]) {await loadPlayers(toolScope)}
             .onReceive(NotificationCenter.default.publisher(for:Notification.Name.computerVaultChanged)) { _ in
                 computerRevision += 1
             }

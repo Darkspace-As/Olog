@@ -318,6 +318,21 @@ struct AccountPriceInput:Equatable {
             publicPrices=restored.filter{$0.key>0 && (0...100_000_000).contains($0.value.cents) && $0.value.checked<=Date()}
         }
     }
+    func steamQuote(_ id:Int)->Int? {publicPrices[id]?.cents}
+    func steamQuoteIsRecent(_ id:Int)->Bool {
+        guard let checked=publicPrices[id]?.checked else {return false}
+        return checked.timeIntervalSinceNow >= -21600
+    }
+    func rememberSteamQuotes(_ received:[Int:Int]) {
+        let now=Date()
+        if !received.isEmpty {
+            for (id,cents) in received {publicPrices[id]=Quote(cents:cents,checked:now)}
+            if publicPrices.count>10000 {
+                publicPrices=Dictionary(uniqueKeysWithValues:publicPrices.sorted{$0.value.checked>$1.value.checked}.prefix(10000).map{($0.key,$0.value)})
+            }
+            if let defaults,let data=try? JSONEncoder().encode(publicPrices) {defaults.set(data,forKey:key)}
+        }
+    }
     private func current(_ input:AccountPriceInput)->[Int:Int] {
         var prices=[Int:Int]()
         for product in input.products {
@@ -365,13 +380,7 @@ struct AccountPriceInput:Equatable {
         }
         guard latest[input.player]==request,!Task.isCancelled else {throw CancellationError()}
         let now=Date()
-        if !received.isEmpty {
-            for (id,cents) in received {publicPrices[id]=Quote(cents:cents,checked:now)}
-            if publicPrices.count>10000 {
-                publicPrices=Dictionary(uniqueKeysWithValues:publicPrices.sorted{$0.value.checked>$1.value.checked}.prefix(10000).map{($0.key,$0.value)})
-            }
-            if let defaults,let data=try? JSONEncoder().encode(publicPrices) {defaults.set(data,forKey:key)}
-        }
+        rememberSteamQuotes(received)
         entries[input.player]=Entry(input:input,value:next,completed:now)
         return next
     }

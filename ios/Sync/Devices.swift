@@ -273,16 +273,20 @@ private actor PurchaseFiles {
         guard ledger.valid else {throw Failure.damaged}
         return ledger
     }
-    func save(_ scope:String,original:GamePurchases,id:String,amount:Int?)throws->GamePurchases {
+    func save(_ scope:String,original:GamePurchases,id:String,amount:Int?,kind:GamePurchases.Access?=nil)throws->GamePurchases {
         var next=try load(scope)
         guard next==original else {throw Failure.changed}
-        next.amounts[id]=amount
+        next.record(id,amount:amount,kind:kind)
         guard next.valid else {throw Failure.damaged}
         let url=file(scope)
         try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
         try JSONEncoder().encode(next).write(to:url,options:[.atomic,.completeFileProtection])
         return next
     }
+}
+
+extension GamePurchases {
+    static func local(_ scope:String) async throws ->Self {try await PurchaseFiles.shared.load(scope)}
 }
 
 private struct GameAssetView:View {
@@ -342,7 +346,7 @@ private struct GameAssetView:View {
                 PurchaseEditor(rows:stats.copies,scope:scope,original:ledger) {updated in
                     self.ledger=updated
                 }
-            } label:{Label(stats.paidCount>0 ? "管理实付记录":"记录实付金额",systemImage:"receipt")}
+            } label:{Label("获取方式与实付记录",systemImage:"receipt")}
         } else if failed {
             Button("消费记录读取失败，重试"){reload+=1}
         } else {ProgressView()}
@@ -379,30 +383,33 @@ private struct PurchaseEditor:View {
     @State private var ledger:GamePurchases?
     @State private var query=""
     @State private var recorded=false
+    @State private var kind=GamePurchases.Access.purchased
+    @State private var replaceAmount=false
     @State private var editing:Session?
     @State private var amount=""
     @State private var saving=false
     @State private var confirmDelete=false
     @State private var failed=false
     private var data:GamePurchases {ledger ?? original}
-    private func save(_ row:Session,_ value:Int?) {
+    private func save(_ row:Session,_ value:Int?,kind:GamePurchases.Access?=nil) {
         guard !saving else {return}
         saving=true
         Task {
             defer {saving=false}
             do {
-                let next=try await PurchaseFiles.shared.save(scope,original:data,id:row.id,amount:value)
+                let next=try await PurchaseFiles.shared.save(scope,original:data,id:row.id,amount:value,kind:kind)
                 ledger=next;update(next);editing=nil
             } catch {failed=true}
         }
     }
     var body:some View {
-        let items=rows.filter{(!recorded || data.amounts[$0.id] != nil) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query))}
+        let items=rows.filter{(!recorded || data.amounts[$0.id] != nil || data.access?[$0.id] != nil) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query))}
         List {
             Toggle("仅看已记录",isOn:$recorded)
             ForEach(items) { row in
                 Button {
                     amount=data.amounts[row.id].map{String(format:"%.2f",Double($0)/100)} ?? ""
+                    kind=data.access?[row.id] ?? .purchased
                     editing=row
                 } label:{
                     HStack {
@@ -411,7 +418,7 @@ private struct PurchaseEditor:View {
                             Text([row.platform,row.account ?? ""].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(data.amounts[row.id].map(currency) ?? "未记录").foregroundStyle(Color.accentColor)
+                        Text(data.amounts[row.id].map(currency) ?? data.source(row.id)).foregroundStyle(Color.accentColor)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
@@ -421,22 +428,34 @@ private struct PurchaseEditor:View {
              NavigationStack {
                  Form {
                      Section(row.title) {
-                         TextField("人民币金额",text:$amount).keyboardType(.decimalPad)
-                         if !amount.isEmpty && GamePurchases.cents(amount)==nil {
-                             Text("请输入 0 至 999999.99 元，最多两位小数").font(.caption).foregroundStyle(.secondary)
+                         Picker("获取方式",selection:$kind) {
+                             ForEach(GamePurchases.Access.allCases,id:\.self) {Text($0.rawValue).tag($0)}
+                         }
+                         if kind == .purchased {
+                             TextField("实付金额（元，可留空）",text:$amount).keyboardType(.decimalPad)
+                             if !amount.isEmpty && (GamePurchases.cents(amount) ?? 0)<=0 {
+                                 Text("请输入大于零的金额，最多两位小数").font(.caption).foregroundStyle(.secondary)
+                             }
                          }
                      }
-                     if data.amounts[row.id] != nil {
+                     if data.amounts[row.id] != nil || data.access?[row.id] != nil {
                          Button("移除这笔记录",role:.destructive){confirmDelete=true}
                      }
-                 }.navigationTitle("实付金额").navigationBarTitleDisplayMode(.inline)
+                 }.navigationTitle("获取方式与实付").navigationBarTitleDisplayMode(.inline)
                   .toolbar {
                       ToolbarItem(placement:.cancellationAction){Button("取消"){editing=nil}}
                       ToolbarItem(placement:.confirmationAction){
-                          Button("保存"){if let value=GamePurchases.cents(amount){save(row,value)}}
-                              .disabled(GamePurchases.cents(amount)==nil)
+                          Button("保存"){
+                              if kind == .purchased && !amount.isEmpty {save(row,GamePurchases.cents(amount),kind:kind)}
+                              else if data.amounts[row.id] != nil {replaceAmount=true}
+                              else {save(row,nil,kind:kind)}
+                          }.disabled(kind == .purchased && !amount.isEmpty && (GamePurchases.cents(amount) ?? 0)<=0)
                       }
                   }.disabled(saving)
+                  .confirmationDialog("更改来源将移除原实付金额",isPresented:$replaceAmount,titleVisibility:.visible){
+                      Button("更改并移除金额",role:.destructive){save(row,nil,kind:kind)}
+                      Button("取消",role:.cancel){}
+                  }
                   .confirmationDialog("移除这笔记录？",isPresented:$confirmDelete,titleVisibility:.visible){
                       Button("移除",role:.destructive){save(row,nil)}
                   }.alert("保存失败，请返回游戏资产重新读取",isPresented:$failed){Button("好",role:.cancel){}}
