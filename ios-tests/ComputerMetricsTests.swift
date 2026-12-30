@@ -158,4 +158,63 @@ final class ComputerMetricsTests: XCTestCase {
         XCTAssertThrowsError(try ComputerNoteFile(url: link).read())
         XCTAssertThrowsError(try ComputerNoteFile(url: link).save("", expecting: "新手记"))
     }
+    func testSplitAndManualAssociation() {
+        let a=game("A","1",ms:1000), b=game("A","2",ms:2000,product:nil)
+        let online=Session(id:"x",title:"A",platform:"Steam",device:"",start:0,end:0,rev:1,kind:"library",appId:"50")
+        let changes:[String:LocalEditionChoice]=[a.id:.separate,b.id:.product(GroupMember(platform:"steam",appId:"50"))]
+        let list=GameEditionSet.catalogue([online],groups:[],games:[a,b],choices:changes)
+        XCTAssertEqual(list.count,2)
+        XCTAssertEqual(list.first{!$0.online.isEmpty}?.local.first?.id,b.id)
+        XCTAssertEqual(GameEditionSet.catalogue([],groups:[],games:[a,b],choices:changes).count,2)
+        XCTAssertEqual(GameEditionSet.catalogue([online],groups:[],games:[a,b]).first{!$0.online.isEmpty}?.local.first?.id,a.id)
+    }
+
+    func testCrossMidnightOverlapAndSource() throws {
+        var cal=Calendar(identifier:.gregorian)
+        cal.timeZone=try XCTUnwrap(TimeZone(secondsFromGMT:0))
+        let midnight=1_728_000_000
+        let row=Session(id:"x",title:"A",platform:"Steam",device:"",start:midnight-1800,end:midnight+1800,rev:1)
+        var overlapping=row
+        overlapping.id="y"; overlapping.start+=900
+        let work=GameEditionSet(id:"w",title:"A",sessions:[row,overlapping])
+        let history=ComputerHistory(work:work,source:.all,calendar:cal)
+        XCTAssertEqual(history.distinctMS,3_600_000)
+        XCTAssertEqual(history.days.map(\.distinctMS),[1_800_000,1_800_000])
+        let second=try XCTUnwrap(history.days.first?.events.first)
+        XCTAssertEqual(second.at,Int64(midnight)*1000)
+        XCTAssertEqual(second.through,second.at+1_800_000)
+        XCTAssertTrue(ComputerHistory(work:work,source:.local).days.isEmpty)
+        let pc=game("同名","pc",ms:5400000)
+        let history2=ComputerHistory(work:GameEditionSet(id:"pc",title:"A",local:[pc]),source:.local,notes:[pc.id:now])
+        XCTAssertEqual(history2.events.count,2)
+        XCTAssertEqual(history2.distinctMS,5400000)
+    }
+
+    func testPhoneBackupIsAdditiveAndBounded() throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:folder)}
+        let empty=try ComputerBackup.read(folder)
+        let a=String(repeating:"a",count:64), b=String(repeating:"b",count:64)
+        let old=ComputerBackup(ratings:["pc:g":9],notes:[a:.init(text:"",modified:1_700_000_000)])
+        let incoming=ComputerBackup(ratings:["pc:g":3,"pc2:g":6],
+            notes:[a:.init(text:"旧版",modified:100),b:.init(text:String(repeating:"中文手记",count:8192),modified:1_700_000_001)])
+        let bytes=try incoming.export()
+        let restored=try ComputerBackup.decode(bytes)
+        XCTAssertEqual(incoming,restored)
+        XCTAssertThrowsError(try ComputerBackup.decode(bytes.dropLast()))
+        XCTAssertThrowsError(try ComputerBackup(notes:["../test":.init(text:"",modified:100)]).export())
+        XCTAssertThrowsError(try ComputerBackup(ratings:["pc:g":11]).export())
+        try empty.restore(old,in:folder)
+        XCTAssertThrowsError(try empty.restore(incoming,in:folder))
+        XCTAssertEqual(try ComputerBackup.read(folder),old)
+        XCTAssertEqual(old.conflicts(with:restored),2)
+        try old.restore(restored,in:folder)
+        let result=try ComputerBackup.read(folder)
+        XCTAssertEqual(result.ratings,["pc:g":9,"pc2:g":6])
+        XCTAssertEqual(result.notes[a]?.text,"")
+        XCTAssertEqual(result.notes[b],incoming.notes[b])
+        try result.restore(restored,in:folder)
+        XCTAssertEqual(try ComputerBackup.read(folder),result)
+    }
+
 }

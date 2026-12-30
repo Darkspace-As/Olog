@@ -68,6 +68,7 @@ private struct CollectionSearch:View {
 
 private struct CollectionRow:View {
     let item:GameEditionSet
+    let ledger:GamePurchases?
     @Environment(\.dynamicTypeSize) private var size
 
     private var platformTime:String? {
@@ -96,6 +97,14 @@ private struct CollectionRow:View {
                     if item.count>1 {
                         Text("\(item.count) 个版本").font(.caption2.bold()).foregroundStyle(.tint)
                             .padding(.horizontal,6).padding(.vertical,3).background(.tint.opacity(0.09),in:.capsule)
+                    }
+                }
+                if let ledger {
+                    let labels=Set(item.online.map { row in
+                        ledger.source(row.id)+(ledger.amounts[row.id].map{" · "+computerMoney($0)} ?? "")
+                    }).subtracting(["平台库"])
+                    if !labels.isEmpty {
+                        Text(labels.sorted().joined(separator:" · ")).font(.caption2.weight(.medium)).foregroundStyle(.tint)
                     }
                 }
                 if !times.isEmpty {Text(times).font(PlayLogUI.columnFont).foregroundStyle(.secondary)}
@@ -149,12 +158,21 @@ struct CombinedCollection:View {
     let context:GameContext
     let games:[ComputerGame]
     let groups:[GameGroup]
+    let ledgerScope:String?
+    @AppStorage private var mappings:Data
+    @State private var ledger:GamePurchases?
+    @State private var readFailed=false
+    init(context:GameContext,games:[ComputerGame],groups:[GameGroup],ledgerScope:String?) {
+        self.context=context; self.games=games; self.groups=groups; self.ledgerScope=ledgerScope
+        let key=agentHash(Data((ledgerScope ?? "unavailable").utf8))
+        _mappings=AppStorage(wrappedValue:Data(),"playlog.pc.editions."+key)
+    }
     @State private var query=""
     @State private var scope=EditionScope.all
     @State private var loaded:Input?
     @State private var catalogue=[GameEditionSet]()
     var body:some View {
-        let request=Input(rows:context.rows,groups:groups)
+        let request=Input(rows:context.rows,groups:groups,choices:mappings)
         let works=loaded==request ? catalogue:[]
         let filtered=works.filter { work in
             guard scope.includes(work) else {return false}
@@ -179,46 +197,91 @@ struct CombinedCollection:View {
                     }
                 }.pickerStyle(.segmented).frame(minHeight:44)
                 CollectionSearch(query:$query)
+                if readFailed {Label("获取方式读取失败",systemImage:"exclamationmark.triangle").font(.footnote)}
+                if !mappings.isEmpty && request.overrides==nil {Text("关联记录无法读取，本地版本已暂时分开显示").font(.footnote)}
                 if loaded != request {ProgressView().frame(maxWidth:.infinity)}
                 else if filtered.isEmpty {GameStateView(catalogue.isEmpty ? "暂无游戏":"没有匹配的游戏",systemImage:"books.vertical")}
                 ForEach(filtered) { item in
                     PlayLogRootLink {
-                        EditionsDestination(item:item,context:context)
+                        EditionsDestination(item:item,context:context,ledgerScope:ledgerScope)
                     } label:{
-                        CollectionRow(item:item)
+                        CollectionRow(item:item,ledger:ledger)
                     }.buttonStyle(.plain).accessibilityIdentifier("combined.work")
                 }
             }.padding(.horizontal,PlayLogUI.pageMargin).padding(.vertical,8)
         }.scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            if !games.isEmpty && ledgerScope != nil {
+                ToolbarItem(placement:.topBarLeading) {
+                    PlayLogRootLink {
+                        ComputerMatchList(games:games,rows:context.rows,data:$mappings)
+                    } label:{Label("本地版本关联",systemImage:"link")}
+                    .accessibilityIdentifier("combined.links")
+                }
+            }
+        }
+        .task(id:ledgerScope) {
+            ledger=nil;readFailed=false
+            guard let ledgerScope else {return}
+            do {
+                let saved=try await GamePurchases.local(ledgerScope)
+                if !Task.isCancelled {ledger=saved}
+            } catch {if !Task.isCancelled {readFailed=true}}
+        }
         .task(id:request) {
             let entries=context.rows,links=groups,computer=games
             let list=await Task.detached(priority:.userInitiated) {
-                GameEditionSet.catalogue(entries,groups:links,games:computer)
+                GameEditionSet.catalogue(entries,groups:links,games:computer,choices:request.overrides ?? Dictionary(uniqueKeysWithValues:computer.map{($0.id,LocalEditionChoice.separate)}))
             }.value
             if !Task.isCancelled {catalogue=list;loaded=request}
         }
     }
-    private struct Input:Equatable {let rows:[Session],groups:[GameGroup]}
+    private struct Input:Equatable {
+        let rows:[Session],groups:[GameGroup],choices:Data
+        var overrides:[String:LocalEditionChoice]? {ComputerMatchList.decode(choices)}
+    }
 }
 
 private struct EditionsDestination:View {
     let item:GameEditionSet
     let context:GameContext
+    let ledgerScope:String?
+    @EnvironmentObject private var personal:ComputerPersonal
+    @State private var ledger:GamePurchases?
     var body:some View {
+        content.task(id:ledgerScope) {
+            ledger=nil
+            guard let ledgerScope else {return}
+            let value=try? await GamePurchases.local(ledgerScope)
+            if !Task.isCancelled {ledger=value}
+        }
+    }
+    @ViewBuilder private var content:some View {
         if item.count==1,let version=item.online.first {
-            HomeGameDetail(row:version,context:context)
+            HomeGameDetail(row:version,context:context,ledger:ledger,work:item.count==1 ? item:nil)
         } else if item.count==1,let game=item.local.first {
             ComputerDetail(item:game)
         } else {
             List {
+                Section {
+                    NavigationLink {
+                        ComputerTimeline(work:item)
+                    } label:{Label("游玩时间线",systemImage:"clock.arrow.circlepath")}
+                    .accessibilityIdentifier("combined.timeline")
+                }
                 if !item.online.isEmpty {
                     Section("平台版本") {
                         ForEach(item.online) { version in
                             NavigationLink {
-                                HomeGameDetail(row:version,context:context)
+                                HomeGameDetail(row:version,context:context,ledger:ledger,work:item.count==1 ? item:nil)
                             } label:{
                                 VStack(alignment:.leading,spacing:5) {
                                     Text(version.title).font(.headline)
+                                    if let ledger {
+                                        let price=ledger.amounts[version.id].map{computerMoney($0)} ?? ""
+                                        Text([ledger.source(version.id),price].filter{!$0.isEmpty}.joined(separator:" · "))
+                                            .font(.caption.weight(.medium)).foregroundStyle(.tint)
+                                    }
                                     Text([version.platform,version.account ?? ""].filter{!$0.isEmpty}.joined(separator:" · "))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
@@ -232,12 +295,114 @@ private struct EditionsDestination:View {
                             NavigationLink {
                                 ComputerDetail(item:version)
                             } label:{
-                                ComputerRecordRow(item:version,detail:computerHours(version.totalMS))
+                                ComputerRecordRow(item:version,detail:computerHours(version.totalMS)+(personal.ratings[version.id].map{" · ★ \($0)/10"} ?? ""))
                             }
                         }
                     }
                 }
             }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:item.title))
+        }
+    }
+}
+
+private struct ComputerMatchList:View {
+    let games:[ComputerGame],rows:[Session]
+    @Binding var data:Data
+    @State private var query=""
+    @State private var editing:ComputerGame?
+    @State private var undo:(Data,Data)?
+    @State private var failure=false
+
+    nonisolated static func decode(_ data:Data)->[String:LocalEditionChoice]? {
+        if data.isEmpty {return [:]}
+        return try? JSONDecoder().decode([String:LocalEditionChoice].self,from:data)
+    }
+
+    private func choose(_ game:ComputerGame,_ choice:LocalEditionChoice?) {
+        guard var map=Self.decode(data) else {failure=true;return}
+        map[game.id]=choice
+        guard let encoded=try? JSONEncoder().encode(map),encoded.count<=1_000_000 else {failure=true;return}
+        undo=(data,encoded)
+        data=encoded
+        editing=nil
+    }
+    private func label(_ game:ComputerGame,_ choices:[String:LocalEditionChoice],_ products:[GroupMember:Session])->String {
+        switch choices[game.id] {
+        case nil:return "自动匹配"
+        case .separate:return "单独显示"
+        case .product(let product):return products[product]?.title ?? "关联版本不可见"
+        }
+    }
+    var body:some View {
+        let targets=ComputerMatchList.products(rows)
+        let map=Self.decode(data)
+        List {
+            if let undo,undo.1==data {
+                Button("撤销上次关联调整"){data=undo.0;self.undo=nil}
+            }
+            if let map {
+                ForEach(games.filter{query.isEmpty || $0.game.title.localizedStandardContains(query)}) { game in
+                    Button {editing=game} label:{
+                        ComputerRecordRow(item:game,detail:label(game,map,targets))
+                    }.buttonStyle(.plain)
+                }
+            } else {Text("无法读取已有版本关联")}
+        }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"本地版本关联"))
+            .searchable(text:$query,prompt:"搜索本地游戏")
+            .sheet(item:$editing) { game in
+                ComputerMatchPicker(game:game,products:targets,current:map?[game.id]) { choice in choose(game,choice) }
+                .alert("无法保存版本关联",isPresented:$failure){Button("好",role:.cancel){}}
+            }
+    }
+    private static func products(_ rows:[Session])->[GroupMember:Session] {
+        let identity=GameIdentity(rows)
+        var targets=[GroupMember:Session]()
+        for row in rows where row.kind=="library" && row.deleted != true {
+            guard let raw=row.appId else {continue}
+            let id=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !id.isEmpty else {continue}
+            if let key=identity.member(row) {targets[key]=row}
+        }
+        return targets
+    }
+}
+
+private struct ComputerMatchPicker:View {
+    let game:ComputerGame
+    let products:[GroupMember:Session]
+    let current:LocalEditionChoice?
+    let choose:(LocalEditionChoice?)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var search=""
+    var body:some View {
+        let matches=products.keys.filter{key in
+            search.isEmpty || key.appId==search || products[key]?.title.localizedStandardContains(search)==true
+        }.sorted{(products[$0]?.title ?? "") < (products[$1]?.title ?? "")}
+        NavigationStack {
+            List {
+                Section {
+                    Button {choose(nil)} label:{Label("自动匹配",systemImage:current==nil ? "checkmark.circle.fill":"circle")}
+                    Button {choose(.separate)} label:{Label("单独显示",systemImage:current == .separate ? "checkmark.circle.fill":"circle")}
+                }
+                Section("关联到平台游戏") {
+                    ForEach(matches,id:\.self){ key in
+                        if let row=products[key] {
+                            Button {choose(.product(key))} label:{
+                                HStack {
+                                    VStack(alignment:.leading) {
+                                        Text(row.title)
+                                        Text(row.platform+" · "+key.appId).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if current == .product(key) {Image(systemName:"checkmark")}
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }.searchable(text:$search,prompt:"游戏名或商品编号")
+                .navigationTitle(game.game.title).navigationBarTitleDisplayMode(.inline)
+                .toolbar {ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
         }
     }
 }

@@ -21,6 +21,15 @@ def main():
             let storage=PurchaseFiles.shared
             let initial=try await storage.load("one")
             precondition(initial.amounts.isEmpty)
+            var provenance=initial
+            provenance.record("personal",amount:nil,kind:.purchased)
+            provenance.record("claim",amount:nil,kind:.claimed)
+            provenance.record("family",amount:nil,kind:.shared)
+            precondition(provenance.valid && provenance.amounts.isEmpty && provenance.source("claim")=="免费领取")
+            let migrated=try JSONDecoder().decode(GamePurchases.self,from:JSONEncoder().encode(provenance))
+            precondition(migrated==provenance && migrated.source("personal")=="个人购买")
+            provenance.record("family",amount:1200,kind:.shared)
+            precondition(!provenance.valid)
             let paid=try await storage.save("one",original:initial,id:"copy",amount:2599)
             let other=try await storage.load("two")
             let reloaded=try await storage.load("one")

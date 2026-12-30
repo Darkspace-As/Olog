@@ -307,6 +307,22 @@ struct HomeSnapshot {
 struct GamePurchases:Codable,Equatable {
     static let limit=99_999_999
     var amounts=[String:Int]()
+    // Optional for migration from the original amount-only ledger.
+    enum Access:String,Codable,CaseIterable {
+        case purchased="个人购买", claimed="免费领取", shared="家庭共享"
+    }
+    var access:[String:Access]?=nil
+    func source(_ id:String)->String {
+        if let type=access?[id] {return type.rawValue}
+        guard let cents=amounts[id] else {return "平台库"}
+        return cents>0 ? "已记实付":"零元记录"
+    }
+    mutating func record(_ id:String,amount:Int?,kind:Access?) {
+        amounts[id]=amount
+        var labels=access ?? [:]
+        labels[id]=kind
+        access=labels.isEmpty ? nil:labels
+    }
     static func cents(_ raw:String)->Int? {
         let amount=raw.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:",",with:".")
         let pieces=amount.split(separator:".",omittingEmptySubsequences:false)
@@ -318,7 +334,11 @@ struct GamePurchases:Codable,Equatable {
         return whole*100+(pieces[1].count==1 ? 10:1)*part
     }
     var valid:Bool {
-        amounts.count<=100_000 && amounts.allSatisfy{!$0.key.isEmpty && (0...Self.limit).contains($0.value)}
+        guard amounts.count<=100_000, amounts.allSatisfy({!$0.key.isEmpty && (0...Self.limit).contains($0.value)}) else {return false}
+        let labels=access ?? [:]
+        return labels.count<=100_000 && labels.allSatisfy{ id,value in
+            !id.isEmpty && (value == .purchased ? (amounts[id] ?? 1)>0:amounts[id]==nil)
+        }
     }
 }
 

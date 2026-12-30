@@ -141,6 +141,40 @@ final class NavigationUITests: XCTestCase {
         }
     }
 
+    @MainActor func testComputerMultipleDevices() {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments.append("-PlayLogMultipleDevicesTest")
+        app.launch()
+        selectRoot(app,"我的")
+        tap(app,"profile.space")
+        tap(app,"本地游戏")
+        let first="computer.game.Desktop:1245620"
+        XCTAssertTrue(app.buttons[first].waitForExistence(timeout:12))
+        XCTAssertTrue(app.buttons["computer.device"].exists)
+        tap(app,"computer.sort.名称")
+        tap(app,"computer.sort.总时长")
+        XCTAssertTrue(app.buttons[first].waitForExistence(timeout:8))
+        evidence(app,"computer-five-games")
+        tap(app,first)
+        expectPage(app,"艾尔登法环")
+        evidence(app,"computer-five-detail")
+        tap(app,"computer.detail.timeline")
+        expectPage(app,"游玩时间线")
+        evidence(app,"computer-five-timeline")
+        back(app)
+        back(app)
+        expectRoot(app,"我的")
+        tap(app,"computer.device")
+        tap(app,"电脑 Laptop")
+        XCTAssertTrue(app.buttons["computer.game.Laptop:offline"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons[first].exists)
+        evidence(app,"computer-laptop")
+        tap(app,"profile.space")
+        tap(app,"平台游戏")
+    }
+
+
     @MainActor func testComputerShelfToolsAndSorts() {
         continueAfterFailure=false
         let app=XCUIApplication()

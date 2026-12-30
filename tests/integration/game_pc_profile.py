@@ -33,6 +33,8 @@ def main():
         declaration("Sync/FolderSync.swift", "enum TransferDisk "),
         declaration("Agent/ComputerPersonal.swift", "struct ComputerRatingFile "),
         declaration("Agent/ComputerPersonal.swift", "struct ComputerNoteFile "),
+        (ROOT / "Agent/ComputerHistory.swift").read_text(),
+        (ROOT / "Agent/ComputerBackup.swift").read_text().split("import SwiftUI")[0],
         suite.replace("@testable import PlayLog", ""),
         "XCTMain([testCase([",
         *(f'    ("{key}", ComputerMetricsTests.{key}),' for key in methods),

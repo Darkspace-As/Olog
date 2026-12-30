@@ -18,6 +18,7 @@ SUITES = {
     ),
     "navigation-library": (
         "testComputerShelfToolsAndSorts",
+        "testComputerMultipleDevices",
         "testComputerEmptyShelf",
         "testLibraryToolbarAndReturn",
         "testDayStatisticsAndWishlistHierarchy",

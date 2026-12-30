@@ -112,7 +112,7 @@ struct ComputerCollection: View {
             }
         } art: {
             if let game = info.lines.first?.item { ComputerArt(item: game, hero: true) }
-        }.accessibilityIdentifier("computer.summary")
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("computer.summary")
     }
 
     private func highlights(_ info: ComputerOverview) -> some View {

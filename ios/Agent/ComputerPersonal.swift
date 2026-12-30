@@ -4,6 +4,7 @@ import UserNotifications
 /// Local edits are independent of the imported archive. Each write checks
 /// the version that the editor actually read, including clears.
 struct ComputerRatingFile {
+    static let writeLock=NSLock()
     let url: URL
     private static let limit = 2_000_000
     private let original: Data?
@@ -24,6 +25,8 @@ struct ComputerRatingFile {
     }
 
     func setting(_ key: String, value: Int?) throws -> Self {
+        ComputerRatingFile.writeLock.lock()
+        defer {ComputerRatingFile.writeLock.unlock()}
         guard value.map({ (1...10).contains($0) }) ?? true else { throw TransferFailure.invalid }
         var next = values
         next[key] = value
@@ -50,6 +53,8 @@ struct ComputerNoteFile {
     }
 
     func save(_ draft: String, expecting initial: String) throws {
+        ComputerRatingFile.writeLock.lock()
+        defer {ComputerRatingFile.writeLock.unlock()}
         guard try read() == initial else { throw TransferFailure.changedFile }
         let data = Data(draft.utf8)
         guard data.count <= 1_048_576 else { throw TransferFailure.large }
@@ -110,6 +115,7 @@ private struct ReminderFailure: LocalizedError {
     func resolve(_ games: [ComputerGame], visible: [Session], catalogue: CatalogueVersionIndex) async {
         covers = [:]
         quotes = [:]
+        guard !games.isEmpty else { return }
         let (matches, prices) = await Task.detached(priority: .userInitiated) {
             let products = Set(games.compactMap(\.product))
             var images = [GroupMember:Session](), amounts = [GroupMember:Int]()

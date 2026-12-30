@@ -372,6 +372,10 @@ struct ComputerDetail: View {
     private var history: some View {
         let sessions = item.observations.sorted { $0.start_ms > $1.start_ms }
         return Section("游玩记录") {
+            NavigationLink {
+                ComputerTimeline(work:GameEditionSet(id:item.id,title:item.game.title,local:[item]))
+            } label:{Label("游玩时间线",systemImage:"clock.arrow.circlepath")}
+                .accessibilityIdentifier("computer.detail.timeline")
             NavigationLink { AgentSessionList(sessions: sessions) } label: {
                 LabeledContent("全部场次", value: String(sessions.count))
             }.disabled(sessions.isEmpty).accessibilityIdentifier("computer.detail.sessions")
@@ -434,7 +438,7 @@ struct ComputerDetail: View {
         List {
             Section {
                 banner.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                    .accessibilityIdentifier("computer.detail.summary")
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("computer.detail.summary")
             }
             actions
             history

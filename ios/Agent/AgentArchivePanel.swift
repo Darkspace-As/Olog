@@ -162,6 +162,7 @@ struct AgentArchivePanel:View {
             LabeledContent("已校验数据包",value:String(index.receipts.count))
         }
         Section("档案维护") {
+            NavigationLink {ComputerBackupPage()} label:{Label("评分与手记",systemImage:"square.and.arrow.up.on.square")}
             NavigationLink {
                 AgentBackupPage(onRestored:{index=$0;NotificationCenter.default.post(name:.computerVaultChanged,object:nil)})
             }label:{Label("档案备份与校验",systemImage:"externaldrive.badge.checkmark")}
