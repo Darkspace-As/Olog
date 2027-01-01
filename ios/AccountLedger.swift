@@ -34,6 +34,24 @@ struct Candidate: Codable, Identifiable, Equatable {
     // Link only when the provider actually returned an Epic product page.
     var epicStoreURL:String?
 
+    init(title: String, appId: String, cover: String, artworkSource: String? = nil,
+         artworkCandidates: [String]? = nil, minutes: Int? = nil, earned: Int? = nil,
+         total: Int? = nil, steamMetadataID: Int? = nil, steamMetadataTitle: String? = nil,
+         productKind: String? = nil, epicStoreURL: String? = nil) {
+        self.title = title
+        self.appId = appId
+        self.cover = cover
+        self.artworkSource = artworkSource
+        self.artworkCandidates = artworkCandidates
+        self.minutes = minutes
+        self.earned = earned
+        self.total = total
+        self.steamMetadataID = steamMetadataID
+        self.steamMetadataTitle = steamMetadataTitle
+        self.productKind = productKind
+        self.epicStoreURL = epicStoreURL
+    }
+
     // Keep older account-ledger files readable after adding artwork
     // provenance. The new fields were not present in pre-migration JSON.
     private enum CodingKeys: String, CodingKey {
