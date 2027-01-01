@@ -20,6 +20,83 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     var body: some Scene { WindowGroup { PlayLogHost() } }
 }
 
+/// The primary recording actions are presented as a short, readable list.
+/// This keeps the entry point useful with larger text and gives each action a
+/// clear description without hiding the file tools inside a nested menu.
+private struct GameRecordActionSheet: View {
+    let connected: Bool
+    let busy: Bool
+    let recordManual: () -> Void
+    let recordLibrary: () -> Void
+    let recordSteam: () -> Void
+    let openFiles: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private struct ActionRow: View {
+        let title: String
+        let detail: String
+        let symbol: String
+        let tint: Color
+        let action: () -> Void
+        var body: some View {
+            Button(action: action) {
+                HStack(spacing: 14) {
+                    Image(systemName: symbol)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 38, height: 38)
+                        .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 4)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ActionRow(title: "手动记录", detail: "填写游戏、平台和本次游玩时间", symbol: "pencil", tint: .blue, action: recordManual)
+                        .accessibilityIdentifier("today.manual")
+                    ActionRow(title: "从游戏库选择", detail: "先选已有游戏，再补充本次场次", symbol: "books.vertical.fill", tint: .indigo, action: recordLibrary)
+                        .accessibilityIdentifier("today.library")
+                    ActionRow(title: "Steam 搜索导入", detail: "搜索 Steam 游戏并带入封面与资料", symbol: "magnifyingglass", tint: .teal, action: recordSteam)
+                        .accessibilityIdentifier("today.steam")
+                } header: {
+                    Text("新增游玩记录")
+                }
+                Section {
+                    ActionRow(title: "文件与电脑 Agent", detail: connected ? "切回本机档案后可导入" : "导入 ZIP、JSON，或查看电脑档案", symbol: "square.and.arrow.down", tint: .orange, action: openFiles)
+                        .accessibilityIdentifier("today.files")
+                } header: {
+                    Text("导入与恢复")
+                }
+            }
+            .modifier(PlayLogListChrome())
+            .navigationTitle("记录游玩")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
+        .interactiveDismissDisabled(busy)
+    }
+}
+
 @MainActor struct Home: View {
     @StateObject private var folderSync=FolderSync.shared
     @Environment(\.scenePhase) private var mobilePhase
@@ -53,6 +130,7 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
     @State private var otherPending = 0
     @State private var showLegacyRecovery = false
     @State private var showArchiveSwitch = false
+    @State private var showRecordActions = false
 
     private var scope: String { Archive.scope(host,archiveId ?? "") }
     private var toolScope: String? {
@@ -528,17 +606,24 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { record(.manual, in: path) } label: {
-                            Label("手动记录", systemImage: "pencil")
-                        }.accessibilityIdentifier("today.manual")
-                        Button { record(.library, in: path) } label: {
-                            Label("游戏库搜索", systemImage: "books.vertical")
-                        }.accessibilityIdentifier("today.library")
-                        Button { record(.steam, in: path) } label: {
-                            Label("Steam 搜索导入", systemImage: "magnifyingglass")
-                        }.accessibilityIdentifier("today.steam")
-                        Button {
+                    Button {
+                        showRecordActions = true
+                    } label: {
+                        Label("记录游玩", systemImage: "plus.circle.fill")
+                    }
+                    .accessibilityIdentifier("today.record")
+                    .disabled(busy && !connected)
+                }
+            }.refreshable { await refresh(); await refreshPresence() }
+                .sheet(isPresented: $showRecordActions) {
+                    GameRecordActionSheet(
+                        connected: connected,
+                        busy: busy,
+                        recordManual: { showRecordActions = false; record(.manual, in: path) },
+                        recordLibrary: { showRecordActions = false; record(.library, in: path) },
+                        recordSteam: { showRecordActions = false; record(.steam, in: path) },
+                        openFiles: {
+                            showRecordActions = false
                             path.wrappedValue.append(PlayLogRootRoute {
                                 List {
                                     NavigationLink {
@@ -552,15 +637,9 @@ func duration(_ rows: [Session], since: Int = 0) -> String {
                                     if connected { Text("切回本机档案后可导入本机记录。").foregroundStyle(.secondary) }
                                 }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title: "文件导入"))
                             })
-                        } label: { Label("文件导入", systemImage: "square.and.arrow.down") }
-                        .accessibilityIdentifier("today.files")
-                    } label: {
-                        Label("记录游玩", systemImage: "plus.circle.fill")
-                    }
-                    .accessibilityIdentifier("today.record")
-                    .disabled(busy && !connected)
+                        }
+                    )
                 }
-            }.refreshable { await refresh(); await refreshPresence() }
         }
     }
 
