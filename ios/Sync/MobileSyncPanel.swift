@@ -278,6 +278,11 @@ struct MobileSyncPanel:View {
     @State private var recoveryCopy:PendingReception?
     @State private var stagedCopy:PendingReception?
 
+    private func recoveryMessage(_ item: PendingReception) -> String {
+        let relayNote = item.relay == nil ? "" : "\n此操作会同时结束本次双向交换。"
+        return "设备 \(item.packet.label) · \(item.packet.summary)\(relayNote)\n保留已写入的内容，并删除应用内暂存的接收文件。建议先另存原文件。"
+    }
+
     private func readSnapshot(_ url:URL) {
         guard phase == .active,!sync.needsRecovery,!sync.working else {notice="请回到前台并完成当前同步后再选择文件。";return}
         notice=""
@@ -520,7 +525,7 @@ struct MobileSyncPanel:View {
                 do {try sync.finishRecovery(item)} catch {notice=error.localizedDescription}
             }
             Button("取消",role:.cancel){recoveryPreview=nil}
-        } message:{ item in Text("设备 "+item.packet.label+" · "+item.packet.summary+(item.relay==nil ? "":"\n此操作会同时结束本次双向交换。")+"\n保留已写入的内容，并删除应用内暂存的接收文件。建议先另存原文件。")}
+        } message:{ item in Text(recoveryMessage(item))}
     }
 
     private var recoveryForm:some View {
