@@ -683,3 +683,5 @@ struct CatalogueVersionIndex:Equatable {
         return matches[Key(platform:row.platform,account:row.account ?? "",product:product)]
     }
 }
+
+// CI preview marker for the GameLog iOS branch.
