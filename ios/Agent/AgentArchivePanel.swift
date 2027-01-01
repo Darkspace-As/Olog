@@ -22,6 +22,21 @@ private func agentDate(_ seconds:Int64)->String {
 }
 private func agentBytes(_ n:Int64)->String {ByteCountFormatter.string(fromByteCount:n,countStyle:.file)}
 
+private struct AgentMetric: View {
+    let value: String
+    let title: String
+    let symbol: String
+    let tint: Color
+    var body: some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.caption.weight(.semibold)).foregroundStyle(tint)
+            Text(value).font(.headline.monospacedDigit())
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 struct AgentArchivePanel:View {
     let allowProjection:Bool
     let onProject:()->Void
@@ -37,7 +52,44 @@ struct AgentArchivePanel:View {
     @State private var selectFolder=false
     @State private var busy=false
     @State private var notice=""
+    @State private var deviceQuery=""
     private var vault:AgentVault { .shared }
+
+    private var matchingDevices: [String] {
+        index.devices.keys.sorted().filter { deviceQuery.isEmpty || $0.localizedCaseInsensitiveContains(deviceQuery) }
+    }
+
+    private var sessionCount: Int { index.devices.values.reduce(0) { $0 + $1.sessions.count } }
+    private var assetCount: Int { index.devices.values.reduce(0) { $0 + $1.assets.count } }
+
+    private var overview: some View {
+        Section {
+            HStack(spacing: 12) {
+                AgentMetric(value: String(index.devices.count), title: "电脑", symbol: "desktopcomputer", tint: .indigo)
+                AgentMetric(value: String(index.receipts.count), title: "已接收包", symbol: "checkmark.seal", tint: .green)
+                AgentMetric(value: String(sessionCount), title: "场次", symbol: "clock", tint: .orange)
+                AgentMetric(value: String(assetCount), title: "素材", symbol: "photo.on.rectangle", tint: .teal)
+            }
+            if pendingMarkers > 0 || conflictingPackages > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    if pendingMarkers > 0 {
+                        Label("\(pendingMarkers) 个完成标记还没有可验证文件", systemImage: "clock.badge.exclamationmark")
+                    }
+                    if conflictingPackages > 0 {
+                        Label("\(conflictingPackages) 组包出现冲突，已暂停接收", systemImage: "exclamationmark.triangle")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+            } else if !bookmark.isEmpty {
+                Label("同步目录已就绪，新的包会在检查后进入预览", systemImage: "checkmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Agent 状态")
+        }
+    }
 
     private func reload() async {
         do {index=try await vault.read()} catch{notice=error.localizedDescription}
@@ -146,7 +198,7 @@ struct AgentArchivePanel:View {
     @ViewBuilder private var archiveSections:some View {
         Section("电脑档案") {
             if index.devices.isEmpty {ContentUnavailableView("暂无电脑记录",systemImage:"desktopcomputer")}
-            ForEach(index.devices.keys.sorted(),id:\.self){device in
+            ForEach(matchingDevices,id:\.self){device in
                 if let archive=index.devices[device] {
                     NavigationLink {
                         AgentDevicePage(device:device,archive:archive,allowProjection:allowProjection,onProject:onProject)
@@ -157,6 +209,9 @@ struct AgentArchivePanel:View {
                         }
                     }
                 }
+            }
+            if !index.devices.isEmpty && matchingDevices.isEmpty {
+                ContentUnavailableView("没有匹配的电脑",systemImage:"magnifyingglass")
             }
             LabeledContent("已校验数据包",value:String(index.receipts.count))
         }
@@ -201,10 +256,19 @@ struct AgentArchivePanel:View {
 
     var body:some View {
         List {
+            overview
             receiveSection
             folderSection
             archiveSections
         }.modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"PC 游戏档案"))
+        .searchable(text:$deviceQuery,prompt:"搜索设备")
+        .toolbar {
+            ToolbarItem(placement:.topBarTrailing) {
+                Button { Task { await reload(); if !bookmark.isEmpty { await scan(bookmark) } } } label: {
+                    Image(systemName:"arrow.clockwise")
+                }.disabled(busy).accessibilityLabel("刷新 Agent 档案")
+            }
+        }
         .disabled(busy && prepared==nil)
         .task {await reload();if !bookmark.isEmpty {await scan(bookmark)}}
         .onChange(of:bookmark) { _,newValue in
