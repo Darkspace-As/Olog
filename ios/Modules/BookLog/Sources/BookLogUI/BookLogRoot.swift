@@ -135,20 +135,46 @@ public extension EnvironmentValues {
         self.presentSwitcher = presentSwitcher
         _model=StateObject(wrappedValue:BookModel(url:databaseURL,allowExternalConnections:allowExternalConnections,digestChannel:readingDigestChannel,onDigestChange:onReadingDigestChange,session:session,window:generation))
     }
-    var body:some View {
-        Group {
-            if model.visibility == .checking { ProgressView() }
-            else if model.visibility == .held { HeldArchivePage(model:model,presentSwitcher:presentSwitcher) }
-            else if model.visibility == .unavailable {
-                VStack { ContentUnavailableView("无法读取档案",systemImage:"exclamationmark.triangle"); Button("重试"){Task{await model.reload()}}; BookAppButton(action: presentSwitcher) }
-            } else { TabView(selection:$tab) {
-            NavigationStack {ReadingHome(model:model,importFile:{importFile=true},presentSwitcher:presentSwitcher)}.tabItem{Label("阅读",systemImage:"house")}.tag(0)
-            NavigationStack {LibraryPage(model:model)}.tabItem{Label("书架",systemImage:"books.vertical")}.tag(1)
-            NavigationStack {ArchivePage(model:model)}.tabItem{Label("档案",systemImage:"chart.bar.xaxis")}.tag(2)
-            NavigationStack {SettingsPage(model:model,theme:$theme,importFile:{importFile=true},presentSwitcher:presentSwitcher)}.tabItem{Label("我的",systemImage:"person.crop.circle")}.tag(3)
+    @ViewBuilder private var content: some View {
+        switch model.visibility {
+        case .checking:
+            ProgressView()
+        case .held:
+            HeldArchivePage(model: model, presentSwitcher: presentSwitcher)
+        case .unavailable:
+            VStack {
+                ContentUnavailableView("无法读取档案", systemImage: "exclamationmark.triangle")
+                Button("重试") { Task { await model.reload() } }
+                BookAppButton(action: presentSwitcher)
+            }
+        case .available:
+            availableTabs
         }
-            } // available tab navigation
+    }
+
+    private var availableTabs: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                ReadingHome(model: model, importFile: { importFile = true }, presentSwitcher: presentSwitcher)
+            }
+            .tabItem { Label("阅读", systemImage: "house") }
+            .tag(0)
+            NavigationStack { LibraryPage(model: model) }
+                .tabItem { Label("书架", systemImage: "books.vertical") }
+                .tag(1)
+            NavigationStack { ArchivePage(model: model) }
+                .tabItem { Label("档案", systemImage: "chart.bar.xaxis") }
+                .tag(2)
+            NavigationStack {
+                SettingsPage(model: model, theme: $theme, importFile: { importFile = true }, presentSwitcher: presentSwitcher)
+            }
+            .tabItem { Label("我的", systemImage: "person.crop.circle") }
+            .tag(3)
         }
+    }
+
+    var body: some View {
+        content
         .onAppear {
             model.setScene(active: scenePhase == .active)
             model.setHostPermission(hostAllowed)
