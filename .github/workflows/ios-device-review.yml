@@ -17,7 +17,17 @@ jobs:
           persist-credentials: false
       - name: Record Xcode version
         run: xcodebuild -version
-      - run: command -v xcodegen || brew install xcodegen
+      - name: Install pinned XcodeGen
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/xcodegen-release"
+          cd "$RUNNER_TEMP/xcodegen-release"
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 90 https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip -o xcodegen.zip
+          printf '%s  xcodegen.zip\n' 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806 | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          executable="$(find "$PWD" -type f -name xcodegen -print -quit)"
+          test -n "$executable" && test -x "$executable"
+          dirname "$executable" >> "$GITHUB_PATH"
       - name: Compile and verify independent iPhoneOS candidate
         working-directory: ios
         run: |
