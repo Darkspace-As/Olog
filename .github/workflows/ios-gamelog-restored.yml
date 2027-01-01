@@ -1,0 +1,59 @@
+name: PlayLog restored GameLog iOS preview
+on:
+  push:
+    branches: ['fix/ios-gamelog-restored']
+    paths:
+      - '.github/workflows/ios-gamelog-restored.yml'
+      - 'ios/**'
+permissions:
+  contents: read
+jobs:
+  iphone-preview:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/xcodegen-release"
+          cd "$RUNNER_TEMP/xcodegen-release"
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 90             https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip -o xcodegen.zip
+          printf '%s  xcodegen.zip
+' 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806 | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          executable="$(find "$PWD" -type f -name xcodegen -print -quit)"
+          test -n "$executable" && test -x "$executable"
+          "$executable" --version
+          dirname "$executable" >> "$GITHUB_PATH"
+      - name: Build unsigned iPhoneOS IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -quiet -project PlayLog.xcodeproj -scheme PlayLog -configuration Release             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device"             CODE_SIGNING_ALLOWED=NO build
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/review"
+          cp -R "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/PlayLog.app" "$RUNNER_TEMP/ipa/Payload/"
+          app="$RUNNER_TEMP/ipa/Payload/PlayLog.app"
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+          expected=$(sed -n 's/.*CURRENT_PROJECT_VERSION: "\([0-9]*\)".*/\1/p' project.yml)
+          test -n "$expected"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$expected"
+          test -s "$app/AccountRead.js"
+          xcrun lipo "$app/PlayLog" -verify_arch arm64
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/review/PlayLog-iOS-unsigned.ipa" Payload)
+          (cd "$RUNNER_TEMP/review" && unzip -tq PlayLog-iOS-unsigned.ipa && shasum -a 256 PlayLog-iOS-unsigned.ipa > SHA256SUMS)
+          printf 'commit=%s
+workflow=%s
+build=%s
+platform=iphoneos arm64 unsigned
+validation=device-build-only; simulator tests separately required
+' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$expected" > "$RUNNER_TEMP/review/BUILD_INFO.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-preview-restored
+          path: ${{ runner.temp }}/review/
+          if-no-files-found: error
+          retention-days: 30
