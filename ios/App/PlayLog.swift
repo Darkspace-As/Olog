@@ -745,6 +745,27 @@ private struct GameRecordActionSheet: View {
     private var profileTab: some View {
         PlayLogRootStack { path in
             List {
+                Section {
+                    HStack(spacing:12) {
+                        Image(systemName:connected ? "checkmark.icloud.fill" : "iphone.gen3")
+                            .font(.title2)
+                            .foregroundStyle(connected ? Color.green : palette.accent)
+                            .frame(width:42,height:42)
+                            .background((connected ? Color.green : palette.accent).opacity(0.12),in:.rect(cornerRadius:12))
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(connected ? "个人服务器已连接" : "本机档案").font(.headline)
+                            Text(connected ? (pendingRows.isEmpty ? "同步正常" : "(pendingRows.count) 条待同步记录") : "记录保存在此设备")
+                                .font(.caption).foregroundStyle(archiveChanged ? .orange : .secondary)
+                        }
+                        Spacer()
+                        Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { path.wrappedValue.append(PlayLogRootRoute { syncSettings }) }
+                    .accessibilityElement(children:.combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("profile.archiveStatus")
+                }
                 playerHeader(path:path)
                 Section {
                     PlayLogRootLink { accountPage() } label: { Label("游戏账号",systemImage:"person.2.fill") }.accessibilityIdentifier("profile.accounts")
@@ -875,6 +896,7 @@ private struct GameRecordActionSheet: View {
     }
 
     @AppStorage("playlogTabOrder") private var tabOrder = ""
+    @AppStorage("playlogShowDiscover") private var showDiscover = true
     @State private var activeTab: NavigationGlyph = .today
     @ViewBuilder private func page(_ tab:NavigationGlyph) -> some View {
         switch tab {
@@ -888,10 +910,13 @@ private struct GameRecordActionSheet: View {
 
     var body: some View {
         TabView(selection:$activeTab) {
-            ForEach(NavigationGlyph.ordered(tabOrder),id:\.self) { tab in
+            ForEach(NavigationGlyph.visible(tabOrder,showDiscover:showDiscover),id:\.self) { tab in
                 page(tab).modifier(PlayLogChrome(glass:appearanceGlass)).tabItem { Label(tab.title,systemImage:tab.symbol) }.tag(tab)
             }
         }.modifier(PlayLogNativeTabs()).environmentObject(versionGroups).environmentObject(personal).environment(\.playlogArchive,archiveId).environment(\.playlogProof,archiveChanged ? nil : historyProof).tint(palette.accent).environment(\.playlogAccent,palette.accent).environment(\.playlogLayout,layout).environment(\.playlogPalette,palette).environment(\.playlogGlass,appearanceGlass).environment(\.colorScheme, themeMode.scheme ?? systemScheme)
+        .onChange(of:showDiscover) { _, visible in
+            if !visible && activeTab == .discover { activeTab = .today }
+        }
         .alert("合并本机游戏档案？",isPresented:$showLocalMerge) {
             Button("合并档案") { Task { await mergeLocalArchive() } }
             Button("暂不合并",role:.cancel) {}

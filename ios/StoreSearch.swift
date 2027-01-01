@@ -186,9 +186,11 @@ enum StoreSearch {
                 values[key.lowercased()]=plain
             }
         }
-        guard let name=values["og:title"]?.components(separatedBy:" | ").first,
-              catalogueTitleKey(name)==catalogueTitleKey(title),
-              let raw=values["og:image"],var parts=URLComponents(string:raw),
+        // The verified Epic product URL is the identity anchor. Store pages
+        // often add edition, region, or language text to og:title, so title
+        // equality is only useful as a diagnostic hint and must not reject a
+        // valid product image.
+        guard let raw=values["og:image"],var parts=URLComponents(string:raw),
               parts.scheme=="https",parts.user==nil,parts.password==nil,parts.port==nil,
               let host=parts.host,host.hasSuffix(".epicgames.com") || host.hasSuffix(".unrealengine.com") else {return nil}
         parts.query=nil;parts.fragment=nil

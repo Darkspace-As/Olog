@@ -377,6 +377,11 @@ struct AccountPanel:View {
         let total=games.count
         let nativeArt=games.filter{!$0.cover.isEmpty && (profile.site == .steam || GameImages.steamID($0.cover)==nil)}.count
         let derivedArt=games.filter{!$0.cover.isEmpty && profile.site != .steam && GameImages.steamID($0.cover) != nil}.count
+        let nativeSource = profile.site == .steam ? "steam" : profile.site == .epic ? "epic" : nil
+        let nativeSourceCount = nativeSource.map { key in games.filter { $0.artworkSource == key }.count }
+        let assistedSourceCount = games.filter { $0.artworkSource == "steam-assist" }.count
+        let manualSourceCount = games.filter { $0.artworkSource == "manual" }.count
+        let missingArt = games.filter { $0.cover.isEmpty && !(profile.site == .steam && Int($0.appId) != nil) }.count
         let times=games.filter{$0.minutes != nil}.count
         let achievements=games.filter{$0.earned != nil}.count
         return List {
@@ -389,6 +394,16 @@ struct AccountPanel:View {
                 LabeledContent("平台封面地址",value:nativeArt.formatted())
                 if profile.site == .steam {Text("无原始地址时可按 Steam AppID 尝试公共封面。").font(.caption)}
                 else {LabeledContent("匹配的 Steam 封面地址",value:derivedArt.formatted())}
+            }
+            Section("封面来源") {
+                if let nativeSourceCount {
+                    LabeledContent(profile.site.rawValue + " 原图", value: nativeSourceCount.formatted())
+                }
+                LabeledContent("Steam 公开匹配", value: assistedSourceCount.formatted())
+                LabeledContent("手动封面", value: manualSourceCount.formatted())
+                LabeledContent("仍需处理", value: missingArt.formatted())
+                Text("来源徽标会显示在游戏卡片和详情页。Steam AppID 回退图不会被当作已验证原图。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("待核对") {
                 missingData("未提供时长",rows:games.filter{$0.minutes==nil})

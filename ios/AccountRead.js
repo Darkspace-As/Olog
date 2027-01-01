@@ -15,13 +15,14 @@ const add = (title,id,image) => {
  const appId=String(id)
  let cover=''
  for(const source of Array.isArray(image)?image:[image]){
-  if(typeof source!=='string'||!source||!['GOG','Epic','PSN','Xbox','Switch'].includes(platform))continue
+  if(typeof source!=='string'||!source||!['Steam','GOG','Epic','PSN','Xbox','Switch'].includes(platform))continue
   try{
    const url=new URL(source,location.href),host=url.hostname
-   const trusted={GOG:['gog-statics.com'],Epic:['epicgames.com','unrealengine.com'],
+  const trusted={Steam:['steamstatic.com','steamcdn-a.akamaihd.net'],GOG:['gog-statics.com'],Epic:['epicgames.com','unrealengine.com'],
      PSN:['psnprofiles.com','playstation.net'],Xbox:['xboxlive.com','xbox.com','microsoft.com'],
      Switch:['nintendo.com','nintendo.net','nintendo.co.jp']}[platform]
-   if(url.protocol==='https:' && !url.port && !url.username && !url.password && trusted.some(domain=>host.endsWith('.'+domain))){
+   if(url.protocol==='https:' && !url.port && !url.username && !url.password && trusted.some(domain=>host===domain||host.endsWith('.'+domain)) &&
+      (platform!=='Steam' || url.pathname.includes('/apps/'+appId+'/'))){
     url.search='';url.hash=''
     if(url.href.length<=2000){cover=url.href;break}
    }
@@ -150,6 +151,22 @@ if(consolePage){
    }catch{}
   }
  }
+ function artworkURL(image,id){
+  if(!image)return
+  const sources=[image.currentSrc,image.getAttribute?.('data-src'),image.src,
+    ...((image.getAttribute?.('srcset')||'')+','+(image.getAttribute?.('data-srcset')||'')).split(',').map(value=>value.trim().split(/\s+/)[0])]
+  for(const source of sources){
+   if(!source)continue
+   try{
+    const url=new URL(source,location.href),host=url.hostname
+    if(url.protocol==='https:'&&!url.port&&!url.username&&!url.password&&
+      (host==='steamcdn-a.akamaihd.net'||host==='steamstatic.com'||host.endsWith('.steamstatic.com'))&&
+      url.pathname.includes('/apps/'+id+'/')&&/[.](?:jpg|jpeg|png|webp)$/i.test(url.pathname)){
+      url.search='';url.hash='';return url.href.slice(0,2000)
+    }
+   }catch{}
+  }
+ }
  const totalLabel=/(?:总游玩时间|总游戏时间|总时长|總遊玩時間|總遊戲時間|累计游玩时间|累計遊玩時間|遊玩總時間|total playtime|total time played|hours played|playtime total)\s*[:：]?\s*([^\n]+)/i
  const scoreLabel=/(?:成就|achievements?)\s*[:：]?\s*(\d{1,5})\s*\/\s*(\d{1,5})/i
  function plausibleTitle(value){
@@ -190,11 +207,13 @@ if(consolePage){
   const earned=score&&+score[1]<=+score[2]?+score[1]:undefined
   const total=earned!=null?+score[2]:undefined
   const prior=cards.get(id)
-  const quality=(card?4:0)+(duration!=null?2:0)+(name===fallback?0:1)
-  if(!prior||prior.quality<quality)cards.set(id,{name,duration:duration??prior?.duration,earned:earned??prior?.earned,total:total??prior?.total,quality})
+  const cover=artworkURL(image||card?.querySelector?.(imageSelector),id)
+  const quality=(card?4:0)+(duration!=null?2:0)+(name===fallback?0:1)+(cover?1:0)
+  if(!prior||prior.quality<quality)cards.set(id,{name,duration:duration??prior?.duration,earned:earned??prior?.earned,total:total??prior?.total,cover:cover??prior?.cover,quality})
   else{
    if(prior.duration==null&&duration!=null)prior.duration=duration
    if(prior.earned==null&&earned!=null){prior.earned=earned;prior.total=total}
+   if(!prior.cover&&cover)prior.cover=cover
   }
   if(cards.size>10000)throw Error('limit')
  }
@@ -305,9 +324,8 @@ if(consolePage){
  checkCancelled()
  if(cards.size===0)throw Error('playlog-no-readable-rows')
  for(const [id,card] of cards){
-  add(card.name,id)
+  add(card.name,id,card.cover)
   Object.assign(games.get(id),{minutes:card.duration,earned:card.earned,total:card.total})
-  games.get(id).cover='https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/'+id+'/library_600x900.jpg'
  }
 }else if(platform==='GOG' && ['www.gog.com','gog.com'].includes(location.hostname) && /^\/account(?:\/games)?\/?$/.test(path)){
  let total=null

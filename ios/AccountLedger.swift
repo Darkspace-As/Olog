@@ -9,6 +9,10 @@ enum LibrarySite: String, Codable, CaseIterable {
 struct Candidate: Codable, Identifiable, Equatable {
     let title, appId: String
     var cover: String
+    // Artwork is kept as a small provenance hint so a provider image can be
+    // repaired without treating a guessed URL as a verified cover.
+    var artworkSource: String? = nil
+    var artworkCandidates: [String]? = nil
     var minutes: Int?
     var earned: Int?
     var total: Int?
@@ -29,6 +33,45 @@ struct Candidate: Codable, Identifiable, Equatable {
     var productKind:String?
     // Link only when the provider actually returned an Epic product page.
     var epicStoreURL:String?
+
+    // Keep older account-ledger files readable after adding artwork
+    // provenance. The new fields were not present in pre-migration JSON.
+    private enum CodingKeys: String, CodingKey {
+        case title, appId, cover, artworkSource, artworkCandidates, minutes, earned, total
+        case steamMetadataID, steamMetadataTitle, productKind, epicStoreURL
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decode(String.self, forKey: .title)
+        appId = try container.decode(String.self, forKey: .appId)
+        cover = try container.decode(String.self, forKey: .cover)
+        artworkSource = try container.decodeIfPresent(String.self, forKey: .artworkSource)
+        artworkCandidates = try container.decodeIfPresent([String].self, forKey: .artworkCandidates)
+        minutes = try container.decodeIfPresent(Int.self, forKey: .minutes)
+        earned = try container.decodeIfPresent(Int.self, forKey: .earned)
+        total = try container.decodeIfPresent(Int.self, forKey: .total)
+        steamMetadataID = try container.decodeIfPresent(Int.self, forKey: .steamMetadataID)
+        steamMetadataTitle = try container.decodeIfPresent(String.self, forKey: .steamMetadataTitle)
+        productKind = try container.decodeIfPresent(String.self, forKey: .productKind)
+        epicStoreURL = try container.decodeIfPresent(String.self, forKey: .epicStoreURL)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(title, forKey: .title)
+        try container.encode(appId, forKey: .appId)
+        try container.encode(cover, forKey: .cover)
+        try container.encodeIfPresent(artworkSource, forKey: .artworkSource)
+        try container.encodeIfPresent(artworkCandidates, forKey: .artworkCandidates)
+        try container.encodeIfPresent(minutes, forKey: .minutes)
+        try container.encodeIfPresent(earned, forKey: .earned)
+        try container.encodeIfPresent(total, forKey: .total)
+        try container.encodeIfPresent(steamMetadataID, forKey: .steamMetadataID)
+        try container.encodeIfPresent(steamMetadataTitle, forKey: .steamMetadataTitle)
+        try container.encodeIfPresent(productKind, forKey: .productKind)
+        try container.encodeIfPresent(epicStoreURL, forKey: .epicStoreURL)
+    }
     static func epicProductURL(_ value:String)->URL? {
         guard value.count<=1000,let url=URL(string:value),url.scheme=="https",
             url.host=="store.epicgames.com",url.user==nil,url.password==nil,url.port==nil,
@@ -42,6 +85,28 @@ struct Candidate: Codable, Identifiable, Equatable {
               let host=url.host,host.hasSuffix(".epicgames.com") || host.hasSuffix(".unrealengine.com") else {return nil}
         return url
     }
+    static func steamArtworkURL(_ value:String,appID:Int?=nil)->URL? {
+        guard value.count<=2000,let url=URL(string:value),url.scheme=="https",
+              url.user==nil,url.password==nil,url.port==nil,
+              let host=url.host, ["shared.fastly.steamstatic.com","shared.akamai.steamstatic.com",
+                "shared.cloudflare.steamstatic.com","cdn.fastly.steamstatic.com",
+                "cdn.akamai.steamstatic.com","cdn.cloudflare.steamstatic.com",
+                "steamcdn-a.akamaihd.net"].contains(host),
+              let id=appID, url.path.contains("/apps/\(id)/"),
+              ["jpg","jpeg","png","webp"].contains(url.pathExtension.lowercased()) else {return nil}
+        return url
+    }
+    static func trustedArtworkURL(_ value:String)->URL? {
+        guard value.count<=2000,let url=URL(string:value),url.scheme=="https",
+              url.user==nil,url.password==nil,url.port==nil,
+              let host=url.host else {return nil}
+        let allowed = ["gog-statics.com","epicgames.com","unrealengine.com",
+                       "psnprofiles.com","playstation.net","xbox.com","xboxlive.com",
+                       "microsoft.com","nintendo.com","nintendo.net","nintendo.co.jp",
+                       "steamstatic.com","steamcdn-a.akamaihd.net","images.igdb.com"]
+        guard allowed.contains(where:{host == $0 || host.hasSuffix("."+$0)}) else {return nil}
+        return url
+    }
     var id: String { appId }
     var valid:Bool {
         !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && title.count<=300 &&
@@ -52,7 +117,9 @@ struct Candidate: Codable, Identifiable, Equatable {
         (steamMetadataTitle == nil || (steamMetadataID != nil && !(steamMetadataTitle ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && (steamMetadataTitle ?? "").count<=300)) &&
         (productKind == nil || ["game","dlc","other"].contains(productKind ?? "")) &&
         (epicStoreURL == nil || Self.epicProductURL(epicStoreURL ?? "") != nil) &&
-        cover.count<=2000 && (cover.isEmpty || URL(string:cover)?.scheme=="https")
+        cover.count<=2000 && (cover.isEmpty || Self.trustedArtworkURL(cover) != nil) &&
+        (artworkSource == nil || ["steam","epic","steam-assist","manual"].contains(artworkSource ?? "")) &&
+        (artworkCandidates ?? []).count <= 8 && (artworkCandidates ?? []).allSatisfy { Self.trustedArtworkURL($0) != nil }
     }
 }
 
@@ -177,6 +244,8 @@ struct BrowserProfile: Codable, Identifiable {
             guard let address=artwork[id], !address.isEmpty else {continue}
             next[i].cover=address
             guard next[i].valid else {throw LedgerError.invalid}
+            next[i].artworkSource="manual"
+            next[i].artworkCandidates=Array(Set((next[i].artworkCandidates ?? []) + [address])).prefix(8).map{$0}
             chosen.insert(id);pending.insert(id)
         }
         games=next
@@ -210,6 +279,8 @@ struct BrowserProfile: Codable, Identifiable {
                 if game.title==old.title && game.canMatchBaseGame {
                     game.steamMetadataID=old.steamMetadataID;game.steamMetadataTitle=old.steamMetadataTitle
                 }
+                game.artworkSource=game.artworkSource ?? old.artworkSource
+                game.artworkCandidates=game.artworkCandidates ?? old.artworkCandidates
                 game.epicStoreURL=game.epicStoreURL ?? old.epicStoreURL
                 game.minutes=game.minutes ?? old.minutes
                 if game.earned==nil && game.total==nil {game.earned=old.earned;game.total=old.total}
@@ -264,7 +335,12 @@ struct BrowserProfile: Codable, Identifiable {
         if let nativeArtwork {
             guard let product=next[index].epicStoreURL,product==candidate.epicStoreURL,
                   Candidate.epicProductURL(product) != nil,Candidate.epicArtworkURL(nativeArtwork) != nil else {throw LedgerError.invalid}
-            if next[index].cover.isEmpty {next[index].cover=nativeArtwork}
+            next[index].artworkCandidates = Array(Set((next[index].artworkCandidates ?? []) + [nativeArtwork])).prefix(8).map{$0}
+            if next[index].cover.isEmpty || next[index].artworkSource == "steam-assist" ||
+                Candidate.trustedArtworkURL(next[index].cover) == nil {
+                next[index].cover=nativeArtwork
+                next[index].artworkSource="epic"
+            }
         }
         if let steamID {
             guard (1...Int(UInt32.max)).contains(steamID),
@@ -273,13 +349,11 @@ struct BrowserProfile: Codable, Identifiable {
             if let steamTitle {
                 next[index].steamMetadataTitle=steamTitle.trimmingCharacters(in:.whitespacesAndNewlines)
             }
-            if next[index].cover.isEmpty {
-                if let artwork,let url=URL(string:artwork),url.scheme=="https",
-                   url.user==nil,url.password==nil,url.port==nil,
-                   url.host?.hasSuffix(".steamstatic.com")==true,url.path.contains("/apps/\(steamID)/") {
-                    next[index].cover=artwork
-                } else {
-                    next[index].cover="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/\(steamID)/library_600x900.jpg"
+            if let artwork,let url=Candidate.steamArtworkURL(artwork,appID:steamID) {
+                next[index].artworkCandidates = Array(Set((next[index].artworkCandidates ?? []) + [url.absoluteString])).prefix(8).map{$0}
+                if next[index].cover.isEmpty {
+                    next[index].cover=url.absoluteString
+                    next[index].artworkSource="steam-assist"
                 }
             }
         }

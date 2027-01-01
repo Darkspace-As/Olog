@@ -87,10 +87,13 @@ class SourceLayoutTests(unittest.TestCase):
         ios = ROOT / "ios"
         def source(name):
             return (ios / name).read_text(encoding="utf8")
-        home = source("App/PlayLog.swift").split("private var todayTab:", 1)[1].split("private var discoverTab:", 1)[0]
+        playlog = source("App/PlayLog.swift")
+        home = playlog.split("private var todayTab:", 1)[1].split("private var discoverTab:", 1)[0]
         self.assertIn('title:"首页",root:true', home)
+        actions = playlog.split("private struct GameRecordActionSheet", 1)[1].split("@MainActor struct Home", 1)[0]
         for action in ("manual", "library", "steam", "files"):
-            self.assertEqual(home.count('"today.' + action + '"'), 1)
+            self.assertEqual(actions.count('"today.' + action + '"'), 1)
+        self.assertIn("GameRecordActionSheet(", home)
         toolbar = source("Library/Discover.swift").split('title:"发现",root:true', 1)[1].split(".task(id:requestKey)", 1)[0]
         right, left = toolbar.split(".topBarLeading", 1)
         self.assertIn("discover.search", right)

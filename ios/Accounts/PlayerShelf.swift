@@ -66,6 +66,24 @@ extension Candidate {
         guard earned != nil || total != nil else {return "—"}
         return (earned.map(String.init) ?? "—") + " / " + (total.map(String.init) ?? "—")
     }
+
+    /// Keep the source decision visible wherever a platform library is shown.
+    /// This prevents a trusted native image, a Steam-assisted match, and a
+    /// manual replacement from looking interchangeable to the user.
+    var artworkStatus: (label: String, symbol: String, color: Color)? {
+        switch artworkSource {
+        case "steam": return ("Steam 原图", "checkmark.shield.fill", .blue)
+        case "epic": return ("Epic 原图", "checkmark.shield.fill", .purple)
+        case "steam-assist": return ("Steam 匹配", "link.circle.fill", .teal)
+        case "manual": return ("手动封面", "hand.raised.fill", .orange)
+        default: break
+        }
+        if cover.isEmpty {
+            if Int(appId) != nil { return ("按 AppID 显示", "number.square.fill", .secondary) }
+            return ("缺少封面", "photo.slash", .orange)
+        }
+        return nil
+    }
 }
 
 struct AccountLibraryOverview {
@@ -636,11 +654,28 @@ struct AccountGameTile:View {
                             .accessibilityLabel("个人成就 " + game.trophyLabel)
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    if let status = game.artworkStatus {
+                        Label(status.label, systemImage: status.symbol)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .background(.black.opacity(0.72), in: Capsule())
+                            .padding(PlayLogUI.tiny)
+                            .accessibilityLabel("封面状态，\(status.label)")
+                    }
+                }
         } else {
             HStack(spacing:PlayLogUI.small) {
                 game.artwork(site,resolution:.thumbnail).frame(width:109,height:61).clipShape(.rect(cornerRadius:PlayLogUI.coverRadius))
                 VStack(alignment:.leading,spacing:PlayLogUI.tight) {
                     Text(game.displayTitle).font(.subheadline.bold()).lineLimit(2)
+                    if let status = game.artworkStatus {
+                        Label(status.label, systemImage: status.symbol)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(status.color)
+                    }
                     HStack {
                         Text(game.timeLabel)
                         Spacer()
@@ -681,6 +716,11 @@ struct PlayerGamePage:View {
                 GameCover(title:game.displayTitle,source:art,steam:game.artworkSteamID(profile.site,source:art),shape:.hero)
                     .aspectRatio(1.78,contentMode:.fit)
                     .modifier(PlayLogDetailArtwork(title:game.displayTitle,subtitle:profile.display+" · "+profile.alias))
+                if let status = game.artworkStatus {
+                    Label(status.label, systemImage: status.symbol)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(status.color)
+                }
                 PlayLogDetailMetrics(values:[(game.timeLabel,"平台时长"),(recordsAvailable ? duration(rows):"—","本机记录"),(recordsAvailable ? "\(rows.count)":"—","游玩场次")])
                 if game.earned != nil || game.total != nil {
                     VStack(alignment:.leading,spacing:PlayLogUI.tight) {

@@ -10,6 +10,7 @@ struct HomeDashboard: View {
     @EnvironmentObject private var groups: GameGroupsModel
     @Environment(\.playlogLayout) private var layout
     @Environment(\.scenePhase) private var phase
+    @AppStorage("playlogShowDiscover") private var showDiscover = true
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var source: HomeInput?
     @State private var result: HomeSnapshot?
@@ -33,6 +34,19 @@ struct HomeDashboard: View {
             if let result, source == target {
                 ForEach(modules) { module in
                     widget(module, result).modifier(PlayLogModuleRow())
+                }
+                if !showDiscover {
+                    PlayLogRootLink {
+                        Discover(entries: context.rows, base: context.base, key: context.key)
+                    } label: {
+                        Label("探索新游戏", systemImage: "safari")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 4)
+                    }
+                    .modifier(PlayLogCard(inset: 12))
+                    .modifier(PlayLogModuleRow())
+                    .accessibilityIdentifier("today.discover")
                 }
             } else { ProgressView("正在整理游玩记录") }
         }

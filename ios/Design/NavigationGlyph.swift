@@ -39,6 +39,14 @@ extension NavigationGlyph {
         order.swapAt(index,index+delta)
         return order.map(\.rawValue).joined(separator:",")
     }
+
+    /// Discovery remains a complete feature, but users may remove it from the
+    /// primary tab bar when they prefer a quieter four-tab layout. The stored
+    /// order remains untouched so turning it back on restores its position.
+    static func visible(_ value:String, showDiscover:Bool) -> [Self] {
+        let order = ordered(value)
+        return showDiscover ? order : order.filter { $0 != .discover }
+    }
 }
 
 extension NavigationGlyph {
@@ -128,10 +136,18 @@ struct PlayLogRootLink<Destination: View, LinkLabel: View>: View {
 
 struct BottomBarSettings: View {
     @AppStorage("playlogTabOrder") private var raw = ""
+    @AppStorage("playlogShowDiscover") private var showDiscover = true
     var body: some View {
         List {
             Section {
-                let tabs=NavigationGlyph.ordered(raw)
+                Toggle(isOn:$showDiscover) {
+                    Label("显示发现",systemImage:"safari")
+                }
+            } footer: {
+                Text("关闭后，发现仍可从首页和游戏库进入。重新打开会恢复原来的位置。")
+            }
+            Section {
+                let tabs=NavigationGlyph.visible(raw,showDiscover:showDiscover)
                 ForEach(tabs,id:\.self) { glyph in
                     glyph.label
                         .frame(minHeight:PlayLogUI.touchTarget)
@@ -148,10 +164,14 @@ struct BottomBarSettings: View {
                 }
                 .onMove { offsets, destination in
                     var order = NavigationGlyph.ordered(raw)
-                    order.move(fromOffsets:offsets,toOffset:destination)
+                    let visible = NavigationGlyph.visible(raw,showDiscover:showDiscover)
+                    var reordered = visible
+                    reordered.move(fromOffsets:offsets,toOffset:destination)
+                    let slots = order.indices.filter { visible.contains(order[$0]) }
+                    for (slot,tab) in zip(slots,reordered) { order[slot] = tab }
                     raw = order.map(\.rawValue).joined(separator:",")
                 }
-            } footer: { Text("拖动右侧把手调整位置。五个入口都将保留。") }
+            } footer: { Text("拖动右侧把手调整显示顺序。隐藏发现不会删除它的功能和数据。") }
             Button("恢复默认顺序") { raw = "" }
         }.environment(\.editMode,.constant(.active))
          .modifier(PlayLogListChrome()).modifier(PlayLogPageChrome(title:"底部导航"))

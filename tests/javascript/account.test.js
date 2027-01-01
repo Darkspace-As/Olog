@@ -30,7 +30,10 @@ async function mobileLibrary(){
  const parse=new AsyncFunction('platform','location','fetch','document',require('fs').readFileSync('ios/AccountRead.js','utf8'))
  const page={protocol:'https:',hostname:'steamcommunity.com',pathname:'/id/example/games/'}
  const document={querySelectorAll:()=>['https://store.steampowered.com/app/730/','https://store.steampowered.com/app/730/','https://example.org/app/12/'].map(href=>({href,textContent:'CS2',querySelector:()=>null}))}
- assert.deepEqual(JSON.parse(await parse('Steam',page,assert.fail,document)),[{title:'CS2',appId:'730',cover:'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/library_600x900.jpg'}])
+ // A Steam App ID without a verified page image stays coverless. The app can
+ // resolve a trusted artwork candidate later instead of persisting a guessed
+ // CDN URL that may return 404.
+ assert.deepEqual(JSON.parse(await parse('Steam',page,assert.fail,document)),[{title:'CS2',appId:'730',cover:''}])
  await assert.rejects(parse('GOG',page,assert.fail,document),/origin/)
  await assert.rejects(parse('Steam',{...page,pathname:'/login/'},assert.fail,document),/origin/)
  const gog={protocol:'https:',hostname:'www.gog.com',pathname:'/en/account/'}
@@ -99,7 +102,7 @@ consoleLibraries().catch(error=>{console.error(error);process.exitCode=1})
  const cards=JSON.parse(await parse('Steam',steam,assert.fail,doc))
  assert.equal(cards.length,1)
  assert.deepEqual([cards[0].appId,cards[0].title,cards[0].minutes],['620','Portal 2',20])
- console.log('Account access, fallback artwork and linkless Steam library cards passed')
+ console.log('Account access, verified artwork and linkless Steam library cards passed')
 })().catch(e=>{console.error(e);process.exitCode=1})
 
 ;(async()=>{

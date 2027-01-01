@@ -223,7 +223,12 @@ struct PlatformCapabilitiesPage:View {
 extension Candidate {
     func resolveEpicCatalogue() async throws -> (id:Int?,image:String?,native:String?,name:String?) {
         var native:String?
-        if cover.isEmpty,let link=epicStoreURL,let page=Self.epicProductURL(link) {
+        // A stale or provider-assist cover must not prevent a fresh Epic
+        // artwork lookup. The product URL is the identity anchor, while the
+        // title is only a warning signal for the page parser.
+        let needsNative = cover.isEmpty || artworkSource == "steam-assist" ||
+            (Self.epicArtworkURL(cover) == nil && !cover.isEmpty)
+        if needsNative,let link=epicStoreURL,let page=Self.epicProductURL(link) {
             native=try? await StoreSearch.epicPublicArtwork(page:page,title:title)
         }
         try Task.checkCancellation()

@@ -80,6 +80,25 @@ final class ArtworkTests:XCTestCase {
         XCTAssertEqual(stats.perfect,1)
         XCTAssertNil(PlayerStats([]).earned)
     }
+    func testImportedArtworkRequiresTrustedProviderAndMatchingSteamAppID() throws {
+        XCTAssertNotNil(Candidate.steamArtworkURL("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/header.jpg",appID:620))
+        XCTAssertNil(Candidate.steamArtworkURL("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/header.jpg",appID:620))
+        XCTAssertNil(Candidate.steamArtworkURL("https://cdn.example.org/steam/apps/620/header.jpg",appID:620))
+        XCTAssertNotNil(Candidate.trustedArtworkURL("https://images.gog-statics.com/cover.jpg"))
+        XCTAssertNil(Candidate.trustedArtworkURL("https://images.gog-statics.com.example.org/cover.jpg"))
+        XCTAssertEqual(Candidate(title:"Native",appId:"620",cover:"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/header.jpg",artworkSource:"steam").artworkStatus?.label,"Steam 原图")
+        XCTAssertEqual(Candidate(title:"Assist",appId:"epic-1",cover:"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/header.jpg",artworkSource:"steam-assist").artworkStatus?.label,"Steam 匹配")
+        XCTAssertEqual(Candidate(title:"Missing",appId:"epic-2",cover:"").artworkStatus?.label,"缺少封面")
+    }
+
+    func testLegacyCandidateJSONRemainsReadableAfterArtworkProvenance() throws {
+        let data = Data(#"{"title":"Portal 2","appId":"620","cover":"","minutes":12}"#.utf8)
+        let candidate = try JSONDecoder().decode(Candidate.self, from: data)
+        XCTAssertEqual(candidate.title, "Portal 2")
+        XCTAssertEqual(candidate.minutes, 12)
+        XCTAssertNil(candidate.artworkSource)
+        XCTAssertNil(candidate.artworkCandidates)
+    }
     // Only synthetic local accounts and public product IDs. Never open account pages.
     @MainActor func testCatalogPreview() async throws {
         var player=BrowserProfile(site:.steam,alias:"Steam1",id:UUID())

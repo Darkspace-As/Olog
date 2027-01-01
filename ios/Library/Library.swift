@@ -234,6 +234,8 @@ struct GameShelf: View {
     @State private var catalogue=CatalogueVersionIndex([])
     @State private var catalogueScope:ActivityScope?
     @State private var catalogueRequest=UUID()
+    @AppStorage("playlogShowDiscover") private var showDiscover = true
+    @State private var showingFilters = false
     @MainActor private func refreshCatalogue() async {
         let target=scope,generation=UUID()
         catalogueRequest=generation
@@ -394,6 +396,17 @@ struct GameShelf: View {
                 }
             }.foregroundStyle(layout.heroInk).padding(layout.dashboard ? 13 : 18)
              .background(layout.heroSurface(palette),in:.rect(cornerRadius:layout.radius)).padding(.horizontal,PlayLogUI.pageMargin)
+            if !showDiscover {
+                PlayLogRootLink {
+                    Discover(entries:entries,base:base,key:key)
+                } label: {
+                    Label("探索新游戏",systemImage:"safari")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                }
+                .padding(.horizontal,PlayLogUI.pageMargin)
+                .accessibilityIdentifier("library.discover")
+            }
             HStack {
                 Text("我的游戏").font(.headline)
                 Spacer()
@@ -414,19 +427,7 @@ struct GameShelf: View {
                  .accessibilityIdentifier("library.presentation")
             }.padding(.horizontal,16)
             HStack(spacing:10) {
-                Menu {
-                    Picker("游戏进度",selection:$progressFilter) {
-                        Text("全部进度").tag("")
-                        ForEach(PersonalProfile.statuses+["收藏"],id:\.self){Text($0).tag($0)}
-                    }
-                    Picker("收藏夹",selection:$collectionFilter) {
-                        Text("全部收藏夹").tag("")
-                        let collections=Set(personal.profiles.flatMap(\.collections)).sorted()
-                        ForEach(collections,id:\.self){Text($0).tag($0)}
-                        if !collectionFilter.isEmpty && !collections.contains(collectionFilter) {Text("已删除的收藏夹").tag(collectionFilter)}
-                    }
-                    Button("清除筛选"){progressFilter="";collectionFilter=""}
-                } label:{
+                Button { showingFilters = true } label: {
                     Label("筛选"+((!progressFilter.isEmpty || !collectionFilter.isEmpty) ? " · 已启用":""),systemImage:"line.3.horizontal.decrease.circle")
                         .font(.subheadline.weight(.medium)).frame(minHeight:44)
                 }.accessibilityIdentifier("library.filters")
@@ -504,6 +505,10 @@ struct GameShelf: View {
          }
          .refreshable { retryArt=Date();await refreshCatalogue();await refreshActivity(scope);await personal.refresh() }
          .searchable(text:$search,prompt:"搜索游戏或完整商品 ID")
+         .sheet(isPresented:$showingFilters) {
+             GameShelfFilterSheet(progress:$progressFilter,collection:$collectionFilter,
+                                  collections:Set(personal.profiles.flatMap(\.collections)).sorted())
+         }
          .toolbar {
              ToolbarItemGroup(placement:.topBarTrailing) {
                  PlayLogRootLink {
@@ -520,6 +525,40 @@ struct GameShelf: View {
                      .accessibilityIdentifier("library.versions")
              }
          }
+    }
+}
+
+private struct GameShelfFilterSheet: View {
+    @Binding var progress: String
+    @Binding var collection: String
+    let collections: [String]
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("游戏状态") {
+                    Picker("进度",selection:$progress) {
+                        Text("全部进度").tag("")
+                        ForEach(PersonalProfile.statuses + ["收藏"],id:\.self) { Text($0).tag($0) }
+                    }
+                    Picker("收藏夹",selection:$collection) {
+                        Text("全部收藏夹").tag("")
+                        ForEach(collections,id:\.self) { Text($0).tag($0) }
+                        if !collection.isEmpty && !collections.contains(collection) { Text("已删除的收藏夹").tag(collection) }
+                    }
+                }
+                Section {
+                    Button("清除筛选") { progress = ""; collection = "" }
+                }
+            }
+            .navigationTitle("筛选游戏")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 }
 
