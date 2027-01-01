@@ -685,3 +685,4 @@ struct CatalogueVersionIndex:Equatable {
 }
 
 // CI preview marker for the GameLog iOS branch.
+// CI verification: GameLog source build candidate.
